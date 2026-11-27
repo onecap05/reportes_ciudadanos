@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Baches.Notification.Domain/Baches.Notification.Domain.csproj" />
+    <ProjectReference Include="../Baches.Notification.Application/Baches.Notification.Application.csproj" />
+    <ProjectReference Include="../../../../shared/Baches.Shared.Contracts/Baches.Shared.Contracts.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="../Baches.Geospatial.Application/Baches.Geospatial.Application.csproj" />
+    <ProjectReference Include="../Baches.Geospatial.Infrastructure/Baches.Geospatial.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>
