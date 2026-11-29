@@ -15,6 +15,7 @@ import { Empty } from './components/ui'
 import { PublicLayout } from './layouts/PublicLayout'
 import { MunicipalLayout, WorkerLayout } from './layouts/PortalLayouts'
 import { Auth } from './features/auth/Auth'
+import { ConnectedAccount, ConnectedAuth } from './features/auth/ConnectedAccount'
 import { Profile } from './features/auth/Profile'
 import { ExploreMap } from './features/geospatial/ExploreMap'
 import { CitizenHome, MyReports } from './features/incidents/CitizenReports'
@@ -161,6 +162,9 @@ export default function App() {
             }
           />
         </Route>
+        <Route path="/cuenta" element={<ConnectedAccount />} />
+        <Route path="/verificar-correo" element={<ConnectedAuth key="verify" mode="verify" />} />
+        <Route path="/restablecer-contrasena" element={<ConnectedAuth key="reset" mode="reset" />} />
         <Route path={paths.login} element={<Auth key="login" mode="login" />} />
         <Route
           path={paths.register}

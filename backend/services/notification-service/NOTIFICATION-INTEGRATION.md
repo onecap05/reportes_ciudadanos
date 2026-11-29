@@ -1,0 +1,9 @@
+# Notification: incident inbox
+
+Apply database/001-notifications.sql to notification_db. Existing verification and password reset workers remain unchanged.
+
+Incident publishes IncidentNotificationRequestedV1 to durable queue urbango.notification.incident.v1 (default exchange, persistent message). One event with a stable unique EventId per recipient; resend same EventId on retry. Resolve actual report authors for incident-created/status-changed/incident-resolved and authorized assigned workers for work-assigned in Incident before publication. Never accept recipient IDs from arbitrary client requests. Only trusted backend producers may access the broker; do not expose a public publishing endpoint. This service trusts producer routing and does not independently verify incident ownership. Restrict broker access by service before production.
+
+GET /api/notifications/inbox?unreadOnly=true&limit=50&offset=0; GET /api/notifications/inbox/{id}; PUT /api/notifications/inbox/{id}/read; POST /api/notifications/inbox/read {"ids":["uuid"]}; GET/PUT /api/notifications/preferences {"statusUpdates":true}. All require a verified active session via Identity /me. Use incidentId returned in detail to navigate to the incident (Incident must enforce its own authorization).
+
+Optional status-changed follows preference; other incident notices and account emails are not suppressed. Preference is stored independently of Identity profile updates; frontend should use Notification preferences for this setting, or coordinate a single owner. Inbox events are deduplicated transactionally, with retry on transient errors. Invalid messages rejected; production dead-letter policy, durable Identity mail outbox, SMTP duplicate handling, service credentials and frontend integration remain pending. Incident events currently generate in-app notices, not external email. Local test uses synthetic events only.

@@ -4,4 +4,8 @@
     <ProjectReference Include="../UrbanGo.Notification.Application/UrbanGo.Notification.Application.csproj" />
     <ProjectReference Include="../../../../shared/UrbanGo.Shared.Contracts/UrbanGo.Shared.Contracts.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Npgsql" Version="10.0.3" />
+    <PackageReference Include="RabbitMQ.Client" Version="7.2.2" />
+  </ItemGroup>
 </Project>

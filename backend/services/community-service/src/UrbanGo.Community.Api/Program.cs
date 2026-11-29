@@ -1,11 +1,50 @@
-var builder = WebApplication.CreateBuilder(args);
+using Microsoft.AspNetCore.RateLimiting;
+using Npgsql;
+using UrbanGo.Community.Api;
+using UrbanGo.Community.Application;
+using UrbanGo.Community.Infrastructure.Persistence;
+
+var builder=WebApplication.CreateBuilder(args);
 builder.Services.AddProblemDetails();
-var app = builder.Build();
+var connection=builder.Configuration.GetConnectionString("Default") ?? throw new InvalidOperationException("Missing PostgreSQL connection");
+builder.Services.AddSingleton(_=>NpgsqlDataSource.Create(connection));
+builder.Services.AddSingleton<ICommunityStore,CommunityStore>();
+builder.Services.AddHttpClient<IdentityAccess>(client=>{
+    client.BaseAddress=new Uri(builder.Configuration["Identity:BaseUrl"] ?? "http://identity-service:8080");
+    client.Timeout=TimeSpan.FromSeconds(5);
+});
+builder.Services.AddHostedService<CommunityWorker>();
+builder.Services.AddRateLimiter(options=>{
+    options.RejectionStatusCode=429;
+    options.AddFixedWindowLimiter("confirm",limiter=>{
+        limiter.PermitLimit=120; limiter.Window=TimeSpan.FromMinutes(1); limiter.QueueLimit=0;
+    });
+});
+var app=builder.Build();
 app.UseExceptionHandler();
-
-// Liveness: no comprueba dependencias externas. Readiness se implementará después.
-app.MapGet("/health", () => Results.Ok(new { service = "community-service", status = "ok" }));
-app.MapGet("/info", () => Results.Ok(new { service = "community-service", description = "Confirmaciones y prioridad comunitaria" }));
-
+app.UseRateLimiter();
+app.MapGet("/health",()=>Results.Ok(new {service="community-service",status="ok"}));
+app.MapGet("/info",()=>Results.Ok(new {service="community-service",description="Confirmaciones y prioridad comunitaria"}));
+app.MapPost("/incidents/{incidentId:guid}/confirmations",async Task<IResult> (Guid incidentId,HttpContext ctx,IdentityAccess identity,ICommunityStore store,CancellationToken ct)=>{
+    var actor=await identity.GetActorAsync(ctx,ct); if(actor is null) return Results.Unauthorized();
+    var result=await store.ConfirmAsync(incidentId,actor.Id,ct);
+    return result switch {
+        ConfirmationResult.Success=>Results.Ok(await store.GetAsync(incidentId,actor.Id,ct)),
+        ConfirmationResult.NotFound=>Results.NotFound(new {message="Incidente no disponible."}),
+        ConfirmationResult.OwnIncident=>Results.Json(new {message="No puedes confirmar tu propio incidente."},statusCode:403),
+        ConfirmationResult.Closed=>Results.Conflict(new {message="Incidente cerrado."}),
+        _=>Results.Conflict(new {message="Ya confirmaste este incidente."})
+    };
+}).RequireRateLimiting("confirm");
+app.MapGet("/incidents/{incidentId:guid}/summary",async Task<IResult> (Guid incidentId,HttpContext ctx,IdentityAccess identity,ICommunityStore store,CancellationToken ct)=>{
+    var actor=await identity.GetActorAsync(ctx,ct); if(actor is null) return Results.Unauthorized();
+    var summary=await store.GetAsync(incidentId,actor.Id,ct);
+    return summary is null ? Results.NotFound() : Results.Ok(summary);
+});
+app.MapGet("/municipalities/{municipalityId:guid}/ranking",async Task<IResult> (Guid municipalityId,HttpContext ctx,IdentityAccess identity,ICommunityStore store,CancellationToken ct)=>{
+    var actor=await identity.GetActorAsync(ctx,ct); if(actor is null) return Results.Unauthorized();
+    if(!await identity.IsAdminAsync(ctx,municipalityId,ct)) return Results.StatusCode(403);
+    return Results.Ok(await store.RankAsync(municipalityId,actor.Id,ct));
+});
 app.Run();
 public partial class Program { }

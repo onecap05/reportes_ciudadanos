@@ -13,9 +13,13 @@ import {
 } from '../../components/ui'
 import { demo } from '../../services/demo/store'
 import { connected } from '../../services/http'
+import { ConnectedAuth } from './ConnectedAccount'
 import type { Municipality } from '../../types/civic'
 
 export function Auth({ mode }: { mode: 'login' | 'register' | 'recovery' }) {
+  return connected ? <ConnectedAuth key={mode} mode={mode} /> : <DemoAuth mode={mode} />
+}
+function DemoAuth({ mode }: { mode: 'login' | 'register' | 'recovery' }) {
   const { setSession, toast } = useCivic()
   const navigate = useNavigate()
   const [params] = useSearchParams()
