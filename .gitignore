@@ -13,3 +13,4 @@
 *.suo
 *.log
 secrets/
+*.tsbuildinfo

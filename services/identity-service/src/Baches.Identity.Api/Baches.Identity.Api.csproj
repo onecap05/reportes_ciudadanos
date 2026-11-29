@@ -1,6 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
-  <ItemGroup>
-    <ProjectReference Include="../Baches.Identity.Application/Baches.Identity.Application.csproj" />
-    <ProjectReference Include="../Baches.Identity.Infrastructure/Baches.Identity.Infrastructure.csproj" />
-  </ItemGroup>
-</Project>

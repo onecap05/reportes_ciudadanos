@@ -1,0 +1,826 @@
+/* These selectors adapt the exported components to links, native controls and real maps. */
+:root {
+  font-family: 'Inter Variable', Inter, sans-serif;
+}
+a:focus-visible,
+[tabindex]:focus-visible {
+  outline: 3px solid var(--accent-border);
+  outline-offset: 2px;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+.icon-btn:disabled {
+  opacity: 0.4;
+}
+.btn {
+  max-width: 100%;
+}
+.btn > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.topbar nav a:hover,
+.topbar nav a.active {
+  color: var(--accent);
+}
+.topbar nav .mobile-login {
+  display: none;
+}
+.logo {
+  flex-shrink: 0;
+}
+.text-action,
+.icon-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent-hover);
+  font-weight: 700;
+}
+.text-action:hover,
+.icon-link:hover {
+  text-decoration: underline;
+}
+.auth-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.auth-card a {
+  color: var(--accent-hover);
+  font-weight: 700;
+}
+.auth-card a.btn {
+  color: var(--ink);
+}
+.auth-card .form-meta a {
+  font-size: 12px;
+}
+.demo-inline,
+.field-status {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.field-status {
+  margin: 12px 0;
+}
+.empty-state,
+.form-error {
+  padding: 12px 14px;
+  border-radius: 9px;
+  margin: 10px 0;
+  line-height: 1.45;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.empty-state {
+  background: var(--soft);
+  color: var(--muted);
+}
+.form-error {
+  background: var(--danger-soft);
+  border: 1px solid var(--danger);
+  color: var(--danger);
+}
+.stack-form,
+.stack-form label:not(.check) {
+  display: grid;
+  gap: 8px;
+}
+.stack-form {
+  gap: 14px;
+}
+.stack-form label,
+.location-fields label,
+.civic-panel > label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.stack-form input:not([type='checkbox']),
+.stack-form select,
+.stack-form textarea,
+.location-fields input,
+.location-fields select,
+.civic-filters select,
+.card-head select,
+.civic-panel input[type='search'],
+.category-select select,
+.auth-card select {
+  min-width: 0;
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 13px;
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  min-height: 38px;
+}
+.stack-form textarea {
+  min-height: 85px;
+  resize: vertical;
+}
+.stack-form .check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.check input {
+  accent-color: var(--accent);
+}
+.form-actions,
+.dialog-actions,
+.worker-actions,
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+.civic-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.civic-filters select,
+.card-head select {
+  width: auto;
+  max-width: 100%;
+}
+.civic-filters .search-box {
+  flex: 1 1 210px;
+  margin: 0;
+}
+.civic-filters .search-box input,
+.map-sidebar .search-box input {
+  min-width: 0;
+  width: 100%;
+}
+.category-select > span {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+.category-select select {
+  width: 100%;
+}
+.location-results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 0;
+}
+.location-fields {
+  margin-top: 12px;
+}
+.location-fields label {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+.confirm-action {
+  min-width: 0;
+}
+.match-card footer {
+  flex-wrap: wrap;
+}
+.match-card .confirm-action button {
+  padding: 6px 10px;
+  min-height: 32px;
+}
+.report-card {
+  display: block;
+  min-width: 0;
+}
+.report-card:hover,
+.category-card:hover {
+  border-color: var(--accent-border);
+}
+.detail-layout > div:first-child {
+  display: grid;
+  gap: 15px;
+  align-content: start;
+  min-width: 0;
+}
+.detail-copy p,
+.drawer-body p,
+.job-card h2 {
+  overflow-wrap: anywhere;
+}
+.photo-list .photo-preview {
+  width: auto;
+  height: auto;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+.result-list .map-result > div > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+.map-result img,
+.map-result .tiny-placeholder {
+  width: 55px;
+  height: 58px;
+}
+.pre-wrap {
+  white-space: pre-wrap;
+}
+.evidence-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.evidence-grid img {
+  width: min(180px, 100%);
+  height: 100px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.geographic-map {
+  isolation: isolate;
+  background-image: none;
+  min-width: 0;
+}
+.geographic-map > .geo-canvas {
+  position: absolute;
+  inset: 0;
+}
+.geo-feedback {
+  position: absolute;
+  left: 8px;
+  right: 42px;
+  bottom: 24px;
+  padding: 6px 9px;
+  width: fit-content;
+  max-width: calc(100% - 55px);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  z-index: 2;
+}
+.geo-feedback .form-error {
+  margin: 0;
+  padding: 2px 5px;
+  font-size: 12px;
+}
+.full-map .geo-feedback {
+  bottom: 85px;
+}
+.full-map .legend {
+  display: flex;
+  bottom: 53px;
+  flex-wrap: wrap;
+}
+.geographic-map .maplibregl-ctrl-bottom-right {
+  right: 3px;
+  bottom: 1px;
+}
+@media (min-width: 761px) {
+  .app:has(.civic-switch) .full-map .maplibregl-ctrl-bottom-right {
+    right: 144px;
+  }
+}
+.map-top-filters {
+  z-index: 3;
+  right: auto;
+  left: 12px;
+}
+.map-top-filters button[aria-pressed='true'] {
+  color: var(--accent-hover);
+}
+.map-sidebar .result-list article {
+  padding: 0;
+  display: block;
+}
+.map-result {
+  display: grid;
+  grid-template-columns: 55px minmax(0, 1fr);
+  align-items: start;
+  width: 100%;
+  gap: 10px;
+  padding: 10px;
+  text-align: left;
+}
+.map-page {
+  min-width: 0;
+}
+.map-popup {
+  z-index: 4;
+}
+.map-popup > div {
+  padding-right: 23px;
+}
+.map-popup > img {
+  object-fit: cover;
+  width: 100%;
+}
+.map-popup .close {
+  z-index: 1;
+}
+.municipal-map-view {
+  height: calc(100dvh - 74px);
+}
+.app.dark .map-top-filters button {
+  color: var(--ink);
+}
+
+.admin-main {
+  min-width: 0;
+}
+.admin-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.admin-title .mobile-menu {
+  display: none;
+}
+.admin-sidebar {
+  background: var(--navy-deep);
+}
+.admin-sidebar nav a {
+  min-height: 40px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 8px;
+  color: var(--sidebar-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.admin-sidebar nav a svg {
+  width: 17px;
+}
+.admin-sidebar nav a.active,
+.admin-sidebar nav a:hover {
+  background: var(--accent);
+  color: white;
+}
+.admin-sidebar .municipality > div {
+  min-width: 0;
+  flex: 1;
+}
+.admin-sidebar .municipality select,
+.app.dark .admin-sidebar .municipality select {
+  display: block;
+  max-width: 100%;
+  background: var(--navy-deep);
+  color: white;
+  padding: 4px 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.sidebar-scrim {
+  display: none;
+}
+.admin-filters {
+  padding: 12px;
+}
+.incident-list-panel {
+  min-width: 0;
+}
+.pagination > div {
+  display: flex;
+  gap: 6px;
+}
+.pagination .icon-btn {
+  width: 34px;
+  height: 34px;
+}
+.kanban-history {
+  grid-template-columns: minmax(0, 320px);
+}
+.kanban article a:hover {
+  text-decoration: underline;
+}
+.civic-panel {
+  padding: 18px;
+}
+.civic-panel > label {
+  display: grid;
+  gap: 8px;
+  max-width: 320px;
+  margin-bottom: 14px;
+}
+.settings-panel {
+  max-width: 720px;
+}
+.settings-panel form {
+  margin-top: 18px;
+}
+.worker-app > header .logo {
+  margin-right: auto;
+}
+.worker-app > header .notification-btn {
+  margin-left: 0;
+}
+.worker-tabs a {
+  padding: 10px 14px;
+  font-size: 12px;
+  border-bottom: 2px solid transparent;
+}
+.worker-tabs a.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+.worker-nav a {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.worker-nav a.active {
+  color: var(--accent);
+}
+.worker-actions {
+  justify-content: flex-start;
+}
+.worker-profile .profile-layout {
+  grid-template-columns: 1fr;
+}
+.profile-avatar > span {
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.profile-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.profile-theme {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.notification-list article {
+  display: block;
+  padding: 0;
+}
+.notification-list article > button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) 20px;
+  gap: 12px;
+  align-items: center;
+  text-align: left;
+  padding: 15px 17px;
+}
+.notification-list article > button > span {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+}
+.notification-list article > button > span svg {
+  width: 19px;
+}
+.notification-list article > button > svg {
+  width: 16px;
+  color: var(--slate);
+}
+.notification-list article.unread::before {
+  top: calc(50% - 2px);
+}
+.civic-dialog {
+  color: var(--text);
+  background: var(--surface);
+  padding: 0;
+  border: 1px solid var(--border);
+  width: min(540px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  border-radius: 14px;
+  overflow: auto;
+}
+.civic-dialog::backdrop {
+  background: rgba(12, 17, 32, 0.55);
+}
+.civic-dialog .dialog-header {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  z-index: 4;
+  gap: 12px;
+}
+.civic-dialog .dialog-header h2 {
+  margin: 0;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.civic-dialog .dialog-header button {
+  position: static;
+  flex-shrink: 0;
+}
+.civic-dialog.incident-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  height: 100dvh;
+  max-height: none;
+  width: min(500px, 100vw);
+  max-width: none;
+  border-radius: 0;
+  overflow: auto;
+}
+.civic-dialog.incident-drawer:not([open]) {
+  display: none;
+}
+.drawer-intro,
+.dialog-body,
+.dialog-actions {
+  padding: 14px 16px;
+}
+.drawer-intro p,
+.drawer-history small {
+  margin-top: 5px;
+  color: var(--muted);
+}
+.drawer-history section,
+.related-item {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+.drawer-history small,
+.related-item .text-action {
+  margin-left: 8px;
+}
+.related-item .btn {
+  margin: 5px 0 0 8px;
+}
+.drawer-body {
+  min-height: 0;
+}
+.drawer-body .mini-map {
+  height: 135px;
+}
+.drawer-body .stack-form {
+  margin: 8px 0;
+}
+.incident-drawer .review-actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
+  z-index: 4;
+}
+.expanded-photo {
+  margin: 0 auto;
+  max-height: 75dvh;
+  object-fit: contain;
+}
+.civic-switch > button {
+  display: flex;
+  width: auto;
+  padding: 0 12px;
+  gap: 7px;
+  border-radius: 22px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.civic-switch > div,
+.civic-switch:hover > div {
+  display: grid;
+  gap: 4px;
+}
+.civic-switch small {
+  font-size: 9px;
+}
+.civic-switch > div a,
+.civic-switch > div button {
+  display: block;
+  padding: 8px;
+  font-size: 12px;
+}
+.civic-switch > div a:hover,
+.civic-switch > div button:hover,
+.civic-switch > div button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--white) 12%, transparent);
+}
+.worker-app ~ .civic-switch {
+  bottom: 73px;
+}
+
+@media (max-width: 1100px) {
+  .admin-app {
+    grid-template-columns: 1fr;
+  }
+  .admin-sidebar,
+  .admin-sidebar.open {
+    display: flex;
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(248px, 90vw);
+    height: 100dvh;
+    z-index: 70;
+    overflow: auto;
+    transform: translateX(-101%);
+    padding: 20px 12px;
+  }
+  .admin-sidebar.open {
+    transform: translateX(0);
+  }
+  .admin-sidebar .logo b,
+  .admin-sidebar .municipality div,
+  .admin-sidebar .sidebar-user div {
+    font-size: inherit;
+  }
+  .admin-sidebar nav em,
+  .admin-sidebar nav > small,
+  .admin-sidebar .sidebar-user div,
+  .admin-sidebar .sidebar-user button {
+    display: initial;
+  }
+  .admin-title .mobile-menu {
+    display: grid;
+  }
+  .sidebar-scrim {
+    display: block;
+    position: fixed;
+    z-index: 65;
+    inset: 0;
+    background: rgba(12, 17, 32, 0.45);
+  }
+}
+@media (max-width: 760px) {
+  .topbar {
+    padding: 0 12px;
+  }
+  .topbar nav a {
+    display: block;
+  }
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 34px;
+  }
+  .hero .button-row {
+    flex-wrap: wrap;
+  }
+  .hero h1 {
+    font-size: clamp(34px, 9vw, 44px);
+  }
+  .hero-visual .float-card.report {
+    width: min(330px, 100%);
+    left: 0;
+  }
+  .hero-copy .eyebrow {
+    white-space: normal;
+    text-align: left;
+  }
+  .topbar .mobile-menu {
+    display: grid;
+  }
+  .topbar .public-register {
+    display: inline-flex;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  .topbar .public-login {
+    padding: 0 8px;
+    font-size: 12px;
+  }
+  .topbar .top-actions {
+    gap: 5px;
+  }
+  .topbar .icon-btn,
+  .topbar .mobile-menu {
+    width: 34px;
+    height: 34px;
+  }
+  .map-page,
+  .municipal-map-view {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-height: calc(100dvh - 64px);
+  }
+  .map-sidebar {
+    position: static;
+    height: auto;
+    border-radius: 0;
+    order: 1;
+  }
+  .map-sidebar .result-list {
+    display: grid;
+    max-height: 380px;
+    overflow: auto;
+  }
+  .map-sidebar .result-list article {
+    width: auto;
+    min-width: 0;
+  }
+  .full-map {
+    height: clamp(310px, 52dvh, 500px);
+  }
+  .map-popup {
+    max-height: calc(100% - 76px);
+    overflow: auto;
+    bottom: 35px;
+  }
+  .map-popup > img {
+    height: 65px;
+  }
+  .full-map .legend {
+    left: 8px;
+    right: auto;
+    bottom: 12px;
+    max-width: calc(100% - 45px);
+  }
+  .full-map .geo-feedback {
+    bottom: 56px;
+  }
+  .admin-header > div:last-child .icon-btn {
+    display: grid;
+  }
+  .incident-head {
+    flex-wrap: wrap;
+  }
+  .wizard-footer > div {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .wizard-footer .btn,
+  .incident-drawer footer .btn {
+    white-space: normal;
+    padding: 0 10px;
+  }
+  .notification-list article > button {
+    grid-template-columns: 38px minmax(0, 1fr) 15px;
+  }
+  .civic-switch {
+    bottom: 10px;
+  }
+  .wizard-page ~ .civic-switch {
+    bottom: 82px;
+  }
+}
+@media (max-width: 700px) {
+  .topbar nav .mobile-login {
+    display: block;
+  }
+  .admin-toolbar {
+    flex-wrap: wrap;
+    gap: 9px;
+  }
+  .admin-toolbar > .btn {
+    display: inline-flex;
+  }
+}
+@media (max-width: 420px) {
+  .topbar .logo {
+    gap: 5px;
+    font-size: 15px;
+  }
+  .topbar .logo > span {
+    width: 30px;
+    height: 30px;
+  }
+  .topbar .avatar-button div,
+  .topbar .avatar-button > svg {
+    display: none;
+  }
+  .topbar .public-login {
+    min-height: 34px;
+  }
+  .topbar .public-register {
+    min-height: 34px;
+  }
+  .profile-avatar {
+    flex-wrap: wrap;
+  }
+  .worker-actions .btn {
+    width: 100%;
+  }
+  .summary-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

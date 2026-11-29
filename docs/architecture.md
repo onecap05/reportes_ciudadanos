@@ -1,4 +1,4 @@
-# Arquitectura inicial — Baches
+# Arquitectura inicial — UrbanGo
 
 ## Límites DDD acordados
 
@@ -16,7 +16,7 @@
 
 - REST para una validación inmediata: Incident -> Geospatial (ubicación/marco municipal).
 - RabbitMQ para sucesos después del commit: IncidentCreatedV1, IncidentStatusChangedV1, IncidentResolvedV1, IncidentPriorityChangedV1.
-- Las declaraciones en `shared/Baches.Shared.Contracts` son contratos de integración versionados; no compartir entidades del dominio ni repositorios.
+- Las declaraciones en `backend/shared/UrbanGo.Shared.Contracts` son contratos de integración versionados; no compartir entidades del dominio ni repositorios.
 - Integraciones asíncronas previstas: Outbox por servicio emisor, consumidor idempotente y reintentos con cola de errores.
 - Reglas y permisos se validan en los servicios aunque exista API Gateway.
 - Persistencia separada: `identity_db`, `incident_db`, `geospatial_db`, `community_db`, `notification_db`.

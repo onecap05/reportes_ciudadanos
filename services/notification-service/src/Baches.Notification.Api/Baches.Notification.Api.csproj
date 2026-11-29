@@ -1,6 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
-  <ItemGroup>
-    <ProjectReference Include="../Baches.Notification.Application/Baches.Notification.Application.csproj" />
-    <ProjectReference Include="../Baches.Notification.Infrastructure/Baches.Notification.Infrastructure.csproj" />
-  </ItemGroup>
-</Project>

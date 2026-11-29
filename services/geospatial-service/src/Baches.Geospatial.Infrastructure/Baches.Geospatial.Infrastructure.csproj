@@ -1,7 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <ProjectReference Include="../Baches.Geospatial.Domain/Baches.Geospatial.Domain.csproj" />
-    <ProjectReference Include="../Baches.Geospatial.Application/Baches.Geospatial.Application.csproj" />
-    <ProjectReference Include="../../../../shared/Baches.Shared.Contracts/Baches.Shared.Contracts.csproj" />
-  </ItemGroup>
-</Project>

@@ -1,0 +1,37 @@
+import type { PortalRole } from '../types/civic'
+
+export const paths = {
+  landing: '/',
+  map: '/mapa',
+  login: '/iniciar-sesion',
+  register: '/registro',
+  recovery: '/recuperar',
+  suggestions: '/categorias',
+  citizen: '/ciudadano',
+  report: '/ciudadano/reportar',
+  reports: '/ciudadano/reportes',
+  citizenNotes: '/ciudadano/notificaciones',
+  citizenProfile: '/ciudadano/perfil',
+  municipal: '/municipio',
+  incidents: '/municipio/incidentes',
+  municipalMap: '/municipio/mapa',
+  zones: '/municipio/zonas',
+  orders: '/municipio/ordenes',
+  crews: '/municipio/cuadrillas',
+  staff: '/municipio/personal',
+  municipalNotes: '/municipio/notificaciones',
+  settings: '/municipio/configuracion',
+  worker: '/cuadrilla',
+  history: '/cuadrilla/historial',
+  workerNotes: '/cuadrilla/notificaciones',
+  workerProfile: '/cuadrilla/perfil',
+  incident: (id: string) => `/incidentes/${encodeURIComponent(id)}`,
+  review: (id: string) => `/municipio/incidentes/${encodeURIComponent(id)}`,
+  order: (id: string) => `/municipio/ordenes/${encodeURIComponent(id)}`,
+  job: (id: string) => `/cuadrilla/ordenes/${encodeURIComponent(id)}`,
+}
+export const roleHome: Record<PortalRole, string> = {
+  citizen: paths.citizen,
+  municipal: paths.municipal,
+  worker: paths.worker,
+}

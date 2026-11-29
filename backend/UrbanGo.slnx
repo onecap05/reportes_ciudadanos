@@ -1,0 +1,38 @@
+<Solution>
+  <Folder Name="/gateway/">
+    <Project Path="gateway/UrbanGo.ApiGateway/UrbanGo.ApiGateway.csproj" />
+  </Folder>
+  <Folder Name="/shared/">
+    <Project Path="shared/UrbanGo.Shared.Contracts/UrbanGo.Shared.Contracts.csproj" />
+  </Folder>
+  <Folder Name="/services/identity-service/">
+    <Project Path="services/identity-service/src/UrbanGo.Identity.Api/UrbanGo.Identity.Api.csproj" />
+    <Project Path="services/identity-service/src/UrbanGo.Identity.Application/UrbanGo.Identity.Application.csproj" />
+    <Project Path="services/identity-service/src/UrbanGo.Identity.Domain/UrbanGo.Identity.Domain.csproj" />
+    <Project Path="services/identity-service/src/UrbanGo.Identity.Infrastructure/UrbanGo.Identity.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/services/incident-service/">
+    <Project Path="services/incident-service/src/UrbanGo.Incident.Api/UrbanGo.Incident.Api.csproj" />
+    <Project Path="services/incident-service/src/UrbanGo.Incident.Application/UrbanGo.Incident.Application.csproj" />
+    <Project Path="services/incident-service/src/UrbanGo.Incident.Domain/UrbanGo.Incident.Domain.csproj" />
+    <Project Path="services/incident-service/src/UrbanGo.Incident.Infrastructure/UrbanGo.Incident.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/services/geospatial-service/">
+    <Project Path="services/geospatial-service/src/UrbanGo.Geospatial.Api/UrbanGo.Geospatial.Api.csproj" />
+    <Project Path="services/geospatial-service/src/UrbanGo.Geospatial.Application/UrbanGo.Geospatial.Application.csproj" />
+    <Project Path="services/geospatial-service/src/UrbanGo.Geospatial.Domain/UrbanGo.Geospatial.Domain.csproj" />
+    <Project Path="services/geospatial-service/src/UrbanGo.Geospatial.Infrastructure/UrbanGo.Geospatial.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/services/community-service/">
+    <Project Path="services/community-service/src/UrbanGo.Community.Api/UrbanGo.Community.Api.csproj" />
+    <Project Path="services/community-service/src/UrbanGo.Community.Application/UrbanGo.Community.Application.csproj" />
+    <Project Path="services/community-service/src/UrbanGo.Community.Domain/UrbanGo.Community.Domain.csproj" />
+    <Project Path="services/community-service/src/UrbanGo.Community.Infrastructure/UrbanGo.Community.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/services/notification-service/">
+    <Project Path="services/notification-service/src/UrbanGo.Notification.Api/UrbanGo.Notification.Api.csproj" />
+    <Project Path="services/notification-service/src/UrbanGo.Notification.Application/UrbanGo.Notification.Application.csproj" />
+    <Project Path="services/notification-service/src/UrbanGo.Notification.Domain/UrbanGo.Notification.Domain.csproj" />
+    <Project Path="services/notification-service/src/UrbanGo.Notification.Infrastructure/UrbanGo.Notification.Infrastructure.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="../UrbanGo.Incident.Application/UrbanGo.Incident.Application.csproj" />
+    <ProjectReference Include="../UrbanGo.Incident.Infrastructure/UrbanGo.Incident.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

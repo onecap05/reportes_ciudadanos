@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+Write-Host "UrbanGo - pruebas de salud"
 $urls = @(
   'http://localhost:8080/health',
   'http://localhost:8080/api/identity/health',

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../UrbanGo.Geospatial.Domain/UrbanGo.Geospatial.Domain.csproj" />
+    <ProjectReference Include="../../../../shared/UrbanGo.Shared.Contracts/UrbanGo.Shared.Contracts.csproj" />
+  </ItemGroup>
+</Project>
