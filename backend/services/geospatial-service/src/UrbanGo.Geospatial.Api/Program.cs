@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Diagnostics;
 using UrbanGo.Geospatial.Api;
+using UrbanGo.Geospatial.Application.Locations;
 using UrbanGo.Geospatial.Application.Municipalities;
 using UrbanGo.Geospatial.Infrastructure;
 
@@ -11,6 +12,7 @@ builder.Services.AddExceptionHandler<GeospatialExceptionHandler>();
 builder.Services.Configure<ExceptionHandlerOptions>(options => options.SuppressDiagnosticsCallback = _ => true);
 builder.Services.AddScoped<MunicipalityQueries>();
 builder.Services.AddScoped<MunicipalityAdministration>();
+builder.Services.AddScoped<LocationValidation>();
 
 var connectionString = builder.Configuration.GetConnectionString("Default")
     ?? throw new InvalidOperationException("No se configuró la conexión de Geospatial.");

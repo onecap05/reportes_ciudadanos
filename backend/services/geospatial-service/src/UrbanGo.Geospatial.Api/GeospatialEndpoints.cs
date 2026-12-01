@@ -16,6 +16,7 @@ internal static class GeospatialEndpoints
     public static void MapGeospatialEndpoints(this WebApplication app)
     {
         app.MapGet("/ready", ReadyAsync);
+        app.MapPost("/locations/validate", LocationValidationEndpoint.ValidateAsync);
         var municipalities = app.MapGroup("/municipalities");
         municipalities.MapGet("", ListAsync);
         municipalities.MapGet("/{id}", DetailsAsync);

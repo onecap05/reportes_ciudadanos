@@ -1,6 +1,6 @@
-# UrbanGo Geospatial Service · Fase 1
+# UrbanGo Geospatial Service · Fases 1 y 2
 
-El servicio almacena áreas geoestadísticas municipales en PostgreSQL 17 y PostGIS. La API pública ofrece consultas de solo lectura. La importación y la activación de municipios se ejecutan con comandos administrativos del mismo ejecutable.
+El servicio almacena áreas geoestadísticas municipales en PostgreSQL 17 y PostGIS. La API pública consulta municipios y valida coordenadas en operaciones de solo lectura. La importación y la activación de municipios se ejecutan con comandos administrativos del mismo ejecutable.
 
 ## Código y dependencias
 
@@ -12,6 +12,8 @@ El servicio almacena áreas geoestadísticas municipales en PostgreSQL 17 y Post
 | Api | Publica las rutas, valida parámetros, transforma geometrías a GeoJSON y despacha `migrate`, `import` y `set-active`. |
 
 Dependencias directas de esta fase. EF Core Relational y Design 10.0.15, el complemento Npgsql EF Core para NetTopologySuite 10.0.4, NetTopologySuite 2.6.0 y GeoJSON4STJ 4.0.0.
+
+La validación territorial usa `Domain/Locations/GeographicCoordinates.cs`, `Application/Locations/LocationValidation.cs`, `MunicipalityRepository.FindTerritorialMatchesAsync` y `Api/LocationValidationEndpoint.cs`. Reutiliza la migración y las dependencias espaciales existentes.
 
 ## Compilar, iniciar y migrar con Docker
 
@@ -85,6 +87,60 @@ $content | ConvertFrom-Json
 
 El listado y el detalle omiten la geometría. La ruta `/boundary` devuelve un `Feature` con `MultiPolygon`, claves INEGI y `Content-Type: application/geo+json`. La API devuelve 400 para parámetros inválidos y 404 para UUID válidos sin municipio.
 
+## Validación territorial
+
+`POST /api/geo/locations/validate` recibe un objeto JSON con `latitude` y `longitude` obligatorias. Usa números finitos en EPSG:4326. Los intervalos inclusivos son −90 a 90 para latitud y −180 a 180 para longitud. PostGIS construye el punto en orden **longitud, latitud**. El servidor determina el municipio a partir de los polígonos guardados.
+
+~~~powershell
+$geoApi = 'http://localhost:8080/api/geo'
+$request = @{ latitude = 19.53; longitude = -96.92 } | ConvertTo-Json -Compress
+Invoke-RestMethod -Uri "$geoApi/locations/validate" -Method Post -ContentType 'application/json' -Body $request
+~~~
+
+El filtro `ST_Covers` contempla el interior y la frontera y puede aprovechar el índice GiST. La consulta ordena las coincidencias por `ST_Contains` para priorizar el interior y devuelve hasta dos filas con metadatos. Los polígonos se evalúan en PostGIS.
+
+| Coincidencia | HTTP | Resultado |
+| --- | --- | --- |
+| Interior inequívoco de un municipio activo | 200 | `valid: true`, `reason: "inside"`, municipio asignado. |
+| Frontera de un solo municipio activo, sin coincidencias interiores | 200 | `valid: true`, `reason: "boundary"`, municipio asignado. |
+| Municipio inequívoco inactivo | 200 | `valid: false`, `reason: "inactive_municipality"`, `municipality: null`. Una frontera inactiva añade `onBoundary: true`. |
+| Sin coincidencias | 200 | `valid: false`, `reason: "outside_coverage"`, `municipality: null`. |
+| Dos interiores o dos fronteras sin interior | 409 | Problem Details con `reason: "ambiguous_territory"` y `matchType: "interior"` o `"boundary"`. El estado de actividad se evalúa después de resolver la asignación territorial. |
+| Solicitud inválida | 400 | Problem Details con `errors` para el cuerpo o las coordenadas. |
+| Almacenamiento no disponible | 503 | Problem Details con un mensaje de disponibilidad. |
+| Error interno imprevisto | 500 | Problem Details sin detalles de la conexión. |
+
+Una respuesta aceptada contiene `valid`, `reason` y `municipality`. El municipio asignado contiene el UUID real de la base en `id`, su `name`, el código de entidad de dos dígitos en `stateCode` y el **CVEGEO de cinco dígitos** en `municipalityCode`. Los endpoints de la Fase 1 conservan sus códigos municipales de tres dígitos.
+
+Respuesta para la solicitud anterior en el entorno local. Cada instalación devuelve su propio UUID:
+
+~~~json
+{
+  "valid": true,
+  "reason": "inside",
+  "municipality": {
+    "id": "758e8050-dd8a-4d87-b831-8a690b2cbe8c",
+    "name": "Xalapa",
+    "stateCode": "30",
+    "municipalityCode": "30087"
+  }
+}
+~~~
+
+Ejemplos de respuestas sin asignación:
+
+~~~json
+{"valid":false,"reason":"outside_coverage","municipality":null}
+~~~
+
+~~~json
+{"title":"No se puede determinar un municipio inequívoco.","status":409,"reason":"ambiguous_territory","matchType":"boundary"}
+~~~
+
+### Consumo futuro desde Incident Service
+
+Antes de persistir el reporte, Incident enviará las coordenadas a este endpoint. Desde el Gateway usará `/api/geo/locations/validate`. En la red interna de Compose puede usar `http://geospatial-service:8080/locations/validate`. Persistirá el UUID del municipio de la respuesta solo cuando reciba HTTP 200 y `valid: true`. Para HTTP 200 con `valid: false` o HTTP 409 presentará el motivo y pedirá revisar la ubicación. Los errores 503 o timeouts se tratarán como indisponibilidad temporal. La llamada debe usar límite de tiempo y propagar la cancelación del reporte.
+
 ## Pruebas de integración y PostgreSQL
 
 Después de aplicar la migración e importar los archivos:
@@ -95,6 +151,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$geo/tests/Verify-Api.ps1"
 Get-Content -Raw "$geo/tests/Verify-Database.sql" |
     docker compose exec -T postgres sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d geospatial_db'
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\smoke.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File "$geo/tests/Verify-LocationValidation.ps1"
 ~~~
 
 Para comprobar la idempotencia con los mismos archivos, indica la carpeta temporal que imprimió el importador:
@@ -104,4 +161,6 @@ $data = 'C:\ruta\a\los\archivos\descargados'
 powershell -NoProfile -ExecutionPolicy Bypass -File "$geo/tests/Verify-Import.ps1" -DataDirectory $data
 ~~~
 
-La segunda importación debe dejar ambos registros en `Sin cambios` y conservar UUID, actividad y fechas. Las áreas del Marco Geoestadístico son unidades de referencia estadística. La validación de coordenadas, el análisis DBSCAN, los duplicados, los incidentes y las notificaciones corresponden a fases posteriores.
+La segunda importación debe dejar ambos registros en `Sin cambios` y conservar UUID, actividad y fechas. La prueba territorial deriva los interiores y los vértices de frontera de los polígonos importados. Ejecútala sobre el entorno local con ambos municipios activos. El script comprueba la inactividad de Coatepec, restaura su estado y utiliza un contenedor aislado para simular un fallo de conexión.
+
+Las áreas del Marco Geoestadístico son unidades de referencia estadística. La integración con Incident, el análisis DBSCAN, los duplicados y las notificaciones corresponden a fases posteriores.

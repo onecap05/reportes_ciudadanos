@@ -1,5 +1,7 @@
 using NetTopologySuite.Geometries;
+using UrbanGo.Geospatial.Application.Locations;
 using UrbanGo.Geospatial.Domain.Entities;
+using UrbanGo.Geospatial.Domain.Locations;
 
 namespace UrbanGo.Geospatial.Application.Municipalities;
 
@@ -18,6 +20,9 @@ public interface IMunicipalityRepository
     Task<IReadOnlyList<MunicipalitySummary>> ListAsync(bool includeInactive, CancellationToken cancellationToken);
     Task<MunicipalityDetail?> GetAsync(Guid id, CancellationToken cancellationToken);
     Task<MunicipalityBoundary?> GetBoundaryAsync(Guid id, CancellationToken cancellationToken);
+    // Up to two covering municipalities, with interior matches before boundary-only matches.
+    Task<IReadOnlyList<TerritorialMatch>> FindTerritorialMatchesAsync(GeographicCoordinates coordinates,
+        CancellationToken cancellationToken);
     Task<ImportResult> ImportAsync(IReadOnlyList<Municipality> municipalities, CancellationToken cancellationToken);
     Task<bool> SetActiveAsync(string stateCode, string municipalityCode, bool active,
         CancellationToken cancellationToken);

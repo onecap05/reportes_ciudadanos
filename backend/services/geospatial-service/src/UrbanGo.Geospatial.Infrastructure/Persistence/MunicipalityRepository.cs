@@ -1,11 +1,18 @@
 using Microsoft.EntityFrameworkCore;
+using NetTopologySuite;
+using NetTopologySuite.Geometries;
+using UrbanGo.Geospatial.Application.Locations;
 using UrbanGo.Geospatial.Application.Municipalities;
 using UrbanGo.Geospatial.Domain.Entities;
+using UrbanGo.Geospatial.Domain.Locations;
 
 namespace UrbanGo.Geospatial.Infrastructure.Persistence;
 
 internal sealed class MunicipalityRepository(GeospatialDbContext db, TimeProvider clock) : IMunicipalityRepository
 {
+    private static readonly GeometryFactory Wgs84 =
+        NtsGeometryServices.Instance.CreateGeometryFactory(srid: Municipality.BoundarySrid);
+
     public async Task<IReadOnlyList<MunicipalitySummary>> ListAsync(bool includeInactive,
         CancellationToken cancellationToken) =>
         await db.Municipalities.AsNoTracking()
@@ -27,6 +34,20 @@ internal sealed class MunicipalityRepository(GeospatialDbContext db, TimeProvide
                 new MunicipalitySummary(item.Id, item.Name, item.StateCode, item.MunicipalityCode, item.IsActive),
                 item.Boundary))
             .SingleOrDefaultAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<TerritorialMatch>> FindTerritorialMatchesAsync(GeographicCoordinates coordinates,
+        CancellationToken cancellationToken)
+    {
+        var point = Wgs84.CreatePoint(new Coordinate(coordinates.Longitude, coordinates.Latitude));
+        return await db.Municipalities.AsNoTracking()
+            .Where(item => item.Boundary.Covers(point))
+            .OrderByDescending(item => item.Boundary.Contains(point))
+            .Take(2)
+            .Select(item => new TerritorialMatch(
+                new MunicipalitySummary(item.Id, item.Name, item.StateCode, item.MunicipalityCode, item.IsActive),
+                item.Boundary.Contains(point)))
+            .ToListAsync(cancellationToken);
+    }
 
     public async Task<ImportResult> ImportAsync(IReadOnlyList<Municipality> municipalities,
         CancellationToken cancellationToken)
