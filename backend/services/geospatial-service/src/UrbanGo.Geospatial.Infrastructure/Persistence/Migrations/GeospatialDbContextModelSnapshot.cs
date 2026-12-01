@@ -76,6 +76,115 @@ namespace UrbanGo.Geospatial.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_municipalities_name", "btrim(\"Name\") <> ''");
                         });
                 });
+
+            modelBuilder.Entity("UrbanGo.Geospatial.Domain.Incidents.GeoIncident", b =>
+                {
+                    b.Property<Guid>("IncidentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CategoryCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("HasStatusConflict")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("LastEventAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Point>("Location")
+                        .IsRequired()
+                        .HasColumnType("geometry(Point,4326)");
+
+                    b.Property<Point>("LocationGeography")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("geography(Point,4326)")
+                        .HasComputedColumnSql(" \"Location\"::geography ", true);
+
+                    b.Property<Guid>("MunicipalityId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("IncidentId");
+
+                    b.HasIndex("CategoryCode");
+
+                    b.HasIndex("Location");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Location"), "gist");
+
+                    b.HasIndex("LocationGeography");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("LocationGeography"), "gist");
+
+                    b.HasIndex("MunicipalityId");
+
+                    b.HasIndex("Status");
+
+                    b.ToTable("geo_incidents", "public", t =>
+                        {
+                            t.HasCheckConstraint("CK_geo_incidents_category", " \"CategoryCode\" ~ '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' ");
+
+                            t.HasCheckConstraint("CK_geo_incidents_dates", " \"CreatedAt\" <= \"UpdatedAt\" AND (\"LastEventAt\" IS NULL OR \"LastEventAt\" = \"UpdatedAt\") ");
+
+                            t.HasCheckConstraint("CK_geo_incidents_location", "NOT ST_IsEmpty(\"Location\") AND ST_X(\"Location\") BETWEEN -180 AND 180 AND ST_Y(\"Location\") BETWEEN -90 AND 90");
+
+                            t.HasCheckConstraint("CK_geo_incidents_status", "\"Status\" IN ('Pending', 'InReview', 'Assigned', 'InProgress', 'Resolved', 'Rejected', 'Cancelled')");
+                        });
+                });
+
+            modelBuilder.Entity("UrbanGo.Geospatial.Infrastructure.Persistence.ProjectionInboxEntry", b =>
+                {
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("IncidentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MunicipalityId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("EventId");
+
+                    b.HasIndex("IncidentId", "MunicipalityId", "OccurredAt")
+                        .IsDescending(false, false, true)
+                        .HasFilter(" \"Status\" IS NOT NULL ");
+
+                    b.ToTable("geo_incident_inbox", "public", t =>
+                        {
+                            t.HasCheckConstraint("CK_geo_incident_inbox_status", "\"Status\" IN ('Pending', 'InReview', 'Assigned', 'InProgress', 'Resolved', 'Rejected', 'Cancelled')");
+                        });
+                });
+
+            modelBuilder.Entity("UrbanGo.Geospatial.Domain.Incidents.GeoIncident", b =>
+                {
+                    b.HasOne("UrbanGo.Geospatial.Domain.Entities.Municipality", null)
+                        .WithMany()
+                        .HasForeignKey("MunicipalityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
 #pragma warning restore 612, 618
         }
     }

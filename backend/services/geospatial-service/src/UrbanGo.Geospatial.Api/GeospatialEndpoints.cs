@@ -8,7 +8,7 @@ namespace UrbanGo.Geospatial.Api;
 
 internal static class GeospatialEndpoints
 {
-    private static readonly JsonSerializerOptions GeoJsonOptions = new(JsonSerializerDefaults.Web)
+    internal static readonly JsonSerializerOptions GeoJsonOptions = new(JsonSerializerDefaults.Web)
     {
         Converters = { new GeoJsonConverterFactory(false, "id", RingOrientationOption.EnforceRfc9746) }
     };

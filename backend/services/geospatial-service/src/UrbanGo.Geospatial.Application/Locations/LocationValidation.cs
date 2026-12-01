@@ -33,7 +33,7 @@ public sealed class LocationValidation(IMunicipalityRepository repository)
             return new(LocationOutcome.AmbiguousTerritory, OnBoundary: onBoundary);
 
         if (!first.Municipality.IsActive)
-            return new(LocationOutcome.InactiveMunicipality, OnBoundary: onBoundary);
+            return new(LocationOutcome.InactiveMunicipality, first.Municipality, onBoundary);
 
         return new(onBoundary ? LocationOutcome.Boundary : LocationOutcome.Inside, first.Municipality, onBoundary);
     }

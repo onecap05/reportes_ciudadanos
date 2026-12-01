@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using UrbanGo.Geospatial.Application.Municipalities;
 using UrbanGo.Geospatial.Domain.Entities;
 using UrbanGo.Geospatial.Infrastructure.Import;
+using UrbanGo.Geospatial.Infrastructure.Messaging;
 using UrbanGo.Geospatial.Infrastructure.Persistence;
 
 namespace UrbanGo.Geospatial.Api;
@@ -25,6 +26,13 @@ internal static class AdministrativeCommands
             var administration = provider.GetRequiredService<MunicipalityAdministration>();
             switch (args)
             {
+                case ["publish-test-events", var file]:
+                    await using (var stream = File.OpenRead(file))
+                        await provider.GetRequiredService<IncidentFixturePublisher>()
+                            .PublishAsync(stream, cancellation.Token);
+                    Console.WriteLine("Eventos de prueba confirmados por RabbitMQ.");
+                    return 0;
+
                 case ["migrate"]:
                     var db = provider.GetRequiredService<GeospatialDbContext>();
                     await db.Database.MigrateAsync(cancellation.Token);
@@ -61,7 +69,7 @@ internal static class AdministrativeCommands
                     return 0;
 
                 default:
-                    Console.Error.WriteLine("Uso: migrate | import archivo.geojson [...] | set-active CVEGEO true|false");
+                    Console.Error.WriteLine("Uso: migrate | import archivo.geojson [...] | set-active CVEGEO true|false | publish-test-events archivo.json");
                     return 2;
             }
         }

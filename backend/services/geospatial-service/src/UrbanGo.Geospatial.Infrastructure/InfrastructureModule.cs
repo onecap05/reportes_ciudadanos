@@ -2,8 +2,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using UrbanGo.Geospatial.Application;
+using UrbanGo.Geospatial.Application.Incidents;
 using UrbanGo.Geospatial.Application.Municipalities;
 using UrbanGo.Geospatial.Infrastructure.Import;
+using UrbanGo.Geospatial.Infrastructure.Messaging;
 using UrbanGo.Geospatial.Infrastructure.Persistence;
 
 namespace UrbanGo.Geospatial.Infrastructure;
@@ -24,8 +26,22 @@ public static class InfrastructureModule
             options.UseNpgsql(connection.ConnectionString, postgres => postgres.UseNetTopologySuite()));
         services.AddScoped<IMunicipalityRepository, MunicipalityRepository>();
         services.AddScoped<IGeospatialReadiness, GeospatialReadiness>();
+        services.AddScoped<ISpatialIncidentRepository, SpatialIncidentRepository>();
+        services.AddScoped<IIncidentProjectionStore, IncidentProjectionStore>();
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<InegiGeoJsonReader>();
+        return services;
+    }
+
+    public static IServiceCollection AddIncidentMessaging(this IServiceCollection services,
+        IncidentRabbitOptions options, bool consume)
+    {
+        services.AddSingleton(options);
+        services.AddSingleton<IncidentRabbitTopology>();
+        services.AddSingleton(sp => new IncidentFixturePublisher(options,
+            sp.GetRequiredService<IncidentRabbitTopology>()));
+        if (consume)
+            services.AddHostedService<IncidentProjectionWorker>();
         return services;
     }
 }

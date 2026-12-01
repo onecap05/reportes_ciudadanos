@@ -1,6 +1,6 @@
-# UrbanGo Geospatial Service · Fases 1 y 2
+# UrbanGo Geospatial Service · Fases 1 a 3
 
-El servicio almacena áreas geoestadísticas municipales en PostgreSQL 17 y PostGIS. La API pública consulta municipios y valida coordenadas en operaciones de solo lectura. La importación y la activación de municipios se ejecutan con comandos administrativos del mismo ejecutable.
+El servicio almacena áreas geoestadísticas municipales en PostgreSQL 17 con PostGIS y mantiene una proyección espacial de incidentes mediante RabbitMQ. La API pública consulta municipios, valida coordenadas y permite buscar incidentes visibles en el mapa. La importación y la activación de municipios se ejecutan con comandos administrativos del mismo ejecutable.
 
 ## Código y dependencias
 
@@ -163,4 +163,63 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$geo/tests/Verify-Import.ps
 
 La segunda importación debe dejar ambos registros en `Sin cambios` y conservar UUID, actividad y fechas. La prueba territorial deriva los interiores y los vértices de frontera de los polígonos importados. Ejecútala sobre el entorno local con ambos municipios activos. El script comprueba la inactividad de Coatepec, restaura su estado y utiliza un contenedor aislado para simular un fallo de conexión.
 
-Las áreas del Marco Geoestadístico son unidades de referencia estadística. La integración con Incident, el análisis DBSCAN, los duplicados y las notificaciones corresponden a fases posteriores.
+Las áreas del Marco Geoestadístico son unidades de referencia estadística.
+
+## Fase 3 · Proyección espacial de incidentes
+
+| Capa | Archivos y responsabilidades |
+| --- | --- |
+| Domain | `Incidents/GeoIncident.cs` define estados, datos de creación inmutables y reglas de visibilidad. |
+| Application | `Incidents/` define consultas, filtros, proyección y validación de los contratos V1. Reutiliza la validación territorial de la Fase 2. |
+| Infrastructure | `Persistence/GeoIncidentConfiguration.cs`, `SpatialIncidentRepository.cs` e `IncidentProjectionStore.cs` implementan el modelo, las consultas y la transacción del inbox. `Messaging/` contiene el consumidor, la topología y el publicador administrativo de prueba. |
+| Api | `SpatialIncidentEndpoints.cs` valida parámetros y devuelve JSON o GeoJSON. El mismo ejecutable ofrece el comando local `publish-test-events`. |
+
+Se agregaron RabbitMQ.Client 7.2.2 y Microsoft.Extensions.Hosting.Abstractions 10.0.15. La migración aditiva `20261201230042_IncidentSpatialProjection` se aplica con el mismo comando `migrate` y conserva los municipios. Crea `geo_incidents` con PK `IncidentId`, FK a `municipalities`, ubicación `geometry(Point,4326)` y columna generada `geography(Point,4326)`. Ambas columnas espaciales tienen GiST. Los filtros tienen índices por municipio, categoría y estado. `geo_incident_inbox` guarda metadatos de eventos por `EventId` y permite recuperar cambios de estado que llegaron antes de la creación. `/api/geo/ready` verifica también las tablas nuevas.
+
+### Consultar incidentes por el Gateway
+
+| Ruta | Parámetros obligatorios | Orden |
+| --- | --- | --- |
+| `GET /api/geo/incidents/nearby` | `latitude`, `longitude`, `radiusMeters` entre 1 y 50 000 | Distancia geodésica en metros y UUID para desempatar. |
+| `GET /api/geo/incidents/in-bounds` | `south`, `west`, `north`, `east` | UUID ascendente. Envía `nextCursor` como `after` en la página siguiente. |
+
+Ambas rutas admiten `municipalityId`, `categoryCode`, `status`, `limit` (1 a 100, 50 por defecto) y `format=json|geojson`. La categoría distingue mayúsculas y minúsculas. Conserva el área y los filtros al avanzar con `after`. Las páginas reflejan las filas visibles en cada consulta. El rectángulo incluye sus bordes y admite hasta 5 grados por eje. Para áreas que crucen el antimeridiano, envía dos rectángulos separados en ±180 y combina por UUID. Los valores inválidos devuelven HTTP 400 con Problem Details.
+
+JSON devuelve `items` y `nextCursor`. GeoJSON usa `application/geo+json` y devuelve un `FeatureCollection` con geometrías `Point` en orden longitud, latitud. El cursor se incluye como miembro adicional de la colección. La proximidad incluye `distanceMeters`. El área usa intersección geométrica y la proximidad usa `ST_DWithin` sobre `geography`.
+
+Por defecto el mapa público solo muestra `Assigned`, `InProgress` y `Resolved` de municipios activos. `Pending`, `InReview`, `Rejected` y `Cancelled` quedan ocultos incluso si se solicitan con `status`. Las proyecciones resueltas se conservan. La respuesta publica UUID, categoría, estado y ubicación, junto con la distancia cuando se consulta por proximidad. El filtro de estados es provisional hasta que Incident determine explícitamente qué puede publicarse.
+
+~~~powershell
+$geoApi = 'http://localhost:8080/api/geo'
+Invoke-RestMethod "$geoApi/incidents/nearby?latitude=19.53&longitude=-96.92&radiusMeters=2000&limit=20"
+Invoke-WebRequest -UseBasicParsing "$geoApi/incidents/in-bounds?south=19.2&west=-97.2&north=19.8&east=-96.6&status=Resolved&format=geojson"
+~~~
+
+### Contratos y sincronización
+
+El consumidor declara el exchange directo durable `urbango.incidents.v1` y la cola quorum durable `urbango.geospatial.incidents.v1`. Usa las opciones existentes `RabbitMq:Host`, `Username` y `Password`. `RabbitMq:IncidentExchange` y `RabbitMq:GeospatialQueue` admiten valores alternativos. `RabbitMq:ConsumeGeospatial=false` deshabilita el consumidor.
+
+| Contrato en `UrbanGo.Shared.Contracts` | Routing key |
+| --- | --- |
+| `IncidentCreatedV1` | `incident.created.v1` |
+| `IncidentStatusChangedV1` | `incident.status-changed.v1` |
+| `IncidentResolvedV1` | `incident.resolved.v1` |
+
+La creación verifica las coordenadas y la coincidencia inequívoca con el municipio registrado. Conserva incidentes históricos de municipios inactivos en la proyección. Una creación posterior requiere los mismos datos de origen. El consumidor serializa las escrituras por incidente y confirma el mensaje después del commit de la proyección y el inbox. Los reenvíos deben conservar el mismo `EventId`.
+
+Un cambio que precede a la creación queda en el inbox. Al crear o actualizar la proyección se usa el estado con mayor `OccurredAt` del mismo municipio y con fecha igual o posterior a la creación. La precisión efectiva es de microsegundos. Un empate con estados distintos oculta la proyección hasta que llegue un estado posterior inequívoco. V1 depende de timestamps y relojes del emisor. El orden de entrega y `PreviousStatus` no permiten reconstruir con certeza todas las transiciones. Para una integración más robusta, el futuro productor puede usar una revisión monotónica por incidente, un evento versionado con visibilidad pública explícita y un outbox transaccional en Incident.
+
+El trabajador se reconecta a RabbitMQ y espera la disponibilidad de la base y el esquema antes de consumir. Para fallos de procesamiento admite cuatro intentos por entrega, con hasta cinco segundos por intento y esperas de uno, dos y cuatro segundos. Descarta mensajes inválidos y envía los agotados a `urbango.geospatial.incidents.v1.dead`. La cola tiene un límite de redeliveries y dead lettering de al menos una vez. Cuando se corrija la causa, un operador puede volver a publicar desde la cola de descarte preservando el ID y la clave original. No hay replay automático ni limpieza automática del inbox.
+
+Incident aún debe producir los tres eventos. Publicará JSON versionado con mensajes persistentes, confirmaciones del broker y enrutamiento obligatorio. Asegura la existencia de la topología antes de publicar. Geospatial se sincroniza exclusivamente mediante eventos y usa solo `geospatial_db`.
+
+### Verificación reproducible
+
+Con PostgreSQL, RabbitMQ, Gateway y Geospatial en ejecución y ambos municipios activos:
+
+~~~powershell
+$geo = 'backend/services/geospatial-service'
+powershell -NoProfile -ExecutionPolicy Bypass -File "$geo/tests/Verify-IncidentSpatialProjection.ps1"
+~~~
+
+La prueba levanta un consumidor con su propio exchange y sus colas `urbango.geospatial.test.*`, publica mensajes persistentes desde el comando local `publish-test-events` y valida consultas a través del Gateway. Deriva coordenadas con PostGIS de los límites existentes. Simula un bloqueo temporal de PostgreSQL para un solo incidente y desconecta únicamente su conexión RabbitMQ de pruebas. Al terminar borra los mensajes, la topología y las filas temporales que creó. Ejecuta la prueba en el entorno local porque sus filas pueden aparecer temporalmente en el mapa. El comando de publicación solo acepta nombres de prueba y carece de endpoint HTTP.

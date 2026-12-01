@@ -16,7 +16,9 @@ internal sealed class GeospatialReadiness(GeospatialDbContext db, ILogger<Geospa
         {
             return await db.Database.SqlQueryRaw<bool>("""
                 SELECT (PostGIS_Lib_Version() IS NOT NULL
-                    AND to_regclass('public.municipalities') IS NOT NULL) AS "Value"
+                    AND to_regclass('public.municipalities') IS NOT NULL
+                    AND to_regclass('public.geo_incidents') IS NOT NULL
+                    AND to_regclass('public.geo_incident_inbox') IS NOT NULL) AS "Value"
                 """).SingleAsync(deadline.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

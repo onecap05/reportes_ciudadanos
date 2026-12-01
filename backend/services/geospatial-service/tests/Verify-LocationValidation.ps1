@@ -128,7 +128,7 @@ try {
 
     $name = 'urbango-geo-phase2-test-' + [Guid]::NewGuid().ToString('N')
     $binding = '127.0.0.1:{0}:8080' -f $OfflinePort
-    docker compose run -d --rm --no-deps --name $name --publish $binding -e 'ConnectionStrings__Default=Host=127.0.0.1;Port=1;Database=geospatial_db;Timeout=1' geospatial-service | Out-Null
+    docker compose run -d --rm --no-deps --name $name --publish $binding -e 'RabbitMq__ConsumeGeospatial=false' -e 'ConnectionStrings__Default=Host=127.0.0.1;Port=1;Database=geospatial_db;Timeout=1' geospatial-service | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Falló la instancia aislada para probar la caída de PostgreSQL.' }
     try {
         $offline = "http://localhost:$OfflinePort"
