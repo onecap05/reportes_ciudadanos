@@ -133,6 +133,8 @@ SELECT json_agg(json_build_object('id', id, 'code', code, 'lat', ST_Y(point), 'l
     }
     Assert ((Db "SELECT count(*) FROM geo_incidents WHERE `"IncidentId`" = '$a'") -eq '0') 'Se creó una proyección sin evento de creación.'
     $created = Created $a $xalapa $cat
+    $reused = Created $a $xalapa $other
+    $reused.payload.eventId = $created.payload.eventId
     $wrong = Created $bad $xalapa $cat
     $wrong.payload.municipalityId = $coatepec.id
     $missing = Created $bad $xalapa $cat
@@ -145,10 +147,10 @@ SELECT json_agg(json_build_object('id', id, 'code', code, 'lat', ST_Y(point), 'l
         (Created $c $coatepec $cat); (Changed $c $coatepec.id 10 'InProgress')
         (Created $hidden $xalapa $cat); (Changed $hidden $xalapa.id 10 'Rejected')
         (Created $conflict $xalapa $cat); (Changed $conflict $xalapa.id 10 'Assigned')
-        (Changed $conflict $xalapa.id 10 'Rejected'); $wrong; $missing; $emptyId
+        (Changed $conflict $xalapa.id 10 'Rejected'); $wrong; $missing; $emptyId; $reused
     )
     Wait-For 'Los mensajes inválidos no llegaron a la cola de descarte.' {
-        (Broker Get "queues/%2F/$queue.dead").messages -eq 3
+        (Broker Get "queues/%2F/$queue.dead").messages -eq 4
     }
     Assert ((Db "SELECT count(*) FROM geo_incident_inbox WHERE `"IncidentId`" = '$a'") -eq '4') 'No se deduplicaron los eventos.'
     Assert ((Db "SELECT count(*) FROM geo_incidents WHERE `"IncidentId`" = '$bad'") -eq '0') 'Se proyectó un mensaje inválido.'

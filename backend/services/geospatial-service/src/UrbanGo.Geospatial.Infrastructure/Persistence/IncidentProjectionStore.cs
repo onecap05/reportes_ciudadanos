@@ -22,6 +22,13 @@ internal sealed class IncidentProjectionStore(GeospatialDbContext db, LocationVa
             if (original.IncidentId != message.IncidentId || original.MunicipalityId != message.MunicipalityId ||
                 original.OccurredAt != message.OccurredAt || original.Status != message.Status)
                 throw new InvalidProjectionEvent("event_id_reused");
+            if (message.Kind == ProjectionEventKind.Created)
+            {
+                var stored = await db.GeoIncidents.AsNoTracking()
+                    .SingleOrDefaultAsync(item => item.IncidentId == message.IncidentId, cancellationToken);
+                if (stored is null || !MatchesCreation(stored, message))
+                    throw new InvalidProjectionEvent("event_id_reused");
+            }
             await transaction.CommitAsync(cancellationToken);
             return;
         }
@@ -33,18 +40,17 @@ internal sealed class IncidentProjectionStore(GeospatialDbContext db, LocationVa
 
         if (message.Kind == ProjectionEventKind.Created)
         {
-            var point = SpatialIncidentRepository.CreatePoint(message.Coordinates!.Value);
             if (incident is null)
             {
-                var location = await territories.ValidateAsync(message.Coordinates.Value, cancellationToken);
+                var coordinates = message.Coordinates!.Value;
+                var location = await territories.ValidateAsync(coordinates, cancellationToken);
                 if (location.Municipality?.Id != message.MunicipalityId)
                     throw new InvalidProjectionEvent("invalid_territory");
                 incident = new GeoIncident(message.IncidentId, message.MunicipalityId, message.CategoryCode!,
-                    point, message.OccurredAt);
+                    SpatialIncidentRepository.CreatePoint(coordinates), message.OccurredAt);
                 db.GeoIncidents.Add(incident);
             }
-            else if (incident.CategoryCode != message.CategoryCode || incident.CreatedAt != message.OccurredAt ||
-                     !incident.Location.EqualsExact(point))
+            else if (!MatchesCreation(incident, message))
                 throw new InvalidProjectionEvent("immutable_creation_mismatch");
         }
         else if (incident is null && !await db.Municipalities.AnyAsync(
@@ -64,6 +70,11 @@ internal sealed class IncidentProjectionStore(GeospatialDbContext db, LocationVa
 
         await transaction.CommitAsync(cancellationToken);
     }
+
+    private static bool MatchesCreation(GeoIncident incident, ProjectionEvent message) =>
+        incident.CategoryCode == message.CategoryCode && incident.CreatedAt == message.OccurredAt &&
+        incident.Location.X == message.Coordinates!.Value.Longitude &&
+        incident.Location.Y == message.Coordinates.Value.Latitude;
 
     private async Task ApplyLatestStatusAsync(GeoIncident incident, CancellationToken cancellationToken)
     {

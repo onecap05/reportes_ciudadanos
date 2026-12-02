@@ -1,4 +1,4 @@
-# UrbanGo Geospatial Service · Fases 1 a 5
+# UrbanGo Geospatial Service · Fases 1 a 6
 
 El servicio almacena áreas geoestadísticas municipales en PostgreSQL 17 con PostGIS y mantiene una proyección espacial de incidentes mediante RabbitMQ. La API pública consulta municipios, valida coordenadas y permite buscar incidentes visibles en el mapa. La API interna sugiere posibles incidentes duplicados. La importación y la activación de municipios se ejecutan con comandos administrativos del mismo ejecutable.
 
@@ -374,3 +374,34 @@ Invoke-WebRequest -UseBasicParsing "$base/hotspots?municipalityId=$xalapa&limit=
 La prueba usa posiciones derivadas de los límites importados, una cadena de cuatro puntos separados por 120 metros, grupos de varios tamaños, ruido y una rejilla para el plan de ejecución. Crea y retira sus propios registros y comprueba una huella de los datos originales. Ejecútala en el stack local con Xalapa y Coatepec activos, en secuencia con las pruebas anteriores.
 
 La prueba acepta `-Gateway` para usar otro puerto de YARP. `-OfflineBase` permite apuntar a una instancia de Geospatial ya iniciada con una conexión de PostgreSQL indisponible. Por defecto el script crea esa instancia aislada en Docker.
+
+## Fase 6 · Verificación final
+
+Geospatial conserva municipios y geometrías del INEGI, valida coordenadas en PostGIS, mantiene una proyección mediante RabbitMQ y expone consultas de incidentes, duplicados internos, DBSCAN y hotspots. El [contrato de integración](INCIDENT-INTEGRATION.md) indica cómo conectar Incident y consumir las geometrías desde el frontend. La publicación desde Incident y la conexión del frontend a estos datos siguen pendientes.
+
+La revisión cubrió validación territorial, visibilidad pública, configuración de YARP, credencial interna, límites de consulta, errores y procesamiento del inbox. La deduplicación de eventos de creación compara los datos inmutables de la proyección antes de confirmar un reenvío. Si se reutiliza el ID con otra categoría o ubicación, el mensaje llega a la cola de descarte. La corrección reutiliza el esquema existente.
+
+Para la prueba integral configura `GEOSPATIAL_INTERNAL_TOKEN` en el `.env` local ignorado por Git o mediante el entorno de Compose. Si el servicio ya está en ejecución, vuelve a levantarlo para que tome la configuración. No copies el valor en el código, en argumentos de navegador ni en ejemplos.
+
+~~~powershell
+dotnet build backend/UrbanGo.slnx
+docker compose config --quiet
+docker compose up -d --build --no-deps geospatial-service
+docker compose exec -T geospatial-service dotnet UrbanGo.Geospatial.Api.dll migrate
+
+$geo = 'backend/services/geospatial-service'
+Get-Content -Raw "$geo/tests/Verify-Database.sql" |
+    docker compose exec -T postgres sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d geospatial_db'
+if ($LASTEXITCODE) { throw 'Falló la comprobación de PostgreSQL.' }
+$tests = 'Verify-Api.ps1', 'Verify-LocationValidation.ps1',
+    'Verify-IncidentSpatialProjection.ps1', 'Verify-DuplicateDetection.ps1',
+    'Verify-ClusterAnalysis.ps1', 'Verify-GeospatialIntegration.ps1'
+foreach ($test in $tests) {
+    powershell -NoProfile -ExecutionPolicy Bypass -File "$geo/tests/$test"
+    if ($LASTEXITCODE) { throw "Falló $test" }
+}
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/smoke.ps1
+docker compose ps
+~~~
+
+Ejecuta las pruebas en secuencia en Compose local. La integración completa crea cuatro incidentes sintéticos por RabbitMQ en un exchange aislado. Comprueba su aparición en PostGIS, el acceso interno a duplicados, la visibilidad privada de `Pending`, GeoJSON, la clasificación como hotspot, las transiciones, el reenvío y un reinicio de Geospatial. La prueba limpia únicamente sus UUID y la topología aislada. También compara la huella de los municipios y verifica que la credencial no aparezca en las respuestas verificadas ni en los logs examinados.
