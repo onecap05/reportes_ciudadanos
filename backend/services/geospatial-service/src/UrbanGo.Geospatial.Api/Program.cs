@@ -17,6 +17,8 @@ builder.Services.AddScoped<MunicipalityAdministration>();
 builder.Services.AddScoped<LocationValidation>();
 builder.Services.AddScoped<SpatialIncidentQueries>();
 builder.Services.AddScoped<IncidentProjection>();
+if (!administrative)
+    builder.AddDuplicateSearch();
 
 var connectionString = builder.Configuration.GetConnectionString("Default")
     ?? throw new InvalidOperationException("No se configuró la conexión de Geospatial.");
@@ -44,6 +46,7 @@ app.MapGet("/info", () => Results.Ok(new
 }));
 app.MapGeospatialEndpoints();
 app.MapSpatialIncidentEndpoints();
+app.MapPost("/internal/duplicates/candidates", DuplicateEndpoint.SearchAsync);
 
 await app.RunAsync();
 

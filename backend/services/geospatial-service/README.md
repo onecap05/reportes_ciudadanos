@@ -1,6 +1,6 @@
-# UrbanGo Geospatial Service · Fases 1 a 3
+# UrbanGo Geospatial Service · Fases 1 a 4
 
-El servicio almacena áreas geoestadísticas municipales en PostgreSQL 17 con PostGIS y mantiene una proyección espacial de incidentes mediante RabbitMQ. La API pública consulta municipios, valida coordenadas y permite buscar incidentes visibles en el mapa. La importación y la activación de municipios se ejecutan con comandos administrativos del mismo ejecutable.
+El servicio almacena áreas geoestadísticas municipales en PostgreSQL 17 con PostGIS y mantiene una proyección espacial de incidentes mediante RabbitMQ. La API pública consulta municipios, valida coordenadas y permite buscar incidentes visibles en el mapa. La API interna sugiere posibles incidentes duplicados. La importación y la activación de municipios se ejecutan con comandos administrativos del mismo ejecutable.
 
 ## Código y dependencias
 
@@ -223,3 +223,83 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$geo/tests/Verify-IncidentS
 ~~~
 
 La prueba levanta un consumidor con su propio exchange y sus colas `urbango.geospatial.test.*`, publica mensajes persistentes desde el comando local `publish-test-events` y valida consultas a través del Gateway. Deriva coordenadas con PostGIS de los límites existentes. Simula un bloqueo temporal de PostgreSQL para un solo incidente y desconecta únicamente su conexión RabbitMQ de pruebas. Al terminar borra los mensajes, la topología y las filas temporales que creó. Ejecuta la prueba en el entorno local porque sus filas pueden aparecer temporalmente en el mapa. El comando de publicación solo acepta nombres de prueba y carece de endpoint HTTP.
+
+## Fase 4 · Posibles incidentes duplicados
+
+Geospatial sugiere incidentes relacionados con las coordenadas y la categoría de un reporte. Incident Service decidirá si registra el testimonio y sus evidencias en un incidente existente. La consulta de Geospatial es de solo lectura y reutiliza la proyección y los índices de la Fase 3. No requiere migración.
+
+### Contrato interno
+
+Envía `POST http://geospatial-service:8080/internal/duplicates/candidates` desde la red interna con `Content-Type: application/json` y el encabezado `X-UrbanGo-Geospatial-Token`. El Gateway responde HTTP 404 en `/api/geo/internal/*` y quita ese encabezado al reenviar cualquier otra petición pública a Geospatial. El servicio exige la credencial antes de leer el cuerpo y compara huellas SHA-256 de longitud fija en tiempo constante. La respuesta autenticada lleva `Cache-Control: no-store`.
+
+Configura `GEOSPATIAL_INTERNAL_TOKEN` en el entorno de Compose. El contenedor lo recibe como `Geospatial__InternalToken`. Usa un secreto aleatorio de 32 bytes o más de entropía. El formato admite de 32 a 128 caracteres alfanuméricos ASCII, guion y guion bajo. Sin un secreto configurado, la ruta rechaza todas las consultas. Para desplegar fuera de la red local de desarrollo, usa transporte cifrado y un mecanismo gestionado de identidad entre servicios o de entrega de secretos. Incident deberá obtener su credencial del entorno seguro y llamar directamente a Geospatial con un tiempo límite y cancelación.
+
+| Campo | Validación |
+| --- | --- |
+| `latitude`, `longitude` | Números finitos en `[-90,90]` y `[-180,180]`. |
+| `municipalityId` | UUID no vacío. Debe coincidir con el municipio asignado por la validación territorial. |
+| `categoryCode` | Código exacto de Incident, sensible a mayúsculas, con hasta 64 caracteres. |
+| `referenceTime` | Fecha ISO 8601 con zona explícita y a partir de 1970 UTC. Delimita la antigüedad con `CreatedAt`. El estado corresponde a la proyección actual. |
+| `excludeIncidentId` | UUID no vacío, opcional o `null`. |
+| `limit` | Entero opcional de 1 a 25, con 10 por defecto. |
+
+HTTP 200 devuelve `{ "candidates": [...] }`. Cada candidato contiene `incidentId`, `distanceMeters`, `categoryCode`, `status`, `score`, `confidence` y `reasons`. Un resultado elegible sin coincidencias devuelve `{ "candidates": [] }`.
+
+| HTTP | Significado |
+| --- | --- |
+| 400 | Cuerpo o parámetros inválidos. |
+| 401 | Credencial ausente o inválida. |
+| 409 | `municipality_mismatch` o `ambiguous_territory`. |
+| 413 | Cuerpo superior a 4 KiB. |
+| 422 | `outside_coverage` o `inactive_municipality`. |
+| 503 | Almacenamiento geoespacial no disponible. |
+
+### Elegibilidad, reglas y puntuación
+
+Se utiliza la política territorial de la Fase 2. Se admite un punto sobre la frontera cuando hay un único municipio elegible. La búsqueda exige el municipio activo y el mismo código de categoría. Incluye `Pending`, `InReview`, `Assigned` e `InProgress`. Excluye `Resolved`, `Rejected`, `Cancelled` y las proyecciones con conflicto de estado. La exclusión de todos los resueltos evita sugerir una reparación anterior como un problema activo. El mapa público conserva sus reglas de visibilidad de la Fase 3.
+
+| Categoría | Radio en metros | Ventana desde la creación en días | Puntuación mínima |
+| --- | ---: | ---: | ---: |
+| `pothole` | 35 | 30 | 65 |
+| `street-lighting` | 25 | 14 | 70 |
+| `water-leak` | 60 | 7 | 60 |
+| `waste` | 45 | 10 | 65 |
+| `power-outage` | 350 | 2 | 55 |
+| Cualquier otro código válido | 25 | 7 | 70 |
+
+Son heurísticas provisionales sin validación empírica. Las reglas están en `UrbanGo.Geospatial.Api/appsettings.json`. En el contenedor se pueden sobreescribir con claves de configuración como `DuplicateDetection__Categories__pothole__RadiusMeters` o `DuplicateDetection__Default__WindowDays`. Se aceptan radios de 1 a 3 000 metros, ventanas de 1 a 180 días y mínimos de 0 a 100. Los cambios se cargan al reiniciar el servicio.
+
+La puntuación de cada candidato elegible tiene 45 puntos por categoría exacta, hasta 35 por proximidad y hasta 20 por recencia. El estado determina la elegibilidad. Con distancia y radio expresados en metros, y antigüedad y ventana en horas:
+
+~~~text
+score = floor(45 + 35 × (1 − distancia/radio) + 20 × (1 − antigüedad/ventana) + 0.5)
+~~~
+
+`high` corresponde a 85–100, `medium` a 70–84 y `low` a 0–69. La etiqueta expresa la fuerza de la coincidencia según la regla, sin valor de probabilidad estadística. Las razones incluyen `same_category`, `nearby_location` y `active_status`. Se añade `recent_incident` durante el primer cuarto de la ventana. Se ordena por puntuación descendente, menor distancia, menor antigüedad y UUID ascendente.
+
+El repositorio ejecuta la selección con `ST_DWithin` sobre `LocationGeography`, que usa un GiST existente. PostGIS calcula la distancia geodésica con `ST_Distance`. PostgreSQL aplica el umbral, el orden y el límite antes de devolver candidatos. La ventana usa `CreatedAt` e incluye sus extremos. Cada consulta utiliza los estados sincronizados que están disponibles en el momento de ejecutarla. Una lista vacía puede reflejar el retraso de RabbitMQ. Incident debe permitir la revisión posterior o el reintento ante retraso e indisponibilidad. [PostGIS ST_DWithin](https://postgis.net/docs/ST_DWithin.html)
+
+### PowerShell
+
+Con el stack local en ejecución, estas pruebas generan sus propias credenciales y proyecciones temporales, llaman a la API desde la red interna de Compose y comprueban los datos después de la limpieza. Ejecuta las dos pruebas en secuencia con Xalapa y Coatepec activos.
+
+~~~powershell
+dotnet build backend/UrbanGo.slnx
+docker compose config --quiet
+docker compose up -d --build --no-deps geospatial-service api-gateway
+$geo = 'backend/services/geospatial-service'
+powershell -NoProfile -ExecutionPolicy Bypass -File "$geo/tests/Verify-DuplicateDetection.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$geo/tests/Verify-IncidentSpatialProjection.ps1"
+~~~
+
+Para activar el endpoint durante una sesión local de desarrollo, si todavía no tienes una credencial configurada:
+
+~~~powershell
+$bytes = New-Object byte[] 32
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+$env:GEOSPATIAL_INTERNAL_TOKEN = [BitConverter]::ToString($bytes).Replace('-', '')
+docker compose up -d --no-deps geospatial-service
+~~~
+
+El modelo y la fórmula viven en `Domain/Incidents/DuplicatePolicy.cs`, el caso de uso en `Application/Incidents/DuplicateSearch.cs`, la consulta en `Infrastructure/Persistence/DuplicateCandidateRepository.cs` y el contrato HTTP y la credencial en `Api/DuplicateEndpoint.cs` e `InternalServiceCredential.cs`.

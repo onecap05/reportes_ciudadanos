@@ -128,6 +128,7 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__Default: Host=postgres;Port=5432;Database=geospatial_db;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      Geospatial__InternalToken: ${GEOSPATIAL_INTERNAL_TOKEN:-}
       RabbitMq__Host: rabbitmq
       RabbitMq__Username: ${RABBITMQ_DEFAULT_USER}
       RabbitMq__Password: ${RABBITMQ_DEFAULT_PASS}

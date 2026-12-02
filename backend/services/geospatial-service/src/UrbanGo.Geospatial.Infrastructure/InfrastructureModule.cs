@@ -27,6 +27,7 @@ public static class InfrastructureModule
         services.AddScoped<IMunicipalityRepository, MunicipalityRepository>();
         services.AddScoped<IGeospatialReadiness, GeospatialReadiness>();
         services.AddScoped<ISpatialIncidentRepository, SpatialIncidentRepository>();
+        services.AddScoped<IDuplicateCandidateRepository, DuplicateCandidateRepository>();
         services.AddScoped<IIncidentProjectionStore, IncidentProjectionStore>();
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<InegiGeoJsonReader>();
