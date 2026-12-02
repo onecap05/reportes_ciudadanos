@@ -1,4 +1,4 @@
-# UrbanGo Geospatial Service · Fases 1 a 4
+# UrbanGo Geospatial Service · Fases 1 a 5
 
 El servicio almacena áreas geoestadísticas municipales en PostgreSQL 17 con PostGIS y mantiene una proyección espacial de incidentes mediante RabbitMQ. La API pública consulta municipios, valida coordenadas y permite buscar incidentes visibles en el mapa. La API interna sugiere posibles incidentes duplicados. La importación y la activación de municipios se ejecutan con comandos administrativos del mismo ejecutable.
 
@@ -303,3 +303,74 @@ docker compose up -d --no-deps geospatial-service
 ~~~
 
 El modelo y la fórmula viven en `Domain/Incidents/DuplicatePolicy.cs`, el caso de uso en `Application/Incidents/DuplicateSearch.cs`, la consulta en `Infrastructure/Persistence/DuplicateCandidateRepository.cs` y el contrato HTTP y la credencial en `Api/DuplicateEndpoint.cs` e `InternalServiceCredential.cs`.
+
+## Fase 5 · DBSCAN y zonas críticas
+
+DBSCAN busca concentraciones en la proyección pública de incidentes. `epsMeters` define la distancia máxima entre vecinos y `minPoints` el número mínimo de incidentes, incluido el propio punto, para ser un punto núcleo. Los núcleos conectados y sus puntos de borde forman grupos. Los puntos que no alcanzan un núcleo quedan como ruido. Una cadena puede formar un solo grupo aunque sus extremos estén a más de `epsMeters`. El agrupamiento visual de marcadores depende del zoom y sirve para dibujar el mapa. DBSCAN trabaja en metros y sus resultados dependen de los puntos, el período y los parámetros seleccionados. [Manual de ST_ClusterDBSCAN](https://postgis.net/docs/ST_ClusterDBSCAN.html)
+
+Cada solicitud analiza un municipio activo. PostGIS obtiene un punto dentro de su límite del INEGI con `ST_PointOnSurface` y elige la zona UTM WGS 84 norte a partir de su longitud. Xalapa y Coatepec usan **EPSG:32614**. Otros municipios de México usan la zona correspondiente a su punto de referencia. Un municipio que cruce una línea entre zonas conserva una única zona para toda la consulta. Cerca de esa línea existe una diferencia entre distancias planas y geodésicas. Se transforma cada punto antes de aplicar `ST_ClusterDBSCAN` con orden por UUID, incluidos los casos de asignación ambigua de un punto de borde. El identificador numérico del grupo corresponde a esa selección y puede cambiar con los parámetros o al cambiar la proyección de incidentes. [Documentación de ST_Transform](https://postgis.net/docs/ST_Transform.html)
+
+### Endpoints públicos
+
+- `GET /api/geo/clusters` devuelve grupos y UUID de incidentes aislados. Los grupos se ordenan por identificador de la consulta.
+- `GET /api/geo/hotspots` interpreta esos grupos según los umbrales siguientes y devuelve las zonas priorizadas.
+
+| Parámetro | Validación y valor inicial |
+| --- | --- |
+| `municipalityId` | UUID de un municipio activo. Obligatorio. |
+| `categoryCode` | Código exacto opcional. Sin filtro se analizan todas las categorías juntas. |
+| `status` | Estado opcional. El universo público siempre se limita a `Assigned`, `InProgress` y `Resolved`, sin conflictos de estado. Pedir explícitamente un estado privado devuelve cero incidentes. |
+| `from`, `to` | Fechas ISO 8601 con zona explícita. `to` toma la hora UTC actual por defecto y `from` queda 30 días antes de `to`. Ventana ascendente de hasta 90 días, desde 1970 UTC. Usa `CreatedAt` con `from` inclusivo y `to` exclusivo. |
+| `epsMeters` | Número finito de 5 a 1 000 metros. Predeterminado 150. |
+| `minPoints` | Entero de 2 a 30. Predeterminado 3. |
+| `limit` | Solo hotspots. Entero de 1 a 100, predeterminado 20. Limita la salida después de clasificar todas las zonas. |
+| `format` | `json` por defecto o `geojson`. |
+
+HTTP 400 indica parámetros inválidos. Un municipio desconocido o inactivo devuelve 404. Si más de 3 000 incidentes cumplen los filtros se devuelve 422 con `reason: analysis_input_limit` y `maximumIncidents: 3000`. Reduce el período o aplica un filtro para analizar el conjunto completo. PostgreSQL no disponible o una consulta que exceda el tiempo de espera devuelve 503.
+
+### Métricas y representación
+
+Ambos formatos devuelven `parameters` y `metrics` en la raíz. Las métricas incluyen incidentes analizados, grupos, incidentes agrupados y ruido. Hotspots añade `hotspotCount` y `returnedHotspotCount`. Cada grupo incluye centro, municipio, conteos por categoría y estado, y antigüedad mínima, media y máxima en días respecto a `to`. El centro es el centroide de los puntos. La huella aproxima su extensión mediante la envolvente convexa con un búfer fijo de 25 metros que también da área a cadenas y puntos coincidentes. Puede cruzar el límite municipal y corresponde únicamente a una representación analítica. [Documentación de ST_Buffer](https://postgis.net/docs/ST_Buffer.html)
+
+JSON devuelve la colección `clusters` o `hotspots`, con `properties` y `footprint` por elemento. Con `format=geojson` se obtiene `application/geo+json` y una `FeatureCollection` con polígonos en WGS 84, longitud seguida de latitud. Los parámetros y las métricas se conservan como miembros adicionales. Clusters añade `isolatedIncidentIds` a ambos formatos. Una consulta sin datos devuelve una colección vacía y conteos en cero. Una consulta que solo encuentra ruido conserva el conteo de incidentes aislados.
+
+### Zonas críticas
+
+La intensidad es el número de incidentes por kilómetro cuadrado de huella. Se usa el nivel más alto que cumpla ambos umbrales. Son heurísticas operativas y no representan gravedad ni una evaluación estadística de riesgo.
+
+| Nivel | Incidentes mínimos | Incidentes por km² mínimos |
+| --- | ---: | ---: |
+| `high` | 12 | 40 |
+| `medium` | 6 | 20 |
+| `low` | 4 | 10 |
+
+La categoría predominante es la más frecuente, con desempate por código ordinal. Las zonas se ordenan por nivel descendente, cantidad de incidentes descendente, densidad descendente e identificador ascendente. Una agrupación debajo de los umbrales sigue disponible en clusters.
+
+### Persistencia, rendimiento e integración
+
+`ClusterPolicy.cs` contiene reglas e intensidad. `ClusterAnalysis.cs` define la consulta, sus contratos y la clasificación. `ClusterAnalysis.sql` y `ClusterAnalysisRepository.cs` ejecutan la consulta parametrizada en una sola lectura de PostgreSQL. `ClusterEndpoints.cs` valida los parámetros y publica los resultados. La migración `20261202095024_IncidentClusteringIndex` crea concurrentemente el índice B-tree `(MunicipalityId, CreatedAt)` sobre la proyección. El índice limita por ámbito territorial y período. La consulta no aplica una ventana geométrica adicional ni requiere calcular la pertenencia municipal por punto. El municipio ya se validó al proyectar el evento.
+
+El filtro obtiene hasta 3 001 filas para detectar exceso antes de transformar o agrupar. Dos consultas de prueba con 2 400 puntos, una dispersa y otra densa, comprueban la ejecución cerca del límite. `EXPLAIN ANALYZE` usa el SQL real de la aplicación para mostrar el plan y permite verificar el índice municipal y temporal. El comando de análisis tiene un tiempo de espera de 10 segundos. El costo depende de la distribución, la concurrencia y los recursos de PostgreSQL.
+
+Cada solicitud usa la proyección de RabbitMQ disponible en ese momento. El análisis no guarda agrupaciones ni inicia otro consumidor. Puede haber un retraso entre el cambio en Incident y su aparición en las consultas. Queda pendiente el productor de eventos de Incident y la visualización en MapLibre. Ambos endpoints usan la política pública de Fase 3.
+
+### Verificación en PowerShell
+
+~~~powershell
+dotnet build backend/UrbanGo.slnx
+docker compose config --quiet
+docker compose up -d --build --no-deps geospatial-service
+docker compose exec -T geospatial-service dotnet UrbanGo.Geospatial.Api.dll migrate
+
+$geo = 'backend/services/geospatial-service'
+powershell -NoProfile -ExecutionPolicy Bypass -File "$geo/tests/Verify-ClusterAnalysis.ps1"
+$base = 'http://localhost:8080/api/geo'
+$municipalities = Invoke-RestMethod "$base/municipalities"
+$xalapa = ($municipalities | Where-Object name -eq 'Xalapa').id
+Invoke-RestMethod "$base/clusters?municipalityId=$xalapa"
+Invoke-WebRequest -UseBasicParsing "$base/hotspots?municipalityId=$xalapa&limit=10&format=geojson"
+~~~
+
+La prueba usa posiciones derivadas de los límites importados, una cadena de cuatro puntos separados por 120 metros, grupos de varios tamaños, ruido y una rejilla para el plan de ejecución. Crea y retira sus propios registros y comprueba una huella de los datos originales. Ejecútala en el stack local con Xalapa y Coatepec activos, en secuencia con las pruebas anteriores.
+
+La prueba acepta `-Gateway` para usar otro puerto de YARP. `-OfflineBase` permite apuntar a una instancia de Geospatial ya iniciada con una conexión de PostgreSQL indisponible. Por defecto el script crea esa instancia aislada en Docker.

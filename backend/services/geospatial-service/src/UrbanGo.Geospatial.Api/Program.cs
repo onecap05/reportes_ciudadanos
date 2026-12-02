@@ -17,6 +17,7 @@ builder.Services.AddScoped<MunicipalityAdministration>();
 builder.Services.AddScoped<LocationValidation>();
 builder.Services.AddScoped<SpatialIncidentQueries>();
 builder.Services.AddScoped<IncidentProjection>();
+builder.Services.AddScoped<ClusterAnalysis>();
 if (!administrative)
     builder.AddDuplicateSearch();
 
@@ -46,6 +47,7 @@ app.MapGet("/info", () => Results.Ok(new
 }));
 app.MapGeospatialEndpoints();
 app.MapSpatialIncidentEndpoints();
+app.MapClusterEndpoints();
 app.MapPost("/internal/duplicates/candidates", DuplicateEndpoint.SearchAsync);
 
 await app.RunAsync();

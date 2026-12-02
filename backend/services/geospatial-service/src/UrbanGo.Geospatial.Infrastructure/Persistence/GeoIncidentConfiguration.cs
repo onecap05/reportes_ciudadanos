@@ -30,6 +30,7 @@ internal sealed class GeoIncidentConfiguration : IEntityTypeConfiguration<GeoInc
         entity.HasIndex(item => item.Location).HasMethod("gist");
         entity.HasIndex("LocationGeography").HasMethod("gist");
         entity.HasIndex(item => item.MunicipalityId);
+        entity.HasIndex(item => new { item.MunicipalityId, item.CreatedAt }).IsCreatedConcurrently();
         entity.HasIndex(item => item.CategoryCode);
         entity.HasIndex(item => item.Status);
         entity.HasOne<Municipality>().WithMany().HasForeignKey(item => item.MunicipalityId)

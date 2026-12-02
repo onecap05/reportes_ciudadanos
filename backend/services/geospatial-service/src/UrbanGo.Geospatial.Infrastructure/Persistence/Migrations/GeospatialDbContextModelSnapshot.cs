@@ -132,6 +132,9 @@ namespace UrbanGo.Geospatial.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Status");
 
+                    b.HasIndex("MunicipalityId", "CreatedAt")
+                        .HasAnnotation("Npgsql:CreatedConcurrently", true);
+
                     b.ToTable("geo_incidents", "public", t =>
                         {
                             t.HasCheckConstraint("CK_geo_incidents_category", " \"CategoryCode\" ~ '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' ");

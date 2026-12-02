@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <EmbeddedResource Include="Persistence/ClusterAnalysis.sql" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../UrbanGo.Geospatial.Domain/UrbanGo.Geospatial.Domain.csproj" />
     <ProjectReference Include="../UrbanGo.Geospatial.Application/UrbanGo.Geospatial.Application.csproj" />
     <ProjectReference Include="../../../../shared/UrbanGo.Shared.Contracts/UrbanGo.Shared.Contracts.csproj" />

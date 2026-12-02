@@ -122,6 +122,8 @@ SELECT json_agg(json_build_object('id', id, 'code', code, 'lat', ST_Y(point), 'l
     Wait-For 'RabbitMQ no registró el consumidor.' { (Connection) -ne $null }
     $null = Broker Get "queues/%2F/$queue"
     $seeded = $true
+    $analytics = "$Gateway/api/geo/clusters?municipalityId=$($xalapa.id)&categoryCode=$cat"
+    Assert ((Invoke-RestMethod $analytics).metrics.incidentCount -eq 0) 'El análisis empezó con proyecciones de prueba previas.'
 
     $resolved = Message 'incident.resolved.v1' $a $xalapa.id 20 @{}
     $earlyState = Changed $a $xalapa.id 5 'Assigned'
@@ -179,6 +181,10 @@ SELECT json_agg(json_build_object('id', id, 'code', code, 'lat', ST_Y(point), 'l
     Assert ($feature.type -eq 'Feature' -and $feature.geometry.type -eq 'Point' -and
         $feature.properties.incidentId -eq "$a" -and $feature.geometry.coordinates[0] -eq $xalapa.lon -and
         $feature.geometry.coordinates[1] -eq $xalapa.lat) 'Point, orden o propiedades GeoJSON incorrectos.'
+    $fresh = Invoke-RestMethod $analytics
+    Assert ($fresh.metrics.incidentCount -eq 1 -and $fresh.metrics.isolatedIncidentCount -eq 1 -and
+        $fresh.isolatedIncidentIds[0] -eq "$a") 'El análisis no reflejó los eventos recibidos o incluyó estados privados.'
+    Write-Host 'OK: el análisis se actualizó a partir de eventos de RabbitMQ.'
     foreach ($path in @('nearby?latitude=NaN&longitude=0&radiusMeters=10', 'nearby?latitude=0&longitude=181&radiusMeters=10',
         'nearby?latitude=0&longitude=0&radiusMeters=50001', 'nearby?latitude=0&longitude=0&radiusMeters=0',
         'nearby?longitude=0&radiusMeters=10', 'nearby?latitude=0&longitude=0&radiusMeters=10&limit=101',
