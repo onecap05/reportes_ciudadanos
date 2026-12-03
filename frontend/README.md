@@ -1,80 +1,42 @@
 # Frontend de UrbanGo
 
-Aplicación de reportes ciudadanos con el diseño Midnight Civic. Vite, React, TypeScript, React Router, Inter, Lucide y MapLibre GL JS.
+UrbanGo utiliza React, TypeScript, Vite y MapLibre GL JS con la identidad visual Midnight Civic. El frontend usa los microservicios a través del API Gateway.
 
-## Desarrollo local
+## Ejecución local
 
-Se recomienda Node.js 22.12 o posterior dentro de la serie 22, o Node 24. Desde la raíz del repositorio:
+Desde la raíz del repositorio, ejecuta `docker compose up -d --build`. Abre [UrbanGo](http://localhost:5173), el [Gateway](http://localhost:8080/health) y [Mailpit](http://localhost:8025) para consultar el correo de desarrollo.
 
-```powershell
-cd frontend
-npm.cmd ci
-npm.cmd run dev
-```
+Para preparar Identity, Community y Notification en un entorno nuevo, ejecuta `powershell -File scripts/initialize-service-schemas.ps1` con .NET SDK 10 y `dotnet-ef` 10. El script puede repetirse sobre el mismo entorno. Geospatial usa su migración e importación territorial propias.
 
-Abre http://localhost:5173. En macOS y Linux, usa `npm` en lugar de `npm.cmd`. Si ya tienes Docker ocupando ese puerto, usa `npm.cmd run dev -- --port 5174`.
+Con el Gateway ya iniciado también puedes ejecutar `npm ci` y `npm run dev` en `frontend`. Si Compose ocupa el puerto 5173, ejecuta `npm run dev -- --port 5174`.
 
-El botón **Demostración** permite entrar a los portales ciudadano, municipal y de cuadrilla. También puedes crear un perfil de prueba desde Registro. Para entrar como el perfil ciudadano inicial, usa `ana@example.test` y cualquier cadena de al menos ocho caracteres. El simulador conserva el perfil, la sesión de demostración, el borrador y las operaciones en el navegador. Nunca guarda las contraseñas introducidas. Restablecer los datos de sitio en el navegador vuelve a cargar los ejemplos iniciales.
-
-## Docker Compose
-
-Desde la raíz:
-
-```powershell
-docker compose up -d --build
-```
-
-El frontend está en http://localhost:5173 y el Gateway en http://localhost:8080. Para reconstruir solo el frontend con los servicios ya activos:
-
-```powershell
-docker compose up -d --build --no-deps frontend
-```
-
-## Modo conectado
-
-Copia `.env.example` a `.env.local` dentro de `frontend` y cambia `VITE_DATA_MODE=connected`, o configura la variable al arrancar:
-
-```powershell
-cd frontend
-$env:VITE_DATA_MODE = 'connected'
-npm.cmd run dev -- --port 5174
-```
-
-En Docker, configura `VITE_DATA_MODE=connected` en el `.env` de la raíz y recrea el frontend con el comando de Compose anterior. El mismo archivo permite personalizar el prefijo público de la API y las URLs de los mapas base. Abre `/categorias` para probar la consulta real en el primer paso del formulario. Las rutas privadas requieren autenticación y el Gateway aún carece de ese contrato. Los listados y detalles muestran el estado de disponibilidad de la API.
-
-| Variable | Valor predeterminado | Uso |
-| --- | --- | --- |
-| `VITE_DATA_MODE` | `demo` | `demo` utiliza el adaptador local completo. `connected` utiliza el Gateway para las funciones que existen. |
-| `VITE_API_BASE_URL` | `/api` | Prefijo de API. Para otro origen, el servidor debe autorizarlo con CORS o exponer el Gateway mediante un proxy del mismo origen. |
-| `VITE_API_PROXY_TARGET` | `http://localhost:8080` | Destino del proxy de Vite en desarrollo y preview. Compose establece el destino interno. |
-| `VITE_MAP_STYLE_URL` | OpenFreeMap Positron | URL de estilo MapLibre en claro. |
-| `VITE_MAP_DARK_STYLE_URL` | OpenFreeMap Dark | URL de estilo MapLibre en oscuro. |
-
-El mapa requiere WebGL2 y conexión al proveedor de teselas. La geolocalización está sujeta al permiso del navegador y requiere HTTPS o localhost. La búsqueda de ubicaciones de demostración reconoce las referencias locales incluidas en lugar de requerir un geocodificador. MapLibre agrupa los marcadores visualmente. Las zonas coloreadas representan polígonos dibujados a partir de centros y radios entregados como datos. La demostración incluye resultados ficticios para Xalapa y Coatepec. DBSCAN se ejecutará en el servicio geoespacial cuando exista un contrato HTTP.
-
-## Integración disponible y pendientes
-
-El cliente HTTP está en `src/services`. Las cinco familias del Gateway incluyen GET `/health` y GET `/info` bajo sus prefijos. La única operación de negocio disponible es **GET `/api/incidents/categories/suggestions?text=...`**, que devuelve `{ suggestions: [{ code, name, score, matchedTerms }] }`. En modo conectado el campo de descripción consulta esa ruta y presenta carga, resultados vacíos, errores y reintento.
-
-Los modelos de pantalla de `src/types/civic.ts` y el adaptador `src/services/demo` sirven para probar las siguientes operaciones pendientes. La tabla indica capacidades, ya que el backend todavía no define sus rutas ni sus contratos HTTP.
-
-| Prefijo existente | Capacidades pendientes |
+| Variable | Predeterminado |
 | --- | --- |
-| `/api/identity` | Registro, inicio y cierre de sesión reales, recuperación, perfil, roles, permisos y alcance municipal. |
-| `/api/incidents` | Listado y detalle, creación de reportes y evidencia, revisión municipal, duplicados, prioridades, cuadrillas, personal operativo, órdenes, avances, reparación, validación de evidencia, configuración e indicadores. |
-| `/api/geo` | Catálogo y límites municipales, geocodificación, consultas espaciales y resultados DBSCAN con geometrías. |
-| `/api/community` | Confirmaciones por cuenta, historial y cálculo de prioridad comunitaria. |
-| `/api/notifications` | Bandeja, estado de lectura, preferencias y envío de avisos o correos. |
+| `VITE_API_BASE_URL` | `/api`, en el mismo origen |
+| `VITE_API_PROXY_TARGET` | `http://localhost:8080` fuera de Compose |
+| `VITE_MAP_STYLE_URL` | OpenFreeMap Positron |
+| `VITE_MAP_DARK_STYLE_URL` | OpenFreeMap Dark |
 
-En demostración se puede crear y buscar reportes, confirmar incidentes, revisar coincidencias, asignar órdenes, gestionar cuadrillas y personal, cargar evidencia, validar una reparación y consultar su cierre desde el portal ciudadano. Las fotografías se comprimen para almacenarlas localmente. La recuperación ilustra la solicitud sin enviar correos. Google OAuth requiere soporte de identidad.
+## Cuenta y portales
+
+Crea una cuenta, abre en Mailpit el correo de verificación, introduce el código y vuelve a iniciar sesión. El mismo acceso sirve para los tres portales privados. Tras iniciar sesión, el frontend lee `/identity/me`. Identity decide a qué municipios y roles puede acceder la cuenta. Las rutas municipales y de cuadrilla también comprueban `/identity/municipalities/{id}/access` antes de mostrar un municipio. Un administrador puede asignar o revocar permisos de cuentas verificadas desde **Personal** en su municipio.
+
+En una instalación nueva, la primera cuenta administradora requiere una asignación operativa previa. El registro público crea cuentas ciudadanas.
+
+Los tokens de Identity se mantienen en memoria y se renuevan con el endpoint de refresco mientras la aplicación permanece abierta. Recargar la página completa exige iniciar sesión otra vez. La preferencia de tema claro u oscuro se guarda en el navegador.
+
+## Funciones disponibles
+
+- **Cuenta**. Registro, verificación por correo, inicio y cierre de sesión, recuperación, edición de perfil y cambio de contraseña.
+- **Mapas**. Municipios activos y límites GeoJSON, incidentes por área visible y por radio, filtros y paginación por área, DBSCAN y zonas de concentración. El mapa municipal y las zonas críticas usan el municipio autorizado. Geospatial calcula las agrupaciones y entrega sus geometrías.
+- **Sugerencias de categorías**. Disponibles desde el portal público y el primer paso de Crear reporte.
+- **Notificaciones**. Bandeja paginada, filtro de no leídas, marcado individual y colectivo de elementos visibles, y preferencias de avisos. La bandeja municipal y de cuadrillas filtra las páginas por municipio.
+- **Comunidad**. Los detalles consultan el resumen de Community por UUID y habilitan la confirmación según el resultado del servicio. El dashboard consulta el ranking del municipio autorizado.
+
+## Funciones pendientes
+
+Incident todavía debe publicar sus eventos y exponer la creación, el listado y el detalle de reportes. La ficha pública, Mis reportes, el asistente de creación, la revisión y deduplicación municipal, las estadísticas de reportes, las órdenes y su evidencia, la gestión de cuadrillas y la configuración operativa conservan sus pantallas. Presentan su disponibilidad sin ejecutar operaciones pendientes. Un resultado vacío de una API tiene su propio mensaje.
 
 ## Compilación
 
-```powershell
-cd frontend
-npm.cmd exec tsc -- --noEmit
-npm.cmd run build
-npm.cmd run preview
-```
-
-El build queda en `frontend/dist`. Un servidor estático debe devolver `index.html` en las rutas de React Router y encaminar `/api` al Gateway si se despliega en modo conectado. Estilos cartográficos y atribución en [OpenFreeMap](https://openfreemap.org/quick_start/).
+Desde `frontend`, ejecuta `npm exec tsc -- --noEmit` y `npm run build`. El build queda en `frontend/dist`. El servidor debe servir `index.html` en las rutas de React Router y encaminar `/api` al Gateway. El fondo del mapa usa WebGL2 y el proveedor [OpenFreeMap](https://openfreemap.org/quick_start/).

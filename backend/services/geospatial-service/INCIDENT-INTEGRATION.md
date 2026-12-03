@@ -1,6 +1,6 @@
 # Integración de Incident con Geospatial
 
-Geospatial valida ubicaciones, conserva una proyección espacial asíncrona y ofrece sugerencias de duplicados. Incident conserva la autoridad sobre la creación de reportes, los cambios de estado y la decisión de vincular reportes. El productor de eventos y estas llamadas desde Incident quedan pendientes. El frontend puede consumir las rutas públicas descritas aquí cuando se sustituya su adaptador de demostración.
+Geospatial valida ubicaciones, conserva una proyección espacial asíncrona y ofrece sugerencias de duplicados. Incident conserva la autoridad sobre la creación de reportes, los cambios de estado y la decisión de vincular reportes. El productor de eventos y estas llamadas desde Incident quedan pendientes. UrbanGo consume las rutas geográficas desde el mapa público y desde el portal municipal con el municipio autorizado por Identity.
 
 ## Validación antes de aceptar el reporte
 
@@ -63,9 +63,9 @@ Una lista vacía significa que la proyección actual no produjo candidatos. Ante
 
 ## Contrato de datos para React y MapLibre
 
-El frontend usará el Gateway bajo `/api/geo`. Las geometrías GeoJSON son WGS 84, en orden **longitud, latitud**. Las coordenadas en JSON ordinario usan nombres explícitos. Las rutas públicas excluyen proyecciones de municipios inactivos, estados ambiguos y todo estado fuera de `Assigned`, `InProgress` y `Resolved`.
+El frontend usa el Gateway bajo `/api/geo`. Las geometrías GeoJSON son WGS 84, en orden **longitud, latitud**. Las coordenadas en JSON ordinario usan nombres explícitos. Las rutas públicas excluyen proyecciones de municipios inactivos, estados ambiguos y todo estado fuera de `Assigned`, `InProgress` y `Resolved`.
 
-| Ruta GET | Datos que se conectarán a la interfaz |
+| Ruta GET | Datos disponibles para la interfaz |
 | --- | --- |
 | `/municipalities` y `/municipalities/{id}` | Lista y detalle con UUID, nombre, claves INEGI y `isActive`. La lista devuelve activos por defecto y acepta `includeInactive=true`. |
 | `/municipalities/{id}/boundary` | `Feature` con UUID como `id`, geometría `MultiPolygon` y propiedades municipales. |
@@ -76,7 +76,7 @@ El frontend usará el Gateway bajo `/api/geo`. Las geometrías GeoJSON son WGS 8
 
 Una colección sin resultados es válida. Usa los UUID municipales o de incidente para identificar entidades. Los IDs DBSCAN cambian según la consulta y no sirven como identificadores persistentes. La huella de cada agrupación representa un área analítica que puede cruzar el límite municipal. `/health` mide el proceso y `/ready` el acceso a PostgreSQL/PostGIS y sus tablas. Para verificar la sincronización se comprueba aparte la conexión del consumidor de RabbitMQ.
 
-El mapa actual construye puntos con un folio de demostración y dibuja zonas a partir de radios. El adaptador futuro debe identificar las selecciones por `incidentId`, localizar los estados de la API para las etiquetas visibles y cargar los polígonos entregados por Geospatial. Para mostrar un folio u otros detalles del reporte, obtén esos campos de Incident cuando su contrato esté disponible.
+El mapa identifica los puntos por `incidentId`, muestra los estados públicos y dibuja las geometrías entregadas por Geospatial. Para mostrar un folio u otros detalles del reporte, obtén esos campos de Incident cuando su contrato esté disponible.
 
 ## Verificación local
 

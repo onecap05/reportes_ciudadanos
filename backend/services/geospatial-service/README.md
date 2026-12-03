@@ -377,7 +377,7 @@ La prueba acepta `-Gateway` para usar otro puerto de YARP. `-OfflineBase` permit
 
 ## Fase 6 · Verificación final
 
-Geospatial conserva municipios y geometrías del INEGI, valida coordenadas en PostGIS, mantiene una proyección mediante RabbitMQ y expone consultas de incidentes, duplicados internos, DBSCAN y hotspots. El [contrato de integración](INCIDENT-INTEGRATION.md) indica cómo conectar Incident y consumir las geometrías desde el frontend. La publicación desde Incident y la conexión del frontend a estos datos siguen pendientes.
+Geospatial conserva municipios y geometrías del INEGI, valida coordenadas en PostGIS, mantiene una proyección mediante RabbitMQ y expone consultas de incidentes, duplicados internos, DBSCAN y hotspots. Los mapas de UrbanGo consumen las consultas públicas. La publicación desde Incident sigue pendiente. Consulta el [contrato de integración](INCIDENT-INTEGRATION.md).
 
 La revisión cubrió validación territorial, visibilidad pública, configuración de YARP, credencial interna, límites de consulta, errores y procesamiento del inbox. La deduplicación de eventos de creación compara los datos inmutables de la proyección antes de confirmar un reenvío. Si se reutiliza el ID con otra categoría o ubicación, el mensaje llega a la cola de descarte. La corrección reutiliza el esquema existente.
 
