@@ -60,6 +60,66 @@ button:disabled {
 .auth-card .form-meta a {
   font-size: 12px;
 }
+.password-field > label {
+  margin-bottom: 7px;
+}
+.profile-form .password-field {
+  max-width: 450px;
+}
+.password-input {
+  position: relative;
+}
+.password-field .password-input input {
+  padding-inline-end: 48px;
+  border-color: var(--password-status, var(--border));
+}
+.password-input input::-ms-reveal {
+  display: none;
+}
+.password-field[data-state='invalid'] {
+  --password-status: var(--danger);
+}
+.password-field[data-state='valid'] {
+  --password-status: var(--success);
+}
+.password-toggle {
+  position: absolute;
+  inset-block: 3px;
+  inset-inline-end: 4px;
+  display: grid;
+  width: 40px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+}
+.password-toggle:hover {
+  background: var(--soft);
+  color: var(--text);
+}
+.password-toggle:focus-visible {
+  outline-offset: -2px;
+}
+.password-toggle svg,
+.password-feedback svg {
+  flex: none;
+}
+.password-hint {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.password-feedback:not(:empty) {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--password-status) 75%, var(--text));
+}
 .field-status {
   font-size: 13px;
   line-height: 1.55;

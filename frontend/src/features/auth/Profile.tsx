@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import { paths } from '../../app/routes'
 import { Button, ErrorMessage, errorText } from '../../components/ui'
 import { authed, clearSession, logout, updateAccount, useAccount, type Profile as UserProfile } from '../../services/connectedAccount'
+import { NewPasswordFields, PasswordField } from './PasswordField'
+import { confirmationError, credentialError, passwordError } from './passwordPolicy'
 
 export function Profile() {
   const account = useAccount()
@@ -17,6 +19,11 @@ function ProfileForm({ account }: { account: UserProfile }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const invalidPassword = credentialError(currentPassword) ?? passwordError(newPassword)
+    ?? confirmationError(newPassword, confirmation)
 
   async function perform(action: () => Promise<void>) {
     setBusy(true)
@@ -28,13 +35,7 @@ function ProfileForm({ account }: { account: UserProfile }) {
 
   function changePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const fields = new FormData(event.currentTarget)
-    const currentPassword = fields.get('currentPassword')
-    const newPassword = fields.get('newPassword')
-    if (newPassword !== fields.get('confirmation')) {
-      setError('Las contraseñas no coinciden.')
-      return
-    }
+    if (busy || invalidPassword) return
     void perform(async () => {
       await authed('/identity/change-password', 'POST', { currentPassword, newPassword })
       clearSession()
@@ -85,10 +86,9 @@ function ProfileForm({ account }: { account: UserProfile }) {
       <form className="card profile-form" onSubmit={changePassword}>
         <h2>Seguridad</h2>
         <p>Al cambiar tu contraseña se cerrarán tus sesiones.</p>
-        <label>Contraseña actual<input required type="password" name="currentPassword" autoComplete="current-password" /></label>
-        <label>Nueva contraseña<input required type="password" name="newPassword" minLength={15} maxLength={128} autoComplete="new-password" /></label>
-        <label>Confirmar nueva contraseña<input required type="password" name="confirmation" minLength={15} maxLength={128} autoComplete="new-password" /></label>
-        <Button type="submit" disabled={busy}>Cambiar contraseña</Button>
+        <PasswordField label="Contraseña actual" name="currentPassword" value={currentPassword} onChange={setCurrentPassword} autoComplete="current-password" />
+        <NewPasswordFields password={newPassword} confirmation={confirmation} onPassword={setNewPassword} onConfirmation={setConfirmation} />
+        <Button type="submit" disabled={busy || Boolean(invalidPassword)}>Cambiar contraseña</Button>
       </form>
     </main>
   )

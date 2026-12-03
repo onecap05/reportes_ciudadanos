@@ -60,8 +60,8 @@ public sealed class RegisterUser
             email.ToUpperInvariant().Length > 254)
             errors["email"] = ["Ingresa un correo válido."];
 
-        if (!PasswordPolicy.IsValid(request.Password))
-            errors["password"] = [PasswordPolicy.Message];
+        if (PasswordPolicy.Validate(request.Password) is { } passwordError)
+            errors["password"] = [passwordError];
 
         return errors;
     }

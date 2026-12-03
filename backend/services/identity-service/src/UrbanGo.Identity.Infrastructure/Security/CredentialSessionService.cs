@@ -15,7 +15,6 @@ public sealed class CredentialSessionService(
     private static string Hash(string token) => Convert.ToHexString(
         SHA256.HashData(Encoding.UTF8.GetBytes(token)));
     private static bool ValidToken(string? token) => token is { Length: 64 } && token.All(Uri.IsHexDigit);
-    private static bool ValidPassword(string? value) => PasswordPolicy.IsValid(value);
     private string ResetHash(Guid id, Guid userId, string code) => Convert.ToHexString(
         HMACSHA256.HashData(resetKey, Encoding.UTF8.GetBytes($"{id:N}:{userId:N}:{code}")));
     private static bool Enabled(User? user) => user is { IsActive: true, EmailVerified: true };
@@ -121,7 +120,7 @@ public sealed class CredentialSessionService(
     {
         email = email?.Trim(); code = code?.Trim();
         if (string.IsNullOrWhiteSpace(email) || email.Length > 254 ||
-            code is not { Length: 6 } || !code.All(c => c >= '0' && c <= '9') || !ValidPassword(newPassword)) return false;
+            code is not { Length: 6 } || !code.All(c => c >= '0' && c <= '9') || !PasswordPolicy.IsValid(newPassword)) return false;
         var normalized = email.ToUpperInvariant();
         var candidate = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.NormalizedEmail == normalized, ct);
         if (candidate is null) return false;
@@ -147,10 +146,10 @@ public sealed class CredentialSessionService(
     }
     public async Task<bool> ChangeAsync(Guid userId, string? currentPassword, string? newPassword, CancellationToken ct)
     {
-        if (currentPassword is not { Length: > 0 and <= 128 } || !ValidPassword(newPassword)) return false;
+        if (!PasswordPolicy.CanAuthenticateWith(currentPassword) || !PasswordPolicy.IsValid(newPassword)) return false;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var user = await LockUserAsync(userId, ct);
-        if (!Enabled(user) || !hasher.Verify(currentPassword, user!.PasswordHash) ||
+        if (!Enabled(user) || !hasher.Verify(currentPassword!, user!.PasswordHash) ||
             hasher.Verify(newPassword!, user.PasswordHash)) return false;
         await SetPasswordAsync(userId, newPassword!, DateTimeOffset.UtcNow, ct);
         await tx.CommitAsync(ct);

@@ -3,6 +3,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Button, ErrorMessage, Logo, ThemeButton, errorText } from '../../components/ui'
 import { defaultPortal, login, publicPost } from '../../services/connectedAccount'
 import { paths, roleHome } from '../../app/routes'
+import { NewPasswordFields, PasswordField } from './PasswordField'
+import { confirmationError, credentialError, passwordError } from './passwordPolicy'
 
 export function Auth({mode}: {mode:'login'|'register'|'recovery'|'verify'|'reset'}) {
   const navigate = useNavigate()
@@ -17,10 +19,15 @@ export function Auth({mode}: {mode:'login'|'register'|'recovery'|'verify'|'reset
   const [error,setError] = useState('')
   const [message,setMessage] = useState(initial?.message ?? '')
   const [busy,setBusy] = useState(false)
+  const requiresNewPassword = mode === 'register' || mode === 'reset'
+  const invalidPassword = requiresNewPassword
+    ? passwordError(password) ?? confirmationError(password, confirmPassword)
+    : mode === 'login' ? credentialError(password) : null
   const titles = {login:'Bienvenido de nuevo',register:'Crea tu cuenta',recovery:'Recuperar contraseña',verify:'Verifica tu correo',reset:'Nueva contraseña'}
   async function submit(e: FormEvent) {
-    e.preventDefault(); setError(''); setMessage('')
-    if ((mode === 'reset' || mode === 'register') && password !== confirmPassword) { setError('Las contraseñas no coinciden.'); return }
+    e.preventDefault()
+    if (busy || invalidPassword) return
+    setError(''); setMessage('')
     setBusy(true)
     try {
       if (mode === 'login') {
@@ -63,11 +70,17 @@ export function Auth({mode}: {mode:'login'|'register'|'recovery'|'verify'|'reset
   {mode === 'register' && <div className="two-cols"><label>Nombre<input required maxLength={100} value={name} onChange={e=>setName(e.target.value)} autoComplete="given-name"/></label><label>Apellidos<input required maxLength={150} value={surname} onChange={e=>setSurname(e.target.value)} autoComplete="family-name"/></label></div>}
   <label>Correo electrónico<input type="email" required maxLength={254} autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)}/></label>
   {(mode==='verify'||mode==='reset') && <label>{mode==='verify'?'Código de verificación':'Código de recuperación'}<input required type="text" inputMode="numeric" pattern="[0-9]{6}" minLength={6} maxLength={6} placeholder="000000" value={code} onChange={e=>setCode(e.target.value.replace(/[^0-9]/g,'').slice(0,6))} autoComplete="one-time-code"/><small>Caduca en 10 minutos. Máximo cinco intentos por código.</small></label>}
-  {(mode==='login'||mode==='register'||mode==='reset') && <label>{mode==='reset'?'Nueva contraseña':'Contraseña'}<input type="password" required minLength={mode==='login'?1:15} maxLength={128} autoComplete={mode==='login'?'current-password':'new-password'} value={password} onChange={e=>setPassword(e.target.value)}/>{mode!=='login'&&<small>Entre 15 y 128 caracteres. Evita contraseñas comunes y repetitivas.</small>}</label>}
-  {(mode==='reset'||mode==='register')&&<label>Confirmar contraseña<input type="password" required minLength={15} maxLength={128} autoComplete="new-password" value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)}/></label>}
+  {mode === 'login' && <PasswordField label="Contraseña" name="password" autoComplete="current-password" value={password} onChange={setPassword} />}
+  {requiresNewPassword && <NewPasswordFields
+    label={mode === 'register' ? 'Contraseña' : 'Nueva contraseña'}
+    password={password}
+    confirmation={confirmPassword}
+    onPassword={setPassword}
+    onConfirmation={setConfirmPassword}
+  />}
   {mode==='login'&&<div className="form-meta"><Link to={paths.recovery} state={{email:email.trim()}}>¿Olvidaste tu contraseña?</Link></div>}
   <ErrorMessage error={error}/>{message&&<p role="status">{message}</p>}
-  <Button type="submit" disabled={busy}>{mode==='login'?'Iniciar sesión':mode==='register'?'Crear cuenta':mode==='recovery'?'Solicitar recuperación':mode==='verify'?'Verificar correo':'Actualizar contraseña'}</Button>
+  <Button type="submit" disabled={busy || Boolean(invalidPassword)}>{mode==='login'?'Iniciar sesión':mode==='register'?'Crear cuenta':mode==='recovery'?'Solicitar recuperación':mode==='verify'?'Verificar correo':'Actualizar contraseña'}</Button>
   {mode==='verify'&&<Button type="button" variant="secondary" disabled={busy} onClick={()=>void resend()}>Reenviar código</Button>}
   {mode==='login'&&<><p className="auth-switch">¿No tienes cuenta? <Link to={paths.register}>Regístrate</Link></p><p className="auth-switch"><Link to="/verificar-correo" state={{email:email.trim()}}>¿Tu correo aún no está verificado?</Link></p></>}
   {mode==='register'&&<p className="auth-switch">¿Ya tienes cuenta? <Link to={paths.login}>Inicia sesión</Link></p>}

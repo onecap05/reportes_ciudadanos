@@ -1,16 +1,27 @@
+using System.Text;
+
 namespace UrbanGo.Identity.Application.Users;
 
 public static class PasswordPolicy
 {
-    // Local baseline only; expand with a maintained compromised-password blocklist.
-    private static readonly HashSet<string> Common = new(StringComparer.OrdinalIgnoreCase)
+    private const int MinLength = 6;
+    private const int MaxLength = 128;
+
+    public static bool IsValid(string? value) => Validate(value) is null;
+
+    // Existing credentials can be used without checking the rules for new passwords.
+    public static bool CanAuthenticateWith(string? value) =>
+        value is { Length: > 0 and <= MaxLength * 2 } && value.EnumerateRunes().Count() <= MaxLength;
+
+    public static string? Validate(string? value)
     {
-        "123456789012345", "1234567890123456", "12345678901234567890",
-        "passwordpassword", "password123456789", "contraseña123456", "contrasena123456",
-        "qwertyuiopasdfgh", "abcdefghijklmnop", "adminadminadmin", "letmeinletmeinletmein"
-    };
-    public static bool IsValid(string? value) => value is { Length: >= 15 and <= 128 }
-        && !string.IsNullOrWhiteSpace(value) && !Common.Contains(value.Trim())
-        && value.Distinct().Count() > 1;
-    public const string Message = "La contraseña debe tener entre 15 y 128 caracteres y no ser común ni repetitiva.";
+        if (string.IsNullOrEmpty(value)) return "Escribe una contraseña.";
+        if (!CanAuthenticateWith(value)) return "La contraseña debe tener como máximo 128 caracteres.";
+
+        var characters = value.EnumerateRunes();
+        if (characters.Count() < MinLength) return "La contraseña debe tener al menos 6 caracteres.";
+        if (!characters.Any(Rune.IsLetter)) return "La contraseña debe contener al menos una letra.";
+        if (!characters.Any(Rune.IsDigit)) return "La contraseña debe contener al menos un número.";
+        return null;
+    }
 }
