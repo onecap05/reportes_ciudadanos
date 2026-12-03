@@ -1,0 +1,309 @@
+import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
+import { MapPin } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { paths } from '../../app/routes'
+import { Badge, Empty, ErrorMessage } from '../../components/ui'
+import {
+  geospatial,
+  splitViewport,
+  type GeoFilters,
+  type GeoIncidentPage,
+  type GeoMunicipality,
+  type GeoPosition,
+  type GeoStatus,
+  type GeoViewport,
+} from '../../services/geospatial'
+import { CivicMap } from './Map'
+
+type RequestState<T> =
+  | { status: 'loading' }
+  | { status: 'success'; data: T }
+  | { status: 'error'; message: string }
+
+function useGeoRequest<T>(key: string, load: (signal: AbortSignal) => Promise<T>) {
+  const [attempt, setAttempt] = useState(0)
+  const [result, setResult] = useState<{ key: string; attempt: number; state: RequestState<T> }>()
+  const request = useEffectEvent(load)
+
+  useEffect(() => {
+    if (!key) return
+    const controller = new AbortController()
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)])
+    void request(signal).then(
+      (data) => {
+        if (!controller.signal.aborted) setResult({ key, attempt, state: { status: 'success', data } })
+      },
+      (error: unknown) => {
+        if (controller.signal.aborted) return
+        const message = signal.aborted
+          ? 'La consulta tardó demasiado.'
+          : error instanceof Error ? error.message : 'No se pudo completar la consulta.'
+        setResult({ key, attempt, state: { status: 'error', message } })
+      },
+    )
+    return () => controller.abort()
+  }, [key, attempt])
+
+  const state: RequestState<T> = result?.key === key && result.attempt === attempt
+    ? result.state
+    : { status: 'loading' }
+  return { state, retry: () => setAttempt((value) => value + 1) }
+}
+
+function GeoFeedback<T>({
+  request, loading, children,
+}: {
+  request: { state: RequestState<T>; retry: () => void }
+  loading: string
+  children: (data: T) => ReactNode
+}) {
+  if (request.state.status === 'loading') return <Empty>{loading}</Empty>
+  if (request.state.status === 'success') return children(request.state.data)
+  return (
+    <div>
+      <ErrorMessage error={request.state.message} />
+      <button className="btn secondary" onClick={request.retry}>Reintentar</button>
+    </div>
+  )
+}
+
+const statuses: Record<GeoStatus, string> = {
+  Assigned: 'Asignado',
+  InProgress: 'En proceso',
+  Resolved: 'Resuelto',
+}
+const levels = { low: 'Bajo', medium: 'Medio', high: 'Alto' }
+const noResults: GeoIncidentPage = { type: 'FeatureCollection', features: [], nextCursor: null }
+
+export function ConnectedExploreMap({ municipalityId: scopedId, initialMode = 'bounds' }: {
+  municipalityId?: string
+  initialMode?: QueryMode
+} = {}) {
+  const municipalities = useGeoRequest('municipalities', geospatial.municipalities)
+  const [municipalityId, setMunicipalityId] = useState('')
+  const cities = municipalities.state.status === 'success' ? municipalities.state.data : []
+  const municipality = scopedId ? cities.find(({ id }) => id === scopedId) : cities.find(({ id }) => id === municipalityId)
+    ?? cities.find(({ stateCode, municipalityCode }) => stateCode === '30' && municipalityCode === '087')
+    ?? cities[0]
+
+  if (!municipality) return (
+    <main className="page-shell">
+      <h1>Explorar incidentes</h1>
+      <GeoFeedback request={municipalities} loading="Cargando municipios…">
+        {() => <Empty>{scopedId ? 'El municipio asignado no está activo en el catálogo geográfico.' : 'No hay municipios activos.'}</Empty>}
+      </GeoFeedback>
+    </main>
+  )
+  return <MunicipalGeoExplorer
+    key={municipality.id}
+    municipality={municipality}
+    initialMode={initialMode}
+    municipal={Boolean(scopedId)}
+    selector={scopedId ? null :
+      <select aria-label="Municipio" value={municipality.id}
+        onChange={(event) => setMunicipalityId(event.target.value)}>
+        {cities.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+      </select>
+    }
+  />
+}
+
+type QueryMode = 'bounds' | 'nearby' | 'clusters' | 'hotspots'
+
+function MunicipalGeoExplorer({ municipality, selector, initialMode, municipal }: {
+  municipality: GeoMunicipality; selector: ReactNode; initialMode: QueryMode; municipal: boolean
+}) {
+  const [mode, setMode] = useState<QueryMode>(initialMode)
+  const [status, setStatus] = useState<GeoStatus | ''>('')
+  const [params, setParams] = useSearchParams()
+  const categoryCode = params.get('categoria') ?? ''
+  const [viewport, setViewport] = useState<GeoViewport>()
+  const [radius, setRadius] = useState('1000')
+  const [nearby, setNearby] = useState<{ center: GeoPosition; radius: number }>()
+  const [selectedId, setSelectedId] = useState('')
+  const [focus, setFocus] = useState<{ center: GeoPosition; zoom: number }>()
+  const [page, setPage] = useState<{ scope: string; cursors: (string | null)[] }>()
+  const boundary = useGeoRequest(municipality.id, (signal) => geospatial.boundary(municipality.id, signal))
+  const boundaryData = boundary.state.status === 'success' ? boundary.state.data : undefined
+  const areas = viewport ? splitViewport(viewport.bounds) : []
+  const filters: GeoFilters = { municipalityId: municipality.id, categoryCode, status: status || undefined }
+  const boundsScope = mode === 'bounds' && boundaryData && areas.length ? JSON.stringify([areas, filters]) : ''
+  const cursors = page?.scope === boundsScope ? page.cursors : undefined
+  const incidentKey = mode === 'nearby' && nearby
+    ? JSON.stringify([mode, nearby, filters])
+    : boundsScope && JSON.stringify([mode, boundsScope, cursors])
+  const incidents = useGeoRequest(incidentKey, async (signal) => {
+    if (mode === 'nearby' && nearby) {
+      return { data: await geospatial.nearby(nearby.center, nearby.radius, filters, signal), cursors: [] }
+    }
+    const pages = await Promise.all(areas.map((area, index) =>
+      cursors?.[index] === null
+        ? noResults
+        : geospatial.inBounds(area, filters, cursors?.[index] ?? undefined, signal),
+    ))
+    const points = new Map(pages.flatMap(({ features }) => features)
+      .map((feature) => [feature.properties.incidentId, feature]))
+    return {
+      data: { ...noResults, features: [...points.values()] },
+      cursors: pages.map(({ nextCursor }) => nextCursor),
+    }
+  })
+  const analysisMode = mode === 'clusters' || mode === 'hotspots' ? mode : undefined
+  const analysis = useGeoRequest(
+    analysisMode ? JSON.stringify([analysisMode, filters]) : '',
+    (signal) => geospatial.analysis(mode === 'hotspots' ? 'hotspots' : 'clusters', filters, signal),
+  )
+  const points = incidentKey && incidents.state.status === 'success' ? incidents.state.data.data : undefined
+  const polygons = analysisMode && analysis.state.status === 'success' ? analysis.state.data : undefined
+  const selected = points?.features.find(({ properties }) => properties.incidentId === selectedId)
+  const selectedPosition = selected?.geometry.coordinates as GeoPosition | undefined
+  const radiusMeters = Number(radius)
+  const validRadius = radiusMeters >= 1 && radiusMeters <= 50000
+
+  return (
+    <div className={`map-page ${municipal ? 'municipal-map-view' : ''}`}>
+      <div className="map-sidebar">
+        <div className="map-title"><div><h1>{municipal ? municipality.name : 'Explorar incidentes'}</h1></div></div>
+        <div className="filters civic-filters">
+          {selector}
+          <select aria-label="Consulta geográfica" value={mode} onChange={(event) => {
+            setMode(event.target.value as QueryMode)
+            setSelectedId('')
+            setPage(undefined)
+            setFocus(undefined)
+          }}>
+            <option value="bounds">Área visible</option>
+            <option value="nearby">Incidentes cercanos</option>
+            <option value="clusters">Agrupaciones DBSCAN</option>
+            <option value="hotspots">Zonas de concentración</option>
+          </select>
+          <select aria-label="Filtrar estado" value={status} onChange={(event) => {
+            setStatus(event.target.value as GeoStatus | '')
+            setPage(undefined)
+          }}>
+            <option value="">Todos los estados</option>
+            {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+          {categoryCode && (
+            <button className="btn secondary" onClick={() => {
+              setParams((current) => {
+                const next = new URLSearchParams(current)
+                next.delete('categoria')
+                return next
+              })
+              setPage(undefined)
+            }}>Quitar filtro de categoría ({categoryCode})</button>
+          )}
+        </div>
+        {mode === 'nearby' && (
+          <form className="filters civic-filters connected-nearby-form" onSubmit={(event) => {
+            event.preventDefault()
+            if (viewport && validRadius) {
+              setNearby({ center: viewport.center, radius: radiusMeters })
+              setSelectedId('')
+            }
+          }}>
+            <label>Radio (m) <input type="number" min="1" max="50000" step="any" required value={radius}
+              onChange={(event) => setRadius(event.target.value)} /></label>
+            <button className="btn secondary" disabled={!viewport || !validRadius}>Buscar desde el centro</button>
+            {nearby && <small>Radio consultado {nearby.radius} m</small>}
+          </form>
+        )}
+        <GeoFeedback request={boundary} loading="Cargando límite municipal…">{() => null}</GeoFeedback>
+        <div className="result-list connected-map-results">
+          {mode === 'bounds' && viewport && !areas.length && <Empty>Acerca el mapa para buscar en el área visible.</Empty>}
+          {mode === 'nearby' && !nearby && <Empty>Mueve el mapa al punto de interés y busca desde el centro.</Empty>}
+          {incidentKey && (
+            <GeoFeedback request={incidents} loading="Buscando incidentes…">
+              {({ data, cursors: next }) => (
+                <>
+                  {data.features.length ? (
+                    <p role="status">{data.features.length} {data.features.length === 1 ? 'incidente' : 'incidentes'} en esta página</p>
+                  ) : <Empty>No hay incidentes en esta búsqueda.</Empty>}
+                  {data.features.map(({ properties }) => (
+                    <article key={properties.incidentId} className={selectedId === properties.incidentId ? 'active' : ''}>
+                      <button className="map-result" onClick={() => setSelectedId(properties.incidentId)}>
+                        <span className="tiny-placeholder"><MapPin /></span>
+                        <div>
+                          <Badge>{statuses[properties.status]}</Badge>
+                          <h3>{properties.categoryCode}</h3>
+                          <small>{properties.incidentId}</small>
+                          {properties.distanceMeters != null && <p>{Math.round(properties.distanceMeters)} m</p>}
+                        </div>
+                      </button>
+                    </article>
+                  ))}
+                  {selected && !municipal && <Link className="btn secondary" to={paths.incident(selected.properties.incidentId)}>Consultar detalles</Link>}
+                  {next.some(Boolean) && (
+                    <button className="btn secondary" onClick={() => {
+                      setPage({ scope: boundsScope, cursors: next })
+                      setSelectedId('')
+                    }}>Página siguiente</button>
+                  )}
+                </>
+              )}
+            </GeoFeedback>
+          )}
+          {analysisMode && (
+            <GeoFeedback request={analysis} loading="Cargando análisis geográfico…">
+              {(data) => (
+                <>
+                  {data.features.length ? (
+                    <p role="status">{data.features.length} {analysisMode === 'clusters'
+                      ? (data.features.length === 1 ? 'agrupación DBSCAN' : 'agrupaciones DBSCAN')
+                      : (data.features.length === 1 ? 'zona de concentración' : 'zonas de concentración')}</p>
+                  ) : <Empty>No se encontraron concentraciones para esta consulta.</Empty>}
+                  <p>
+                    {data.metrics.incidentCount} incidentes analizados · {data.metrics.isolatedIncidentCount} aislados.<br />
+                    DBSCAN: {data.parameters.epsMeters} m · mínimo {data.parameters.minPoints} puntos.
+                  </p>
+                  {data.features.map(({ properties }) => (
+                    <article key={properties.clusterId}>
+                      <button className="map-result" onClick={() => setFocus({
+                        center: [properties.center.longitude, properties.center.latitude], zoom: 16,
+                      })}>
+                        <span className="tiny-placeholder"><MapPin /></span>
+                        <div>
+                          <h3>{properties.incidentCount} incidentes</h3>
+                          {properties.level && <Badge>{levels[properties.level]}</Badge>}
+                          {properties.predominantCategory && <p>{properties.predominantCategory}</p>}
+                        </div>
+                      </button>
+                    </article>
+                  ))}
+                </>
+              )}
+            </GeoFeedback>
+          )}
+        </div>
+      </div>
+      <div className="full-map connected-full-map">
+        <CivicMap
+          interactive
+          boundary={boundaryData}
+          incidents={points}
+          analysis={polygons}
+          onViewportChange={setViewport}
+          selected={selectedPosition}
+          onSelect={setSelectedId}
+          focus={focus}
+        />
+        <div className="legend">
+          <b>{municipality.name}</b>
+          <span><i className="blue" /> Límite municipal</span>
+          {mode === 'clusters' && <span><i style={{ backgroundColor: '#756af6' }} /> Huella DBSCAN</span>}
+          {mode === 'hotspots' && <>
+            <span><i className="green" /> Nivel bajo</span>
+            <span><i className="orange" /> Nivel medio</span>
+            <span><i style={{ backgroundColor: '#dc4c64' }} /> Nivel alto</span>
+          </>}
+          {(mode === 'nearby' || mode === 'bounds') && <>
+            <span><i className="blue" /> Asignado</span>
+            <span><i className="orange" /> En proceso</span>
+            <span><i className="green" /> Resuelto</span>
+          </>}
+        </div>
+      </div>
+    </div>
+  )
+}

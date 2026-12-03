@@ -1,7 +1,5 @@
 export const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '/api').replace(/\/$/, '')
 
-export const connected = import.meta.env.VITE_DATA_MODE === 'connected'
-
 export async function getJson<T>(
   path: string,
   signal?: AbortSignal,

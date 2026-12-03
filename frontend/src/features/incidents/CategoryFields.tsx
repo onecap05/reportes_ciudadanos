@@ -2,8 +2,6 @@ import { useEffect, useState } from 'react'
 import { Check, Construction, Plus, Sparkles } from 'lucide-react'
 import { ErrorMessage, errorText } from '../../components/ui'
 import { gateway } from '../../services/gateway'
-import { connected } from '../../services/http'
-import { demoSuggestions } from '../../services/demo/suggestions'
 import { categories, type Category, type Suggestion } from '../../types/civic'
 
 export function isCategory(value: string): value is Category {
@@ -36,9 +34,7 @@ export function CategoryFields({
     setStatus('Buscando categorías…')
     const timer = window.setTimeout(async () => {
       try {
-        const items = connected
-          ? await gateway.incidents.suggestions(search, controller.signal)
-          : demoSuggestions(search)
+        const items = await gateway.incidents.suggestions(search, controller.signal)
         if (!controller.signal.aborted) {
           setResults(items)
           setStatus(
@@ -91,11 +87,7 @@ export function CategoryFields({
           <div>
             <Sparkles />
             <span>
-              <small>
-                {connected
-                  ? 'SUGERENCIA DEL SERVICIO DE INCIDENTES'
-                  : 'SUGERENCIA DE DEMOSTRACIÓN'}
-              </small>
+              <small>SUGERENCIA DEL SERVICIO DE INCIDENTES</small>
               <b>{item.name}</b>
               <p>Coincidencias · {item.matchedTerms.join(', ')}</p>
             </span>
