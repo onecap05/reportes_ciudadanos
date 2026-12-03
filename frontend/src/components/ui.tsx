@@ -7,11 +7,6 @@ import {
 import { Construction, Moon, Sun, X, type LucideIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useCivic } from '../app/context'
-import {
-  municipalities,
-  type Municipality,
-  type Priority,
-} from '../types/civic'
 
 const tones: Record<string, string> = {
   Pendiente: 'gray',
@@ -51,15 +46,6 @@ export function Badge({
     </span>
   )
 }
-export function PriorityBadge({ value }: { value: Priority }) {
-  return (
-    <Badge
-      tone={value === 'Alta' ? 'red' : value === 'Media' ? 'orange' : 'gray'}
-    >
-      {value}
-    </Badge>
-  )
-}
 export function Button({
   children,
   variant = 'primary',
@@ -91,28 +77,6 @@ export function ThemeButton() {
     </button>
   )
 }
-export function MunicipalitySelect({
-  value,
-  onChange,
-  all = false,
-}: {
-  value: Municipality | ''
-  onChange: (value: Municipality | '') => void
-  all?: boolean
-}) {
-  return (
-    <select
-      aria-label="Municipio"
-      value={value}
-      onChange={(event) => onChange(event.target.value as Municipality | '')}
-    >
-      {all && <option value="">Todos los municipios</option>}
-      {(Object.keys(municipalities) as Municipality[]).map((name) => (
-        <option key={name}>{name}</option>
-      ))}
-    </select>
-  )
-}
 export function Empty({ children }: { children: ReactNode }) {
   return (
     <p className="empty-state" role="status">
@@ -132,6 +96,7 @@ export function errorText(error: unknown) {
     ? error.message
     : 'No se pudo completar la acción.'
 }
+
 export function Modal({
   title,
   children,

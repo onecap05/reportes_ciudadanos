@@ -6,6 +6,7 @@ export const paths = {
   login: '/iniciar-sesion',
   register: '/registro',
   recovery: '/recuperar',
+  account: '/cuenta',
   suggestions: '/categorias',
   citizen: '/ciudadano',
   report: '/ciudadano/reportar',

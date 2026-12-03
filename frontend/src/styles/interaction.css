@@ -60,7 +60,66 @@ button:disabled {
 .auth-card .form-meta a {
   font-size: 12px;
 }
-.demo-inline,
+.password-field > label {
+  margin-bottom: 7px;
+}
+.profile-form .password-field {
+  max-width: 450px;
+}
+.password-input {
+  position: relative;
+}
+.password-field .password-input input {
+  padding-inline-end: 48px;
+  border-color: var(--password-status, var(--border));
+}
+.password-input input::-ms-reveal {
+  display: none;
+}
+.password-field[data-state='invalid'] {
+  --password-status: var(--danger);
+}
+.password-field[data-state='valid'] {
+  --password-status: var(--success);
+}
+.password-toggle {
+  position: absolute;
+  inset-block: 3px;
+  inset-inline-end: 4px;
+  display: grid;
+  width: 40px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+}
+.password-toggle:hover {
+  background: var(--soft);
+  color: var(--text);
+}
+.password-toggle:focus-visible {
+  outline-offset: -2px;
+}
+.password-toggle svg,
+.password-feedback svg {
+  flex: none;
+}
+.password-hint {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.password-feedback:not(:empty) {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--password-status) 75%, var(--text));
+}
 .field-status {
   font-size: 13px;
   line-height: 1.55;
@@ -156,6 +215,26 @@ button:disabled {
 .civic-filters .search-box {
   flex: 1 1 210px;
   margin: 0;
+}
+.connected-nearby-form {
+  align-items: center;
+}
+.connected-nearby-form input {
+  width: 8ch;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--soft);
+  color: inherit;
+}
+.result-list.connected-map-results > p {
+  font-size: 13px;
+  line-height: 1.45;
+}
+.connected-map-results .map-result h3,
+.connected-map-results .map-result small,
+.connected-map-results .map-result p {
+  overflow-wrap: anywhere;
 }
 .civic-filters .search-box input,
 .map-sidebar .search-box input {
@@ -285,11 +364,6 @@ button:disabled {
 .geographic-map .maplibregl-ctrl-bottom-right {
   right: 3px;
   bottom: 1px;
-}
-@media (min-width: 761px) {
-  .app:has(.civic-switch) .full-map .maplibregl-ctrl-bottom-right {
-    right: 144px;
-  }
 }
 .map-top-filters {
   z-index: 3;
@@ -589,37 +663,6 @@ button:disabled {
   max-height: 75dvh;
   object-fit: contain;
 }
-.civic-switch > button {
-  display: flex;
-  width: auto;
-  padding: 0 12px;
-  gap: 7px;
-  border-radius: 22px;
-  font-size: 12px;
-  font-weight: 700;
-}
-.civic-switch > div,
-.civic-switch:hover > div {
-  display: grid;
-  gap: 4px;
-}
-.civic-switch small {
-  font-size: 9px;
-}
-.civic-switch > div a,
-.civic-switch > div button {
-  display: block;
-  padding: 8px;
-  font-size: 12px;
-}
-.civic-switch > div a:hover,
-.civic-switch > div button:hover,
-.civic-switch > div button[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--white) 12%, transparent);
-}
-.worker-app ~ .civic-switch {
-  bottom: 73px;
-}
 
 @media (max-width: 1100px) {
   .admin-app {
@@ -746,6 +789,9 @@ button:disabled {
     bottom: 12px;
     max-width: calc(100% - 45px);
   }
+  .connected-full-map .legend {
+    bottom: 36px;
+  }
   .full-map .geo-feedback {
     bottom: 56px;
   }
@@ -766,12 +812,6 @@ button:disabled {
   }
   .notification-list article > button {
     grid-template-columns: 38px minmax(0, 1fr) 15px;
-  }
-  .civic-switch {
-    bottom: 10px;
-  }
-  .wizard-page ~ .civic-switch {
-    bottom: 82px;
   }
 }
 @media (max-width: 700px) {

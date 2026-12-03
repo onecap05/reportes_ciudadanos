@@ -4,5 +4,6 @@ builder.Services.AddReverseProxy()
 
 var app = builder.Build();
 app.MapGet("/health", () => Results.Ok(new { service = "api-gateway", status = "ok" }));
+app.Map("/api/geo/internal/{**path}", () => Results.NotFound());
 app.MapReverseProxy();
 app.Run();

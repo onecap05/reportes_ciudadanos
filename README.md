@@ -1,6 +1,6 @@
 # UrbanGo — plataforma de reportes ciudadanos
 
-**Estado:** frontend Midnight Civic operativo en modo demostración. Los microservicios exponen diagnósticos y la sugerencia de categorías por Gateway. [Guía del frontend](frontend/README.md).
+**Estado:** el frontend Midnight Civic usa el Gateway para identidad, geografía, comunidad, notificaciones y sugerencias de categorías. [Guía del frontend](frontend/README.md).
 
 ## Contenido
 
@@ -114,6 +114,8 @@ Los cinco servicios y el Gateway se construyen con `backend/` como contexto de D
 
 Al inicializar un volumen **nuevo**, `backend/infrastructure/postgres/init/01-create-databases.sh` crea las cinco bases de datos. PostGIS se habilita en `geospatial_db`. El proyecto Compose `urbango` conserva los identificadores físicos `baches_postgres_data`, `baches_rabbitmq_data` y `baches_minio_data` para acceder a los datos de instalaciones anteriores.
 
+Con PostgreSQL en ejecución, `powershell -File scripts/initialize-service-schemas.ps1` aplica las migraciones de Identity y los esquemas de Community y Notification. Requiere .NET SDK 10 y `dotnet-ef` 10. Para Geospatial, usa su [guía de migración e importación](backend/services/geospatial-service/README.md).
+
 ### Migración de una instalación previa
 
 Conserva el `.env` existente. Antes de detener el proyecto anterior, consulta el hostname de RabbitMQ y guárdalo como `RABBITMQ_HOSTNAME` en ese archivo. RabbitMQ utiliza ese valor para localizar sus datos dentro del volumen.
@@ -128,7 +130,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\smoke.ps1
 
 Una vez comprobado el arranque de UrbanGo y el acceso a los datos, retira los contenedores anteriores con `docker compose -p baches down`. Conserva los volúmenes durante la migración.
 
-Las cadenas de conexión están previstas en Compose, pero los servicios aún **no crean tablas, ni se conectan a PostgreSQL, RabbitMQ o MinIO**. Es intencional: primero confirmamos el arranque estable y después implementamos cada dominio. La autenticación, la persistencia de reportes y la carga de evidencia al backend siguen pendientes. El frontend ofrece estos flujos localmente en demostración y utiliza un mapa base público.
+Identity, Geospatial, Community y Notification usan sus almacenes y contratos actuales. La creación y persistencia de reportes, la publicación de eventos de Incident y la carga de evidencia quedan pendientes.
 
 ## Seguridad de desarrollo
 

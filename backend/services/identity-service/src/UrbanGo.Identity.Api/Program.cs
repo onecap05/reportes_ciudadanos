@@ -256,17 +256,23 @@ app.MapPost("/forgot-password", async (ForgotPasswordRequest request,
 app.MapPost("/reset-password", async (ResetPasswordRequest request,
     ICredentialSessionService sessions, CancellationToken ct) =>
 {
+    if (PasswordPolicy.Validate(request.NewPassword) is { } passwordError)
+        return Results.ValidationProblem(new Dictionary<string, string[]> { ["newPassword"] = [passwordError] });
+
     if (!await sessions.ResetAsync(request.Email, request.Code, request.NewPassword, ct))
-        return Results.BadRequest(new { message = "Código inválido, expirado o agotado; o nueva contraseña no permitida. Debe ser distinta de la actual y cumplir la política." });
+        return Results.BadRequest(new { message = "El código es inválido, expiró o agotó sus intentos, o la nueva contraseña coincide con la actual." });
     return Results.Ok(new { message = "Contrasena actualizada. Inicia sesion nuevamente." });
 }).RequireRateLimiting("credentials");
 
 app.MapPost("/change-password", async (ChangePasswordRequest request,
     ClaimsPrincipal principal, ICredentialSessionService sessions, CancellationToken ct) =>
 {
+    if (PasswordPolicy.Validate(request.NewPassword) is { } passwordError)
+        return Results.ValidationProblem(new Dictionary<string, string[]> { ["newPassword"] = [passwordError] });
+
     if (!await sessions.ChangeAsync(Guid.Parse(principal.FindFirst("sub")!.Value),
         request.CurrentPassword, request.NewPassword, ct))
-        return Results.BadRequest(new { message = "Contraseña actual incorrecta o nueva contraseña no permitida. Debe ser distinta de la actual y cumplir la política." });
+        return Results.BadRequest(new { message = "La contraseña actual es incorrecta o la nueva contraseña coincide con la actual." });
     return Results.Ok(new { message = "Contrasena actualizada. Inicia sesion nuevamente." });
 }).RequireAuthorization().RequireRateLimiting("credentials");
 

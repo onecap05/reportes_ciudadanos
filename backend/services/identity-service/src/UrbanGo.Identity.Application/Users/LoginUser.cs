@@ -25,8 +25,7 @@ public sealed class LoginUser
     {
         if (string.IsNullOrWhiteSpace(request.Email) ||
             request.Email.Length > 254 ||
-            string.IsNullOrEmpty(request.Password) ||
-            request.Password.Length > 128)
+            !PasswordPolicy.CanAuthenticateWith(request.Password))
         {
             return null;
         }
@@ -36,12 +35,12 @@ public sealed class LoginUser
 
         if (user is null)
         {
-            _hasher.Hash(request.Password);
+            _hasher.Hash(request.Password!);
             return null;
         }
 
         bool validPassword = _hasher.Verify(
-            request.Password, user.PasswordHash);
+            request.Password!, user.PasswordHash);
 
         if (!validPassword ||
             !user.IsActive ||

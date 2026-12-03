@@ -3866,55 +3866,6 @@ tbody tr:hover {
 .toast button svg {
   width: 14px;
 }
-.prototype-switch {
-  position: fixed;
-  right: 12px;
-  bottom: 12px;
-  z-index: 150;
-}
-.prototype-switch > button {
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  background: var(--navy);
-  color: white;
-  display: grid;
-  place-items: center;
-  box-shadow: 0 5px 20px rgba(12, 17, 32, 0.27);
-}
-.prototype-switch > button svg {
-  width: 18px;
-}
-.prototype-switch > div {
-  display: none;
-  position: absolute;
-  right: 0;
-  bottom: 48px;
-  background: var(--navy);
-  color: white;
-  padding: 12px;
-  border-radius: 10px;
-  width: 170px;
-  box-shadow: 0 8px 25px rgba(12, 17, 32, 0.2);
-}
-.prototype-switch:hover > div {
-  display: grid;
-  gap: 4px;
-}
-.prototype-switch small {
-  font-size: 7px;
-  color: var(--slate);
-  padding: 3px;
-}
-.prototype-switch > div button {
-  text-align: left;
-  padding: 8px;
-  border-radius: 6px;
-  font-size: 10px;
-}
-.prototype-switch > div button:hover {
-  background: var(--navy);
-}
 /* Midnight Civic component polish */
 .card,
 .report-card,
@@ -3981,9 +3932,6 @@ tbody tr:hover {
 .h1 span,
 .h2 span {
   background: var(--teal);
-}
-.prototype-switch > div button:hover {
-  background: color-mix(in srgb, var(--white) 8%, transparent);
 }
 .app.dark .road {
   background: var(--map-road);
@@ -4436,8 +4384,5 @@ tbody tr:hover {
     right: 12px;
     top: 75px;
     min-width: 0;
-  }
-  .prototype-switch {
-    bottom: 75px;
   }
 }

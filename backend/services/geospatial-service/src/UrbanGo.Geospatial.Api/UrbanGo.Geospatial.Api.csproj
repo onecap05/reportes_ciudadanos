@@ -3,4 +3,11 @@
     <ProjectReference Include="../UrbanGo.Geospatial.Application/UrbanGo.Geospatial.Application.csproj" />
     <ProjectReference Include="../UrbanGo.Geospatial.Infrastructure/UrbanGo.Geospatial.Infrastructure.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="NetTopologySuite.IO.GeoJSON4STJ" Version="4.0.0" />
+  </ItemGroup>
 </Project>
