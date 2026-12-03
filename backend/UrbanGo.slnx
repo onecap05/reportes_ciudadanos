@@ -12,6 +12,7 @@
     <Project Path="services/identity-service/src/UrbanGo.Identity.Infrastructure/UrbanGo.Identity.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/services/incident-service/">
+    <Project Path="services/incident-service/tests/UrbanGo.Incident.Tests/UrbanGo.Incident.Tests.csproj" />
     <Project Path="services/incident-service/src/UrbanGo.Incident.Api/UrbanGo.Incident.Api.csproj" />
     <Project Path="services/incident-service/src/UrbanGo.Incident.Application/UrbanGo.Incident.Application.csproj" />
     <Project Path="services/incident-service/src/UrbanGo.Incident.Domain/UrbanGo.Incident.Domain.csproj" />
