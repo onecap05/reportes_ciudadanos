@@ -60,10 +60,14 @@ internal static class EvidenceEndpoints
 
     private static async Task<IResult> DownloadAsync(Guid id, Guid evidenceId, HttpContext context,
         IReportEvidenceAccess evidence, CancellationToken cancellationToken)
+        => await DownloadResultAsync(context, () => evidence.DownloadAsync(ReportEndpoints.CitizenId(context), id, evidenceId,
+            cancellationToken));
+
+    internal static async Task<IResult> DownloadResultAsync(HttpContext context, Func<Task<EvidenceDownload?>> download)
     {
         try
         {
-            var result = await evidence.DownloadAsync(ReportEndpoints.CitizenId(context), id, evidenceId, cancellationToken);
+            var result = await download();
             if (result is null) return NotFound();
             context.Response.Headers.XContentTypeOptions = "nosniff";
             var extension = result.Metadata.MimeType switch { "image/jpeg" => ".jpg", "image/png" => ".png", _ => ".webp" };

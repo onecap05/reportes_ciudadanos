@@ -1,0 +1,128 @@
+using UrbanGo.Incident.Domain.Incidents;
+using IncidentAggregate = UrbanGo.Incident.Domain.Incidents.Incident;
+
+namespace UrbanGo.Incident.Application.Management;
+
+public sealed record PageRequest(int Offset, int Limit)
+{
+    public const int MaxOffset = 100_000;
+}
+public sealed record Page<T>(IReadOnlyList<T> Items, int? NextOffset);
+public sealed record IncidentFilter(IncidentStatus? Status, string? CategoryCode, DateTimeOffset? From,
+    DateTimeOffset? To, string? Folio, bool Ascending, PageRequest Page);
+public sealed record WorkScope(Guid MunicipalityId, Guid? WorkerId = null);
+public sealed record OrderFilter(WorkOrderStatus? Status, bool History, PageRequest Page);
+public sealed record IncidentSummary(Guid Id, Guid MunicipalityId, string CategoryCode, double Latitude, double Longitude,
+    IncidentStatus Status, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, long Revision);
+public sealed record AssociatedReport(Guid Id, string Folio, string Title, string Description, DateTimeOffset CreatedAt);
+public sealed record OrderSummary(Guid Id, Guid IncidentId, Guid MunicipalityId, Guid WorkerId, Guid AssignedBy,
+    WorkOrderStatus Status, int Progress, DateTimeOffset AssignedAt, DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt,
+    DateTimeOffset UpdatedAt, long Revision)
+{
+    public static OrderSummary From(WorkOrder order) => new(order.Id, order.IncidentId, order.MunicipalityId, order.WorkerId,
+        order.AssignedBy, order.Status, order.Progress, order.AssignedAt, order.StartedAt, order.FinishedAt,
+        order.UpdatedAt, order.Revision);
+}
+
+public sealed record OrderDetails(OrderSummary Order, IncidentSummary Incident);
+
+public interface IWorkflowStore
+{
+    Task<Page<IncidentSummary>> ListIncidentsAsync(Guid municipality, IncidentFilter filter, CancellationToken ct);
+    Task<IncidentSummary?> FindIncidentAsync(Guid municipality, Guid id, CancellationToken ct);
+    Task<Page<AssociatedReport>?> ListReportsAsync(Guid municipality, Guid id, PageRequest page, CancellationToken ct);
+    Task<Page<IncidentStatusHistory>?> ListHistoryAsync(Guid municipality, Guid id, PageRequest page, CancellationToken ct);
+    Task<Page<OrderSummary>> ListOrdersAsync(WorkScope scope, OrderFilter filter, CancellationToken ct);
+    Task<OrderDetails?> FindOrderAsync(WorkScope scope, Guid id, CancellationToken ct);
+    Task<Page<WorkOrderActivity>?> ListActivityAsync(WorkScope scope, Guid id, PageRequest page, CancellationToken ct);
+    Task<IncidentAggregate?> LoadIncidentAsync(Guid municipality, Guid id, CancellationToken ct);
+    Task<WorkOrder?> LoadOrderAsync(WorkScope scope, Guid id, CancellationToken ct);
+    Task<WorkOrder?> LoadOrderForIncidentAsync(Guid municipality, Guid incidentId, CancellationToken ct);
+    void Add(WorkOrder order);
+    void Add(IncidentStatusHistory change);
+    Task SaveAsync(CancellationToken ct);
+}
+
+public sealed class MunicipalWorkflow(IWorkflowStore store, TimeProvider clock)
+{
+    public async Task<IncidentSummary?> ChangeStatusAsync(Guid municipality, Guid incidentId, Guid actor, long revision,
+        IncidentStatus status, string? observation, CancellationToken ct)
+    {
+        var incident = await store.LoadIncidentAsync(municipality, incidentId, ct);
+        if (incident is null) return null;
+        ExpectRevision(revision, incident.Revision);
+        var now = Now();
+        var change = status switch
+        {
+            IncidentStatus.InReview => incident.Review(actor, now, observation),
+            IncidentStatus.Rejected => incident.Reject(actor, now, observation),
+            IncidentStatus.Cancelled => incident.Cancel(await store.LoadOrderForIncidentAsync(municipality, incidentId, ct),
+                actor, now, observation),
+            IncidentStatus.Resolved => incident.Resolve(
+                await store.LoadOrderForIncidentAsync(municipality, incidentId, ct)
+                    ?? throw new WorkflowConflict("El incidente requiere una orden terminada."), actor, now, observation),
+            _ => throw new WorkflowConflict("El estado solicitado requiere una operación de asignación o de trabajo.")
+        };
+        store.Add(change);
+        await store.SaveAsync(ct);
+        return new(incident.Id, incident.MunicipalityId, incident.CategoryCode, incident.Latitude, incident.Longitude,
+            incident.Status, incident.CreatedAt, incident.UpdatedAt, incident.Revision);
+    }
+
+    public async Task<OrderSummary?> AssignAsync(Guid municipality, Guid incidentId, Guid actor, Guid worker, long revision,
+        string? observation, CancellationToken ct)
+    {
+        var incident = await store.LoadIncidentAsync(municipality, incidentId, ct);
+        if (incident is null) return null;
+        ExpectRevision(revision, incident.Revision);
+        if (await store.LoadOrderForIncidentAsync(municipality, incidentId, ct) is not null)
+            throw new WorkflowConflict("El incidente ya tiene una orden de trabajo.");
+
+        var order = new WorkOrder(Guid.NewGuid(), incident, worker, actor, Now(), observation);
+        store.Add(incident.Assign(order, observation));
+        store.Add(order);
+        await store.SaveAsync(ct);
+        return OrderSummary.From(order);
+    }
+
+    public async Task<OrderSummary?> ChangeOrderAsync(WorkScope scope, Guid id, Guid actor, long revision,
+        WorkOrderAction action, int? progress, string? observation, CancellationToken ct)
+    {
+        if (scope.WorkerId != actor) throw new ArgumentException("La operación requiere al trabajador asignado.", nameof(actor));
+        var order = await store.LoadOrderAsync(scope, id, ct);
+        if (order is null) return null;
+        ExpectRevision(revision, order.Revision);
+        var now = Now();
+        switch (action)
+        {
+            case WorkOrderAction.Started:
+                var incident = await store.LoadIncidentAsync(scope.MunicipalityId, order.IncidentId, ct);
+                if (incident is null) return null;
+                if (now < incident.UpdatedAt) now = incident.UpdatedAt;
+                order.Start(actor, now, observation);
+                store.Add(incident.Start(order, observation));
+                break;
+            case WorkOrderAction.Progress:
+                order.UpdateProgress(actor, now, progress ?? throw new ArgumentNullException(nameof(progress)), observation);
+                break;
+            case WorkOrderAction.Completed:
+                order.Complete(actor, now, observation);
+                break;
+            default:
+                throw new WorkflowConflict("Operación de orden no disponible.");
+        }
+        await store.SaveAsync(ct);
+        return OrderSummary.From(order);
+    }
+
+    private DateTimeOffset Now()
+    {
+        var now = clock.GetUtcNow();
+        return now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
+    }
+
+    private static void ExpectRevision(long expected, long actual)
+    {
+        if (expected != actual) throw new WorkflowConflict("El recurso cambió. Consulta la revisión vigente.");
+    }
+}

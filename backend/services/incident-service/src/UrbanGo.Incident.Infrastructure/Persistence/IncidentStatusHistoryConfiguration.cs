@@ -18,6 +18,7 @@ internal sealed class IncidentStatusHistoryConfiguration : IEntityTypeConfigurat
             table.HasCheckConstraint("CK_incident_status_history_statuses",
                 $"\"PreviousStatus\" IN ({IncidentConfiguration.StatusValues}) AND \"NewStatus\" IN ({IncidentConfiguration.StatusValues}) AND \"PreviousStatus\" <> \"NewStatus\"");
             table.HasCheckConstraint("CK_incident_status_history_occurred", """ isfinite("OccurredAt") """);
+            table.HasCheckConstraint("CK_incident_status_history_revision", """ "IncidentRevision" IS NULL OR "IncidentRevision" > 0 """);
         });
         entity.HasKey(row => row.Id);
         entity.Property(row => row.Id).ValueGeneratedNever();
@@ -26,5 +27,7 @@ internal sealed class IncidentStatusHistoryConfiguration : IEntityTypeConfigurat
         entity.HasOne<IncidentAggregate>().WithMany().HasForeignKey(row => row.IncidentId).OnDelete(DeleteBehavior.Restrict);
         entity.HasIndex(row => new { row.IncidentId, row.OccurredAt });
         entity.HasIndex(row => new { row.ActorId, row.OccurredAt });
+        entity.HasIndex(row => new { row.IncidentId, row.IncidentRevision }).IsUnique()
+            .HasFilter(""" "IncidentRevision" IS NOT NULL """);
     }
 }

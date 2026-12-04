@@ -93,6 +93,9 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("IncidentId")
                         .HasColumnType("uuid");
 
+                    b.Property<long?>("IncidentRevision")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("NewStatus")
                         .IsRequired()
                         .HasColumnType("text");
@@ -111,6 +114,10 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ActorId", "OccurredAt");
 
+                    b.HasIndex("IncidentId", "IncidentRevision")
+                        .IsUnique()
+                        .HasFilter(" \"IncidentRevision\" IS NOT NULL ");
+
                     b.HasIndex("IncidentId", "OccurredAt");
 
                     b.ToTable("incident_status_history", null, t =>
@@ -118,6 +125,8 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_incident_status_history_ids", "\"Id\" <> '00000000-0000-0000-0000-000000000000' AND\n(\"ActorId\" IS NULL OR \"ActorId\" <> '00000000-0000-0000-0000-000000000000')");
 
                             t.HasCheckConstraint("CK_incident_status_history_occurred", " isfinite(\"OccurredAt\") ");
+
+                            t.HasCheckConstraint("CK_incident_status_history_revision", " \"IncidentRevision\" IS NULL OR \"IncidentRevision\" > 0 ");
 
                             t.HasCheckConstraint("CK_incident_status_history_statuses", "\"PreviousStatus\" IN ('Pending', 'InReview', 'Assigned', 'InProgress', 'Resolved', 'Rejected', 'Cancelled') AND \"NewStatus\" IN ('Pending', 'InReview', 'Assigned', 'InProgress', 'Resolved', 'Rejected', 'Cancelled') AND \"PreviousStatus\" <> \"NewStatus\"");
                         });
@@ -238,6 +247,109 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("UrbanGo.Incident.Domain.Incidents.WorkOrder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("AssignedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("AssignedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("IncidentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MunicipalityId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Progress")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset?>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("WorkerId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IncidentId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_work_orders_IncidentId");
+
+                    b.HasIndex("IncidentId", "MunicipalityId");
+
+                    b.HasIndex("MunicipalityId", "AssignedAt", "Id");
+
+                    b.HasIndex("MunicipalityId", "WorkerId", "Status", "AssignedAt");
+
+                    b.ToTable("work_orders", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_work_orders_dates", "isfinite(\"AssignedAt\") AND isfinite(\"UpdatedAt\") AND \"UpdatedAt\" >= \"AssignedAt\"\nAND (\"StartedAt\" IS NULL OR (isfinite(\"StartedAt\") AND \"StartedAt\" BETWEEN \"AssignedAt\" AND \"UpdatedAt\"))\nAND (\"FinishedAt\" IS NULL OR (isfinite(\"FinishedAt\") AND \"StartedAt\" IS NOT NULL\n    AND \"FinishedAt\" BETWEEN \"StartedAt\" AND \"UpdatedAt\"))");
+
+                            t.HasCheckConstraint("CK_work_orders_revision", " \"Revision\" > 0 ");
+
+                            t.HasCheckConstraint("CK_work_orders_status", "(\"Status\" = 'Assigned' AND \"StartedAt\" IS NULL AND \"FinishedAt\" IS NULL AND \"Progress\" = 0)\nOR (\"Status\" = 'InProgress' AND \"StartedAt\" IS NOT NULL AND \"FinishedAt\" IS NULL AND \"Progress\" BETWEEN 0 AND 99)\nOR (\"Status\" = 'Completed' AND \"StartedAt\" IS NOT NULL AND \"FinishedAt\" IS NOT NULL AND \"Progress\" = 100)\nOR (\"Status\" = 'Cancelled' AND \"FinishedAt\" IS NULL AND \"Progress\" BETWEEN 0 AND 99)");
+                        });
+                });
+
+            modelBuilder.Entity("UrbanGo.Incident.Domain.Incidents.WorkOrderActivity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Observation")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Progress")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId", "Revision")
+                        .IsUnique();
+
+                    b.ToTable("work_order_activity", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_work_order_activity_values", "\"Action\" IN ('Assigned','Started','Progress','Completed','Cancelled')\nAND \"Progress\" BETWEEN 0 AND 100 AND \"Revision\" > 0 AND isfinite(\"OccurredAt\")");
+                        });
+                });
+
             modelBuilder.Entity("UrbanGo.Incident.Domain.Incidents.IncidentStatusHistory", b =>
                 {
                     b.HasOne("UrbanGo.Incident.Domain.Incidents.Incident", null)
@@ -265,9 +377,33 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("UrbanGo.Incident.Domain.Incidents.WorkOrder", b =>
+                {
+                    b.HasOne("UrbanGo.Incident.Domain.Incidents.Incident", null)
+                        .WithMany()
+                        .HasForeignKey("IncidentId", "MunicipalityId")
+                        .HasPrincipalKey("Id", "MunicipalityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UrbanGo.Incident.Domain.Incidents.WorkOrderActivity", b =>
+                {
+                    b.HasOne("UrbanGo.Incident.Domain.Incidents.WorkOrder", null)
+                        .WithMany("Activity")
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("UrbanGo.Incident.Domain.Incidents.Incident", b =>
                 {
                     b.Navigation("Reports");
+                });
+
+            modelBuilder.Entity("UrbanGo.Incident.Domain.Incidents.WorkOrder", b =>
+                {
+                    b.Navigation("Activity");
                 });
 #pragma warning restore 612, 618
         }

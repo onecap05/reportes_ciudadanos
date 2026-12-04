@@ -1,13 +1,13 @@
 # Incident Service
 
-Incident conserva reportes ciudadanos e incidentes municipales en PostgreSQL. Permite registrar y consultar reportes propios, adjuntar fotografías privadas en MinIO y buscar posibles duplicados antes de vincular un reporte.
+Incident conserva reportes ciudadanos e incidentes municipales en PostgreSQL. Permite registrar y consultar reportes propios, adjuntar fotografías privadas en MinIO, vincular posibles duplicados y gestionar la revisión municipal, la asignación y la reparación.
 
 ## Arquitectura
 
 | Capa | Responsabilidad |
 | --- | --- |
-| Domain | Agregado `Incident`, entidades `Report`, `ReportEvidence` e `IncidentStatusHistory`, catálogo de categorías y validaciones básicas. |
-| Application | Registro, consulta y vinculación de reportes, contratos de persistencia, evidencias y territorio, y sugerencias. |
+| Domain | Agregados `Incident` y `WorkOrder`, entidades de reportes, evidencias e historiales, reglas de transición y catálogo de categorías. |
+| Application | Registro, consulta y vinculación de reportes, gestión municipal y operativa, y contratos de autorización de evidencias, persistencia y territorio. |
 | Infrastructure | `IncidentDbContext`, configuraciones EF Core, repositorios, migraciones con Npgsql y almacenamiento compatible con S3. |
 | Api | Endpoints, clientes HTTP tipados de Identity y Geospatial, validación de imágenes, limpieza de reservas y comando `migrate`. |
 
@@ -19,10 +19,12 @@ Incident conserva reportes ciudadanos e incidentes municipales en PostgreSQL. Pe
 | `reports` | UUID, folio, ciudadano, incidente, título, descripción y fecha UTC. | Folio único. FK a `incidents`. Índices por ciudadano y fecha, e incidente y fecha. |
 | `report_evidence` | UUID, reporte, clave de objeto, nombre saneado, MIME, tamaño, huella, fechas UTC y disponibilidad. | FK restringida a `reports`. Clave de objeto única y huella única por reporte. Índice de reservas pendientes. |
 | `incident_status_history` | UUID, incidente, estado anterior y nuevo, actor opcional, fecha UTC y observación opcional. | FK a `incidents`. Restricción de estados válidos y distintos. Índices por incidente y fecha, y actor y fecha. |
+| `work_orders` | UUID, incidente, municipio, trabajador asignado, asignador, fechas UTC, estado operativo, avance y revisión. | Una orden por incidente en esta fase. La FK compuesta exige que el municipio de la orden coincida con el del incidente. |
+| `work_order_activity` | UUID, orden, revisión, acción, actor, fecha UTC, avance y observación. | FK restringida a `work_orders` y revisión única por orden. |
 
 Un incidente puede reunir varios reportes. Cada reporte conserva sus UUID, autor, folio y texto original. Las FK locales restringen el borrado de un incidente con reportes o historial. Los UUID de ciudadanos, actores y municipios son referencias externas que no duplican datos personales de Identity. PostgreSQL conserva los metadatos de las fotos y MinIO almacena su contenido.
 
-Los estados se almacenan con los nombres `Pending`, `InReview`, `Assigned`, `InProgress`, `Resolved`, `Rejected` y `Cancelled`. Un incidente nuevo inicia en `Pending` con revisión 1. Al asociar un reporte, la revisión sube en una unidad y la fecha de actualización conserva la más reciente. EF Core usa la revisión como token de concurrencia para impedir que se pierdan actualizaciones. El historial representa cambios, y las transiciones autorizadas se definirán en la fase municipal.
+Los estados se almacenan con los nombres `Pending`, `InReview`, `Assigned`, `InProgress`, `Resolved`, `Rejected` y `Cancelled`. Un incidente nuevo inicia en `Pending` con revisión 1. Al asociar un reporte o cambiar el estado, la revisión aumenta y la fecha de actualización conserva la más reciente. Cada cambio registra su revisión en el historial. EF Core usa las revisiones del incidente y de la orden como tokens de concurrencia.
 
 El catálogo incluye `pothole`, `street-lighting`, `water-leak`, `power-outage`, `waste` y `other`. Las sugerencias mantienen su conjunto de términos y su comportamiento. Las coordenadas aceptan latitudes de −90 a 90 y longitudes de −180 a 180. El dominio normaliza las fechas a UTC.
 
@@ -142,6 +144,51 @@ if ($list.items.Count -gt 0) {
 
 Hasta la publicación de eventos de la Fase 5, los nuevos incidentes no aparecen automáticamente en la búsqueda de coincidencias ni en el mapa público.
 
+## Gestión municipal y órdenes
+
+Todas las operaciones requieren un Bearer vigente. Incident pide a Identity el perfil mediante `/me` y comprueba el rol actual en `/municipalities/{id}/access`. El rol `municipal` autoriza la gestión dentro de ese municipio. El rol `worker` autoriza solo el acceso a órdenes asignadas al UUID de la sesión en ese municipio. La asignación consulta además `/municipalities/{id}/staff`, que devuelve personal activo y verificado. Los permisos se consultan en cada operación. El municipio de la ruta delimita la consulta y el actor siempre se obtiene de Identity.
+
+### Flujo y transiciones
+
+| Incidente | Operación y actor |
+| --- | --- |
+| `Pending → InReview` | El personal municipal inicia la revisión. |
+| `InReview → Rejected` | El personal municipal registra la decisión de rechazo y su motivo. |
+| `InReview → Assigned` | El personal municipal asigna a un trabajador autorizado. Se crean la orden y su primera entrada de actividad en la misma transacción que el cambio de incidente. |
+| `Assigned → InProgress` | El trabajador asignado inicia la orden. Se actualizan ambos estados y sus historiales en la misma transacción. |
+| `InProgress → Resolved` | El personal municipal aprueba el resultado después de que la orden esté en `Completed`. |
+| `Pending / InReview / Assigned / InProgress → Cancelled` | El personal municipal cancela con motivo. Si existe una orden sin completar, se cancela en la misma transacción. Una orden ya completada queda disponible para resolución administrativa. |
+
+`Resolved`, `Rejected` y `Cancelled` son estados terminales. El progreso operativo se registra entre 0 y 99 y puede permanecer igual para añadir una observación. La finalización registra el 100 %, cambia la orden a `Completed` y deja el incidente en `InProgress` hasta la resolución municipal. La bitácora de orden registra asignación, inicio, avances, finalización o cancelación. Observaciones hasta 1000 caracteres. Todas las mutaciones requieren la revisión vigente del incidente o de la orden, según la ruta.
+
+### Rutas y respuestas
+
+Las rutas municipales usan el prefijo `/api/incidents/municipalities/{municipalityId}`. Las rutas de cuadrilla usan `/api/incidents/worker/municipalities/{municipalityId}/orders`.
+
+| Portal | Método y ruta relativa | Cuerpo y resultado |
+| --- | --- | --- |
+| Municipal | `GET /incidents` | Filtra por `status`, `categoryCode`, `from` inclusivo, `to` exclusivo y `folio` exacto de cualquier reporte asociado. Fechas de creación ISO 8601 y `order=asc\|desc`. Devuelve incidentes y su revisión. |
+| Municipal | `GET /incidents/{id}`, `/reports`, `/history` | Detalle geográfico y administrativo, reportes asociados e historial de estados, respectivamente. |
+| Municipal | `POST /incidents/{id}/status` | `{"status":"InReview","revision":2,"observation":"Revisión iniciada"}`. También admite las decisiones `Rejected`, `Cancelled` y `Resolved` cuando corresponde. Devuelve incidente actualizado. |
+| Municipal | `POST /incidents/{id}/orders` | `{"workerId":"<uuid>","revision":3,"observation":"Atender la vía"}`. Devuelve 201 con la orden y `Location`. |
+| Municipal | `GET /orders`, `/orders/{id}`, `/orders/{id}/activity` | Bandeja con filtro opcional `status`, detalle `{"order":{...},"incident":{...}}` y bitácora. |
+| Municipal | `GET /incidents/{id}/reports/{reportId}/evidence`, `/evidence/{evidenceId}` | Metadatos del reporte asociado y descarga privada. |
+| Cuadrilla | `GET /`, `/history`, `/{id}`, `/{id}/activity` | Órdenes vigentes, historial de órdenes finalizadas o canceladas, detalle con ubicación del incidente y bitácora propia. Las listas admiten filtro `status`. |
+| Cuadrilla | `POST /{id}/start`, `/{id}/complete` | `{"revision":1,"observation":"Llegada al sitio"}` con la revisión vigente. Devuelve la orden actualizada. |
+| Cuadrilla | `POST /{id}/progress` | `{"revision":2,"progress":40,"observation":"Reparación en curso"}`. Devuelve la orden actualizada. |
+| Cuadrilla | `GET /{id}/evidence`, `/{id}/evidence/{evidenceId}` | Metadatos de evidencias ciudadanas del incidente de la orden y descarga privada. |
+
+Los listados usan `limit` (1 a 100, predeterminado 20), `offset` (0 a 100 000) y devuelven `{"items":[...],"nextOffset":null}` al llegar al final. La bandeja municipal de incidentes ordena por fecha de creación descendente por defecto. Las órdenes vigentes y del municipio ordenan por asignación reciente. El historial del trabajador ordena por última actualización. Las evidencias operativas de reparación están previstas para la Fase 6.
+
+Las lecturas y actualizaciones válidas devuelven 200. Los códigos de error son 400 para datos inválidos, 401 para sesión ausente o rechazada, 403 para rol o cuenta sin autorización, 404 para recursos fuera del alcance de la ruta, 409 para transiciones, asignaciones duplicadas o revisiones incompatibles, 415 para un cuerpo que no sea JSON, 422 para trabajador inelegible y 503 si no se puede verificar Identity o acceder a MinIO.
+
+### Eventos previstos para la Fase 5
+
+- Los cambios guardados en el historial necesitarán `IncidentStatusChangedV1`. La resolución administrativa necesitará además `IncidentResolvedV1`, según el contrato de Geospatial.
+- Los cambios que afecten a la elegibilidad para confirmar un incidente necesitarán `IncidentCommunitySnapshotV1` con los autores y la revisión del incidente. También lo requieren el alta y la vinculación de autores.
+- La asignación y los cambios que requieran avisos necesitarán `IncidentNotificationRequestedV1` individual para los destinatarios pertinentes. Los autores salen de los reportes y el trabajador de la orden guardada.
+- La publicación y el outbox de RabbitMQ quedan en la Fase 5. La finalización operativa por sí sola no emite una resolución.
+
 ## Ejecución y migraciones
 
 La aplicación lee `ConnectionStrings__Default` de Compose y exige una conexión explícita a `incident_db`. Desde la raíz, con PostgreSQL activo, revisa primero la base de destino:
@@ -164,7 +211,7 @@ docker compose up -d --build --no-deps incident-service
 docker compose exec -T incident-service dotnet UrbanGo.Incident.Api.dll migrate
 ```
 
-EF Core registra las migraciones en `__EFMigrationsHistory`. `CitizenReportFolios` agrega la secuencia `report_folio_seq`. `ReportEvidenceAndSubmissions` agrega `report_evidence`, dos columnas opcionales y un índice de idempotencia por ciudadano. Las filas existentes se conservan y una segunda ejecución aplica solo las migraciones pendientes.
+EF Core registra las migraciones en `__EFMigrationsHistory`. `CitizenReportFolios` agrega la secuencia `report_folio_seq`. `ReportEvidenceAndSubmissions` agrega `report_evidence`, dos columnas opcionales y un índice de idempotencia por ciudadano. `MunicipalWorkflowAndWorkOrders` agrega las tablas de órdenes y actividad, una FK que verifica el municipio del incidente y la revisión opcional en el historial existente. Las filas existentes se conservan y una segunda ejecución aplica solo las migraciones pendientes.
 
 ## Pruebas
 
@@ -192,12 +239,13 @@ Para verificar Identity, el Gateway, PostgreSQL y Geospatial en Compose, ejecuta
 
 Para probar evidencias, MinIO y vinculación a través del Gateway, ejecuta `node backend/services/incident-service/tests/Verify-EvidenceAndDuplicates.mjs` desde la raíz con Compose activo, la migración aplicada y el bucket predeterminado. La prueba crea cuentas, proyecciones y objetos temporales que retira al terminar. xUnit comprueba la recuperación ante un fallo de PostgreSQL y la limpieza ante fallos controlados de almacenamiento.
 
+Con Xalapa y Coatepec activos, ejecuta `node backend/services/incident-service/tests/Verify-MunicipalWorkflow.mjs` para comprobar el flujo con PostgreSQL, Identity y MinIO reales. Usa cuentas, roles, reportes y fotos exclusivos de esa ejecución y los retira al terminar. La prueba comprueba aislamiento, revocación de permisos, competencia entre asignaciones, actualización de avance, acceso a fotos y cierre administrativo. Las respuestas de error de Identity también se comprueban con respuestas controladas en xUnit.
+
 ## Fases siguientes
 
 | Fase | Trabajo pendiente |
 | --- | --- |
-| 4 | Gestión municipal, permisos, transiciones y escritura del historial. |
 | 5 | Outbox y publicación a RabbitMQ para Geospatial, Community y Notification. |
-| 6 | Órdenes de trabajo, evidencia de reparación, cierre y pruebas de flujo completo. |
+| 6 | Evidencia de reparación, integración de los portales y pruebas de flujo completo. |
 
 Las futuras integraciones seguirán los contratos ya definidos por [Geospatial](../geospatial-service/INCIDENT-INTEGRATION.md), [Community](../community-service/COMMUNITY-INTEGRATION.md) y [Notification](../notification-service/NOTIFICATION-INTEGRATION.md).

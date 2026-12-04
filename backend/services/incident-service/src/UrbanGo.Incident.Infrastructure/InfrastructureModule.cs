@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using UrbanGo.Incident.Application.Incidents;
+using UrbanGo.Incident.Application.Management;
 using UrbanGo.Incident.Application.Reports;
 using UrbanGo.Incident.Infrastructure.Persistence;
 
@@ -18,6 +19,7 @@ public static class InfrastructureModule
         services.AddScoped<IIncidentRepository, IncidentRepository>();
         services.AddScoped<IReportRepository, ReportRepository>();
         services.AddScoped<IReportSubmissionStore, ReportSubmissionStore>();
+        services.AddScoped<IWorkflowStore, WorkflowStore>();
         return services;
     }
 }

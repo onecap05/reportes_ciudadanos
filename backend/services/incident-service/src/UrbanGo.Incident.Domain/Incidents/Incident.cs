@@ -45,6 +45,68 @@ public sealed class Incident
     public static bool IsValidLatitude(double value) => double.IsFinite(value) && value is >= -90 and <= 90;
     public static bool IsValidLongitude(double value) => double.IsFinite(value) && value is >= -180 and <= 180;
 
+    public IncidentStatusHistory Review(Guid actor, DateTimeOffset at, string? observation) =>
+        ChangeStatus(IncidentStatus.Pending, IncidentStatus.InReview, actor, at, observation);
+
+    public IncidentStatusHistory Reject(Guid actor, DateTimeOffset at, string? reason) =>
+        ChangeStatus(IncidentStatus.InReview, IncidentStatus.Rejected, actor, at, RequireReason(reason));
+
+    public IncidentStatusHistory Assign(WorkOrder order, string? observation)
+    {
+        EnsureOrder(order, WorkOrderStatus.Assigned);
+        return ChangeStatus(IncidentStatus.InReview, IncidentStatus.Assigned, order.AssignedBy, order.AssignedAt, observation);
+    }
+
+    public IncidentStatusHistory Start(WorkOrder order, string? observation)
+    {
+        EnsureOrder(order, WorkOrderStatus.InProgress);
+        return ChangeStatus(IncidentStatus.Assigned, IncidentStatus.InProgress, order.WorkerId, order.StartedAt!.Value, observation);
+    }
+
+    public IncidentStatusHistory Resolve(WorkOrder order, Guid actor, DateTimeOffset at, string? observation)
+    {
+        EnsureOrder(order, WorkOrderStatus.Completed);
+        return ChangeStatus(IncidentStatus.InProgress, IncidentStatus.Resolved, actor, Latest(at, order.UpdatedAt), observation);
+    }
+
+    public IncidentStatusHistory Cancel(WorkOrder? order, Guid actor, DateTimeOffset at, string? reason)
+    {
+        var observation = RequireReason(reason);
+        if ((Status is IncidentStatus.Pending or IncidentStatus.InReview) && order is null)
+            return ChangeStatus(Status, IncidentStatus.Cancelled, actor, at, observation);
+
+        if (order is null || Status is not (IncidentStatus.Assigned or IncidentStatus.InProgress))
+            throw WorkflowConflict.InvalidTransition();
+
+        EnsureOrder(order, Status == IncidentStatus.Assigned ? WorkOrderStatus.Assigned : WorkOrderStatus.InProgress);
+        at = Latest(IncidentData.RequiredUtc(at, nameof(at)), UpdatedAt);
+        order.Cancel(actor, at, observation);
+        return ChangeStatus(Status, IncidentStatus.Cancelled, actor, order.UpdatedAt, observation);
+    }
+
+    private IncidentStatusHistory ChangeStatus(IncidentStatus required, IncidentStatus next, Guid actor,
+        DateTimeOffset at, string? observation)
+    {
+        if (Status != required) throw WorkflowConflict.InvalidTransition();
+        var time = Latest(IncidentData.RequiredUtc(at, nameof(at)), UpdatedAt);
+        var revision = checked(Revision + 1);
+        var change = new IncidentStatusHistory(Guid.NewGuid(), Id, Status, next,
+            IncidentData.RequiredId(actor, nameof(actor)), time, WorkOrder.ValidateObservation(observation), revision);
+        Revision = revision;
+        UpdatedAt = time;
+        Status = next;
+        return change;
+    }
+
+    private void EnsureOrder(WorkOrder order, WorkOrderStatus status)
+    {
+        if (order.IncidentId != Id || order.MunicipalityId != MunicipalityId || order.Status != status)
+            throw WorkflowConflict.InvalidTransition();
+    }
+
+    private static string RequireReason(string? reason) => IncidentData.RequiredText(reason ?? "", nameof(reason));
+    private static DateTimeOffset Latest(DateTimeOffset value, DateTimeOffset minimum) => value >= minimum ? value : minimum;
+
     public Report AddReport(Guid id, string folio, Guid citizenId, string title, string description,
         DateTimeOffset createdAt, Guid? submissionId = null, string? submissionFingerprint = null)
     {

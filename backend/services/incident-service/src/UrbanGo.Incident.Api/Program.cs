@@ -1,8 +1,10 @@
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using UrbanGo.Incident.Api.Integrations;
+using UrbanGo.Incident.Api.Management;
 using UrbanGo.Incident.Api.Reports;
 using UrbanGo.Incident.Application.Categories;
+using UrbanGo.Incident.Application.Management;
 using UrbanGo.Incident.Application.Reports;
 using UrbanGo.Incident.Domain.Incidents;
 using UrbanGo.Incident.Infrastructure;
@@ -13,12 +15,17 @@ var migrate = args is ["migrate"];
 var builder = WebApplication.CreateBuilder(migrate ? [] : args);
 builder.Services.AddProblemDetails();
 builder.Services.ConfigureHttpJsonOptions(options =>
-    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter<IncidentStatus>()));
+{
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter<IncidentStatus>());
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter<WorkOrderStatus>());
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter<WorkOrderAction>());
+});
 builder.Services.AddIncidentPersistence(builder.Configuration.GetConnectionString("Default")
     ?? throw new InvalidOperationException("No se configuró la conexión de Incident."));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<CitizenReports>();
 builder.Services.AddScoped<DuplicateReports>();
+builder.Services.AddScoped<MunicipalWorkflow>();
 var evidenceLimits = new EvidenceLimits(builder.Configuration.GetValue("Evidence:MaxBytes", 10 * 1024 * 1024),
     builder.Configuration.GetValue("Evidence:MaxPerReport", 3));
 if (evidenceLimits.MaxBytes is < 1 or > 20 * 1024 * 1024 || evidenceLimits.MaxPerReport is < 1 or > 20)
@@ -27,6 +34,7 @@ builder.Services.AddSingleton(evidenceLimits);
 builder.Services.AddScoped<EvidenceImageReader>();
 builder.Services.AddScoped<ReportEvidenceAccess>();
 builder.Services.AddScoped<IReportEvidenceAccess>(services => services.GetRequiredService<ReportEvidenceAccess>());
+builder.Services.AddScoped<IOperationalEvidence>(services => services.GetRequiredService<ReportEvidenceAccess>());
 builder.Services.AddSingleton<IEvidenceObjectStore>(services => new S3EvidenceObjectStore(
     builder.Configuration["ObjectStorage:Endpoint"], builder.Configuration["ObjectStorage:AccessKey"],
     builder.Configuration["ObjectStorage:SecretKey"],
@@ -66,6 +74,7 @@ app.MapGet("/info", () => Results.Ok(new { service = "incident-service", descrip
 app.MapGet("/categories/suggestions", (string? text) =>
     Results.Ok(new { suggestions = CategorySuggester.Suggest(text) }));
 app.MapCitizenReports();
+app.MapMunicipalWorkflow();
 
 await app.RunAsync();
 
