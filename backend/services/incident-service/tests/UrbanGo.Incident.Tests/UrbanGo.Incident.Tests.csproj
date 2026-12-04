@@ -10,5 +10,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/UrbanGo.Incident.Infrastructure/UrbanGo.Incident.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/UrbanGo.Incident.Api/UrbanGo.Incident.Api.csproj" />
   </ItemGroup>
 </Project>

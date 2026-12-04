@@ -116,6 +116,26 @@ public sealed class IncidentPersistenceTests
     }
 
     [PostgresFact]
+    public async Task A_failed_report_insert_does_not_leave_its_incident()
+    {
+        await using var fixture = await DatabaseFixture.CreateAsync();
+        var accepted = IncidentDomainTests.CreateIncident();
+        var folio = AddReport(accepted).Folio;
+        fixture.Repository.Add(accepted);
+        await fixture.Repository.SaveChangesAsync(Ct);
+
+        var rejected = IncidentDomainTests.CreateIncident();
+        var rejectedReport = AddReport(rejected, folio);
+        fixture.Repository.Add(rejected);
+        await Assert.ThrowsAsync<DbUpdateException>(() => fixture.Repository.SaveChangesAsync(Ct));
+        fixture.Db.ChangeTracker.Clear();
+
+        Assert.Null(await fixture.Repository.FindAsync(rejected.Id, Ct));
+        Assert.False(await fixture.Db.Reports.AnyAsync(report => report.Id == rejectedReport.Id, Ct));
+        Assert.NotNull(await fixture.Repository.FindAsync(accepted.Id, Ct));
+    }
+
+    [PostgresFact]
     public async Task Rejects_reports_that_reference_a_missing_incident()
     {
         await using var fixture = await DatabaseFixture.CreateAsync();

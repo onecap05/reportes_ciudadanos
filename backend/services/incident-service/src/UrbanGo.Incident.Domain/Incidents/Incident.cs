@@ -11,11 +11,11 @@ public sealed class Incident
     {
         Id = IncidentData.RequiredId(id, nameof(id));
         MunicipalityId = IncidentData.RequiredId(municipalityId, nameof(municipalityId));
-        if (!IncidentCategory.All.Contains(categoryCode, StringComparer.Ordinal))
+        if (!IncidentCategory.Contains(categoryCode))
             throw new ArgumentException("La categoría debe pertenecer al catálogo de UrbanGo.", nameof(categoryCode));
-        if (!double.IsFinite(latitude) || latitude is < -90 or > 90)
+        if (!IsValidLatitude(latitude))
             throw new ArgumentOutOfRangeException(nameof(latitude));
-        if (!double.IsFinite(longitude) || longitude is < -180 or > 180)
+        if (!IsValidLongitude(longitude))
             throw new ArgumentOutOfRangeException(nameof(longitude));
 
         CategoryCode = categoryCode;
@@ -37,6 +37,9 @@ public sealed class Incident
     public DateTimeOffset UpdatedAt { get; private set; }
     public long Revision { get; private set; }
     public IReadOnlyList<Report> Reports => _reports.AsReadOnly();
+
+    public static bool IsValidLatitude(double value) => double.IsFinite(value) && value is >= -90 and <= 90;
+    public static bool IsValidLongitude(double value) => double.IsFinite(value) && value is >= -180 and <= 180;
 
     public Report AddReport(Guid id, string folio, Guid citizenId, string title, string description,
         DateTimeOffset createdAt)

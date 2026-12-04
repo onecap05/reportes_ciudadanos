@@ -12,6 +12,7 @@ public sealed class IncidentDbContext(DbContextOptions<IncidentDbContext> option
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.HasSequence<long>(ReportRepository.FolioSequence);
         modelBuilder.ApplyConfiguration(new IncidentConfiguration());
         modelBuilder.ApplyConfiguration(new ReportConfiguration());
         modelBuilder.ApplyConfiguration(new IncidentStatusHistoryConfiguration());

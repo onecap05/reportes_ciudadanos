@@ -22,6 +22,8 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.HasSequence("report_folio_seq");
+
             modelBuilder.Entity("UrbanGo.Incident.Domain.Incidents.Incident", b =>
                 {
                     b.Property<Guid>("Id")

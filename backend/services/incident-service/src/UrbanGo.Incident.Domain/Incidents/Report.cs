@@ -2,6 +2,9 @@ namespace UrbanGo.Incident.Domain.Incidents;
 
 public sealed class Report
 {
+    public const int MaxTitleLength = 160;
+    public const int MaxDescriptionLength = 500;
+
     private Report() { }
 
     internal Report(Guid id, string folio, Guid citizenId, Guid incidentId, string title, string description,
@@ -11,8 +14,12 @@ public sealed class Report
         Folio = IncidentData.RequiredText(folio, nameof(folio));
         CitizenId = IncidentData.RequiredId(citizenId, nameof(citizenId));
         IncidentId = IncidentData.RequiredId(incidentId, nameof(incidentId));
-        Title = IncidentData.RequiredText(title, nameof(title));
-        Description = IncidentData.RequiredText(description, nameof(description));
+        if (!IsValidTitle(title))
+            throw new ArgumentException($"El título debe contener texto y tener hasta {MaxTitleLength} caracteres.", nameof(title));
+        if (!IsValidDescription(description))
+            throw new ArgumentException($"La descripción debe contener texto y tener hasta {MaxDescriptionLength} caracteres.", nameof(description));
+        Title = title;
+        Description = description;
         CreatedAt = IncidentData.RequiredUtc(createdAt, nameof(createdAt));
     }
 
@@ -23,4 +30,10 @@ public sealed class Report
     public string Title { get; private set; } = null!;
     public string Description { get; private set; } = null!;
     public DateTimeOffset CreatedAt { get; private set; }
+
+    public static bool IsValidTitle(string? value) => IsValidText(value, MaxTitleLength);
+    public static bool IsValidDescription(string? value) => IsValidText(value, MaxDescriptionLength);
+
+    private static bool IsValidText(string? value, int maxLength) =>
+        !string.IsNullOrWhiteSpace(value) && value.Length <= maxLength && !value.Contains('\0');
 }

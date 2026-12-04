@@ -11,4 +11,6 @@ public static class IncidentCategory
 
     public static IReadOnlyList<string> All { get; } =
         Array.AsReadOnly([PowerOutage, StreetLighting, Pothole, WaterLeak, Waste, Other]);
+
+    public static bool Contains(string? code) => code is not null && All.Contains(code, StringComparer.Ordinal);
 }
