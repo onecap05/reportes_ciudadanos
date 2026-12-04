@@ -38,13 +38,17 @@ public sealed class Incident
     public long Revision { get; private set; }
     public IReadOnlyList<Report> Reports => _reports.AsReadOnly();
 
+    public bool CanLinkReport(Guid municipalityId, string categoryCode) =>
+        MunicipalityId == municipalityId && CategoryCode == categoryCode &&
+        Status is IncidentStatus.Pending or IncidentStatus.InReview;
+
     public static bool IsValidLatitude(double value) => double.IsFinite(value) && value is >= -90 and <= 90;
     public static bool IsValidLongitude(double value) => double.IsFinite(value) && value is >= -180 and <= 180;
 
     public Report AddReport(Guid id, string folio, Guid citizenId, string title, string description,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt, Guid? submissionId = null, string? submissionFingerprint = null)
     {
-        var report = new Report(id, folio, citizenId, Id, title, description, createdAt);
+        var report = new Report(id, folio, citizenId, Id, title, description, createdAt, submissionId, submissionFingerprint);
         if (_reports.Any(existing => existing.Id == report.Id))
             throw new ArgumentException("El reporte ya está asociado al incidente.", nameof(id));
 

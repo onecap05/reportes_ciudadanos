@@ -12,6 +12,8 @@ internal static class ReportEndpoints
         reports.MapPost("", CreateAsync);
         reports.MapGet("", ListAsync);
         reports.MapGet("/{id:guid}", FindAsync);
+        reports.MapPost("/duplicate-candidates", DuplicateCandidatesAsync);
+        reports.MapEvidence();
     }
 
     private static async Task<IResult> CreateAsync(HttpContext context, CitizenReports reports, CancellationToken cancellationToken)
@@ -35,14 +37,47 @@ internal static class ReportEndpoints
         if (input is null)
             return InvalidBody();
 
-        var result = await reports.RegisterAsync(CitizenId(context), input, cancellationToken);
+        Guid? submissionId = null;
+        if (request.Headers.TryGetValue("Idempotency-Key", out var raw))
+        {
+            if (raw.Count != 1 || !Guid.TryParseExact(raw[0], "D", out var key) || key == Guid.Empty)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["idempotencyKey"] = ["Envía un UUID no vacío."] });
+            submissionId = key;
+        }
+
+        var result = await reports.RegisterAsync(CitizenId(context), input, cancellationToken, submissionId);
         if (result.Errors is { } errors)
             return Results.ValidationProblem(errors);
         if (result.Rejection is { } rejection)
             return TerritorialProblem(rejection);
+        if (result.Conflict is { } conflict)
+            return Results.Problem(statusCode: 409, title: conflict);
+        if (result.Replayed)
+            return Results.Ok(result.Report);
 
         var report = result.Report!;
         return Results.Created($"/api/incidents/reports/{report.Id:D}", report);
+    }
+
+    private static async Task<IResult> DuplicateCandidatesAsync(HttpContext context, DuplicateReports reports,
+        CancellationToken cancellationToken)
+    {
+        if (!context.Request.HasJsonContentType())
+            return Results.Problem(statusCode: 415, title: "Envía la ubicación como application/json.");
+        DuplicateReportInput? input;
+        try { input = await context.Request.ReadFromJsonAsync<DuplicateReportInput>(cancellationToken); }
+        catch (JsonException) { return InvalidLocationBody(); }
+        catch (BadHttpRequestException error) when (error.StatusCode == 400) { return InvalidLocationBody(); }
+        catch (InvalidOperationException error) when (error.InnerException is ArgumentException or NotSupportedException)
+        { return InvalidLocationBody(); }
+        if (input is null) return InvalidLocationBody();
+        var errors = input.Validate();
+        if (errors.Count != 0) return Results.ValidationProblem(errors);
+
+        var result = await reports.SearchAsync(input, cancellationToken);
+        if (result.Rejection is { } rejection) return TerritorialProblem(rejection);
+        if (result.Unavailable) return TerritorialProblem(new(TerritoryOutcome.Unavailable));
+        return Results.Ok(new { result.Candidates });
     }
 
     private static async Task<IResult> ListAsync(HttpContext context, CitizenReports reports, CancellationToken cancellationToken)
@@ -64,11 +99,16 @@ internal static class ReportEndpoints
             : Results.Ok(result);
     }
 
-    private static Guid CitizenId(HttpContext context) => context.Features.Get<VerifiedCitizen>()!.Id;
+    internal static Guid CitizenId(HttpContext context) => context.Features.Get<VerifiedCitizen>()!.Id;
 
     private static IResult InvalidBody() => Results.ValidationProblem(new Dictionary<string, string[]>
     {
-        ["body"] = ["Envía solo title, description, categoryCode, latitude y longitude. Las coordenadas deben ser números JSON."]
+        ["body"] = ["Envía title, description, categoryCode, latitude, longitude y, si aplica, existingIncidentId. Las coordenadas deben ser números JSON."]
+    });
+
+    private static IResult InvalidLocationBody() => Results.ValidationProblem(new Dictionary<string, string[]>
+    {
+        ["body"] = ["Envía categoryCode, latitude y longitude. Las coordenadas deben ser números JSON."]
     });
 
     private static int ReadPageParameter(IQueryCollection query, string name, int fallback, int min, int max,

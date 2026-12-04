@@ -17,6 +17,7 @@ public static class InfrastructureModule
         services.AddDbContext<IncidentDbContext>(options => options.UseNpgsql(connectionString));
         services.AddScoped<IIncidentRepository, IncidentRepository>();
         services.AddScoped<IReportRepository, ReportRepository>();
+        services.AddScoped<IReportSubmissionStore, ReportSubmissionStore>();
         return services;
     }
 }

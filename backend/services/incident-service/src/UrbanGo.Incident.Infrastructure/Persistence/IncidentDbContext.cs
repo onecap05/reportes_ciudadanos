@@ -8,6 +8,7 @@ public sealed class IncidentDbContext(DbContextOptions<IncidentDbContext> option
 {
     public DbSet<IncidentAggregate> Incidents => Set<IncidentAggregate>();
     public DbSet<Report> Reports => Set<Report>();
+    public DbSet<ReportEvidence> ReportEvidence => Set<ReportEvidence>();
     public DbSet<IncidentStatusHistory> StatusHistory => Set<IncidentStatusHistory>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -15,6 +16,7 @@ public sealed class IncidentDbContext(DbContextOptions<IncidentDbContext> option
         modelBuilder.HasSequence<long>(ReportRepository.FolioSequence);
         modelBuilder.ApplyConfiguration(new IncidentConfiguration());
         modelBuilder.ApplyConfiguration(new ReportConfiguration());
+        modelBuilder.ApplyConfiguration(new ReportEvidenceConfiguration());
         modelBuilder.ApplyConfiguration(new IncidentStatusHistoryConfiguration());
     }
 }

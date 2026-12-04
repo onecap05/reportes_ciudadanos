@@ -6,6 +6,7 @@ using UrbanGo.Incident.Application.Categories;
 using UrbanGo.Incident.Application.Reports;
 using UrbanGo.Incident.Domain.Incidents;
 using UrbanGo.Incident.Infrastructure;
+using UrbanGo.Incident.Infrastructure.Evidence;
 using UrbanGo.Incident.Infrastructure.Persistence;
 
 var migrate = args is ["migrate"];
@@ -17,6 +18,21 @@ builder.Services.AddIncidentPersistence(builder.Configuration.GetConnectionStrin
     ?? throw new InvalidOperationException("No se configuró la conexión de Incident."));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<CitizenReports>();
+builder.Services.AddScoped<DuplicateReports>();
+var evidenceLimits = new EvidenceLimits(builder.Configuration.GetValue("Evidence:MaxBytes", 10 * 1024 * 1024),
+    builder.Configuration.GetValue("Evidence:MaxPerReport", 3));
+if (evidenceLimits.MaxBytes is < 1 or > 20 * 1024 * 1024 || evidenceLimits.MaxPerReport is < 1 or > 20)
+    throw new InvalidOperationException("Los límites de Evidence están fuera del intervalo admitido.");
+builder.Services.AddSingleton(evidenceLimits);
+builder.Services.AddScoped<EvidenceImageReader>();
+builder.Services.AddScoped<ReportEvidenceAccess>();
+builder.Services.AddScoped<IReportEvidenceAccess>(services => services.GetRequiredService<ReportEvidenceAccess>());
+builder.Services.AddSingleton<IEvidenceObjectStore>(services => new S3EvidenceObjectStore(
+    builder.Configuration["ObjectStorage:Endpoint"], builder.Configuration["ObjectStorage:AccessKey"],
+    builder.Configuration["ObjectStorage:SecretKey"],
+    builder.Configuration["ObjectStorage:EvidenceBucket"] ?? "urbango-incident-evidence",
+    services.GetRequiredService<ILogger<S3EvidenceObjectStore>>()));
+builder.Services.AddHostedService<EvidenceCleanupWorker>();
 builder.Services.AddHttpClient<IdentitySessionClient>(http =>
 {
     http.BaseAddress = new Uri(builder.Configuration["Identity:BaseUrl"] ?? "http://identity-service:8080");
@@ -27,6 +43,11 @@ builder.Services.AddHttpClient<ITerritoryValidator, GeospatialTerritoryClient>(h
     http.BaseAddress = new Uri(builder.Configuration["Geospatial:BaseUrl"] ?? "http://geospatial-service:8080");
     http.Timeout = TimeSpan.FromSeconds(3);
 }).ConfigurePrimaryHttpMessageHandler(CreateServiceHandler);
+builder.Services.AddHttpClient<IDuplicateLookup, GeospatialDuplicateClient>(http =>
+{
+    http.BaseAddress = new Uri(builder.Configuration["Geospatial:BaseUrl"] ?? "http://geospatial-service:8080");
+    http.Timeout = TimeSpan.FromSeconds(4);
+}).ConfigurePrimaryHttpMessageHandler(CreateServiceHandler).RedactLoggedHeaders([GeospatialDuplicateClient.CredentialHeader]);
 await using var app = builder.Build();
 if (migrate)
 {

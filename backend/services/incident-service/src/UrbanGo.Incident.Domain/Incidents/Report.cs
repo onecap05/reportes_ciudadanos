@@ -8,7 +8,7 @@ public sealed class Report
     private Report() { }
 
     internal Report(Guid id, string folio, Guid citizenId, Guid incidentId, string title, string description,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt, Guid? submissionId, string? submissionFingerprint)
     {
         Id = IncidentData.RequiredId(id, nameof(id));
         Folio = IncidentData.RequiredText(folio, nameof(folio));
@@ -21,6 +21,11 @@ public sealed class Report
         Title = title;
         Description = description;
         CreatedAt = IncidentData.RequiredUtc(createdAt, nameof(createdAt));
+        if (submissionId is null ? submissionFingerprint is not null
+            : submissionId == Guid.Empty || submissionFingerprint is not { Length: 64 })
+            throw new ArgumentException("La clave de envío requiere su huella.", nameof(submissionId));
+        SubmissionId = submissionId;
+        SubmissionFingerprint = submissionFingerprint;
     }
 
     public Guid Id { get; private set; }
@@ -30,6 +35,8 @@ public sealed class Report
     public string Title { get; private set; } = null!;
     public string Description { get; private set; } = null!;
     public DateTimeOffset CreatedAt { get; private set; }
+    public Guid? SubmissionId { get; private set; }
+    public string? SubmissionFingerprint { get; private set; }
 
     public static bool IsValidTitle(string? value) => IsValidText(value, MaxTitleLength);
     public static bool IsValidDescription(string? value) => IsValidText(value, MaxDescriptionLength);

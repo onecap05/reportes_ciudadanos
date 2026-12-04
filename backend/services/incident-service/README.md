@@ -1,15 +1,15 @@
 # Incident Service
 
-Incident conserva reportes ciudadanos e incidentes municipales en PostgreSQL. La Fase 2 habilita su alta y lectura privada, además de las rutas existentes de salud, información y sugerencias de categorías.
+Incident conserva reportes ciudadanos e incidentes municipales en PostgreSQL. Permite registrar y consultar reportes propios, adjuntar fotografías privadas en MinIO y buscar posibles duplicados antes de vincular un reporte.
 
 ## Arquitectura
 
 | Capa | Responsabilidad |
 | --- | --- |
-| Domain | Agregado `Incident`, entidades `Report` e `IncidentStatusHistory`, catálogo de categorías y validaciones básicas. |
-| Application | Registro y consulta de reportes, contratos de persistencia y territorio, y sugerencias. |
-| Infrastructure | `IncidentDbContext`, configuraciones EF Core, repositorios y migraciones con Npgsql. |
-| Api | Endpoints, clientes HTTP tipados de Identity y Geospatial, inyección de dependencias y comando `migrate`. |
+| Domain | Agregado `Incident`, entidades `Report`, `ReportEvidence` e `IncidentStatusHistory`, catálogo de categorías y validaciones básicas. |
+| Application | Registro, consulta y vinculación de reportes, contratos de persistencia, evidencias y territorio, y sugerencias. |
+| Infrastructure | `IncidentDbContext`, configuraciones EF Core, repositorios, migraciones con Npgsql y almacenamiento compatible con S3. |
+| Api | Endpoints, clientes HTTP tipados de Identity y Geospatial, validación de imágenes, limpieza de reservas y comando `migrate`. |
 
 ## Modelo de PostgreSQL
 
@@ -17,9 +17,10 @@ Incident conserva reportes ciudadanos e incidentes municipales en PostgreSQL. La
 | --- | --- | --- |
 | `incidents` | UUID, municipio, categoría, coordenadas WGS 84, estado, fechas UTC y revisión `bigint`. | Clave primaria UUID. Restricciones de catálogo, estado, rangos, revisión positiva y fechas. Índices por municipio, estado, categoría y fecha. |
 | `reports` | UUID, folio, ciudadano, incidente, título, descripción y fecha UTC. | Folio único. FK a `incidents`. Índices por ciudadano y fecha, e incidente y fecha. |
+| `report_evidence` | UUID, reporte, clave de objeto, nombre saneado, MIME, tamaño, huella, fechas UTC y disponibilidad. | FK restringida a `reports`. Clave de objeto única y huella única por reporte. Índice de reservas pendientes. |
 | `incident_status_history` | UUID, incidente, estado anterior y nuevo, actor opcional, fecha UTC y observación opcional. | FK a `incidents`. Restricción de estados válidos y distintos. Índices por incidente y fecha, y actor y fecha. |
 
-Un incidente puede reunir varios reportes. Cada reporte conserva sus UUID, autor, folio y texto original. Las FK locales restringen el borrado de un incidente con reportes o historial. Los UUID de ciudadanos, actores y municipios son referencias externas que no duplican datos personales de Identity. Las fotografías se almacenarán en MinIO en una fase posterior.
+Un incidente puede reunir varios reportes. Cada reporte conserva sus UUID, autor, folio y texto original. Las FK locales restringen el borrado de un incidente con reportes o historial. Los UUID de ciudadanos, actores y municipios son referencias externas que no duplican datos personales de Identity. PostgreSQL conserva los metadatos de las fotos y MinIO almacena su contenido.
 
 Los estados se almacenan con los nombres `Pending`, `InReview`, `Assigned`, `InProgress`, `Resolved`, `Rejected` y `Cancelled`. Un incidente nuevo inicia en `Pending` con revisión 1. Al asociar un reporte, la revisión sube en una unidad y la fecha de actualización conserva la más reciente. EF Core usa la revisión como token de concurrencia para impedir que se pierdan actualizaciones. El historial representa cambios, y las transiciones autorizadas se definirán en la fase municipal.
 
@@ -27,7 +28,7 @@ El catálogo incluye `pothole`, `street-lighting`, `water-leak`, `power-outage`,
 
 ## API de reportes ciudadanos
 
-El Gateway expone `/api/incidents`. Todas las rutas de reportes requieren `Authorization: Bearer <token>`. Incident consulta `GET /me` de Identity por solicitud. Identity valida la firma, la vigencia del token, la sesión y que la cuenta esté activa y verificada. El UUID devuelto por Identity limita altas y lecturas. El cuerpo de alta solo admite los cinco campos documentados.
+El Gateway expone `/api/incidents`. Todas las rutas de reportes requieren `Authorization: Bearer <token>`. Incident consulta `GET /me` de Identity por solicitud. Identity valida la firma, la vigencia del token, la sesión y que la cuenta esté activa y verificada. El UUID devuelto por Identity limita altas y lecturas. El alta admite los cinco campos originales y `existingIncidentId` opcional.
 
 | Método y ruta | Resultado |
 | --- | --- |
@@ -96,6 +97,51 @@ Para mostrar el nombre del municipio, consulta el catálogo de Geospatial por `m
 
 La Fase 2 no publica `IncidentCreatedV1`, `IncidentCommunitySnapshotV1` ni `IncidentNotificationRequestedV1`. Los reportes creados quedan disponibles en la bandeja privada. Su proyección al mapa público depende de la publicación de eventos prevista para la Fase 5.
 
+## Evidencias y vinculación de reportes
+
+Todas las rutas nuevas requieren una sesión verificada de Identity. La API devuelve 404 si el reporte o la evidencia están fuera del alcance del ciudadano.
+
+| Método y ruta | Resultado |
+| --- | --- |
+| `POST /api/incidents/reports/{id}/evidence` | Recibe una fotografía en el campo `file` de un formulario multipart. Devuelve 201 con `Location` o 200 con la evidencia existente si se repite el contenido. |
+| `GET /api/incidents/reports/{id}/evidence` | Devuelve `{ "items": [] }` con metadatos `id`, `reportId`, `originalName`, `mimeType`, `size` y `createdAt`. |
+| `GET /api/incidents/reports/{id}/evidence/{evidenceId}` | Descarga privada con el MIME validado y la extensión correspondiente. |
+| `POST /api/incidents/reports/duplicate-candidates` | Recibe `categoryCode`, `latitude` y `longitude`. Devuelve `{ "candidates": [] }` o candidatos con `incidentId`, `categoryCode`, `distanceMeters`, `score` y `confidence`. |
+
+### MinIO
+
+Incident usa `ObjectStorage__Endpoint`, `ObjectStorage__AccessKey` y `ObjectStorage__SecretKey`. `ObjectStorage__EvidenceBucket` selecciona el bucket privado, `urbango-incident-evidence` por defecto. Incident lo verifica o lo crea al usarlo. El bucket dedicado debe carecer de una política de acceso. Las descargas se sirven desde Incident y las respuestas omiten las claves internas.
+
+Se aceptan JPEG, PNG y WebP hasta 16 millones de píxeles. Los límites predeterminados son 10 MiB por imagen y tres imágenes por reporte. `Evidence__MaxBytes` y `Evidence__MaxPerReport` admiten hasta 20 MiB y 20 imágenes. La API valida el contenido y recodifica un fotograma sin metadatos. Conserva el nombre original saneado y genera una clave basada en UUID. Un archivo vacío, inválido o fuera de los límites de decodificación devuelve 400. Un exceso de bytes recibidos devuelve 413, otro tipo de formulario devuelve 415 y superar el número de evidencias devuelve 409.
+
+PostgreSQL reserva la clave y la huella de la imagen normalizada antes de escribir en MinIO. Las cargas paralelas toman un bloqueo por reporte y el mismo contenido reutiliza su reserva. Las lecturas muestran solo evidencias confirmadas. Si falla la carga o el guardado final, un reintento recupera la reserva. Cada cinco minutos se revisan las reservas pendientes con más de una hora. Si el borrado del objeto falla, se conserva la reserva. MinIO indisponible devuelve 503.
+
+### Candidatos y confirmación
+
+Incident valida el territorio y consulta `POST /internal/duplicates/candidates` de Geospatial con el token del backend `GEOSPATIAL_INTERNAL_TOKEN` y un timeout de cuatro segundos. Geospatial calcula la distancia, la puntuación y la confianza. Incident verifica con sus datos que el candidato siga en `Pending` o `InReview` y coincida con el municipio y la categoría. La respuesta omite los datos de los autores. Una búsqueda sin coincidencias devuelve 200 y una lista vacía, y Geospatial indisponible devuelve 503.
+
+Para confirmar una elección explícita, envía `existingIncidentId` al crear el reporte y un UUID en la cabecera `Idempotency-Key`. Incident vuelve a consultar Geospatial y verifica su propio agregado antes de vincular. Cada autor conserva su reporte, y el incidente incrementa su revisión y conserva su historial. La primera solicitud devuelve 201, una repetición idéntica devuelve 200 y un candidato incompatible o la reutilización de una clave para otro contenido devuelve 409. El alta sin `existingIncidentId` sigue creando un incidente nuevo.
+
+```powershell
+$point = @{ categoryCode = 'pothole'; latitude = 19.53; longitude = -96.92 }
+Invoke-RestMethod "$base/api/incidents/reports/duplicate-candidates" -Method Post -Headers $headers -ContentType 'application/json' -Body ($point | ConvertTo-Json)
+
+# Usa en $selectedId el UUID elegido por el ciudadano, si corresponde.
+$linked = $point + @{ title = 'Bache en la calle'; description = 'El bache continúa'; existingIncidentId = $selectedId }
+$createHeaders = $headers.Clone()
+$createHeaders['Idempotency-Key'] = [guid]::NewGuid().ToString()
+Invoke-RestMethod "$base/api/incidents/reports" -Method Post -Headers $createHeaders -ContentType 'application/json' -Body ($linked | ConvertTo-Json)
+
+$evidence = "$base/api/incidents/reports/$($created.id)/evidence"
+curl.exe --fail-with-body -H "Authorization: Bearer $accessToken" -F "file=@foto.png" $evidence
+$list = Invoke-RestMethod $evidence -Headers $headers
+if ($list.items.Count -gt 0) {
+    Invoke-WebRequest "$evidence/$($list.items[0].id)" -Headers $headers -OutFile evidencia.png
+}
+```
+
+Hasta la publicación de eventos de la Fase 5, los nuevos incidentes no aparecen automáticamente en la búsqueda de coincidencias ni en el mapa público.
+
 ## Ejecución y migraciones
 
 La aplicación lee `ConnectionStrings__Default` de Compose y exige una conexión explícita a `incident_db`. Desde la raíz, con PostgreSQL activo, revisa primero la base de destino:
@@ -118,7 +164,7 @@ docker compose up -d --build --no-deps incident-service
 docker compose exec -T incident-service dotnet UrbanGo.Incident.Api.dll migrate
 ```
 
-EF Core registra `InitialIncidentCore` y `CitizenReportFolios` en `__EFMigrationsHistory`. La segunda migración agrega la secuencia `report_folio_seq` y conserva las filas existentes. Una segunda ejecución aplica solo las migraciones que sigan pendientes.
+EF Core registra las migraciones en `__EFMigrationsHistory`. `CitizenReportFolios` agrega la secuencia `report_folio_seq`. `ReportEvidenceAndSubmissions` agrega `report_evidence`, dos columnas opcionales y un índice de idempotencia por ciudadano. Las filas existentes se conservan y una segunda ejecución aplica solo las migraciones pendientes.
 
 ## Pruebas
 
@@ -144,11 +190,12 @@ Cada prueba de persistencia usa una transacción que se revierte al terminar. Se
 
 Para verificar Identity, el Gateway, PostgreSQL y Geospatial en Compose, ejecuta `node backend/services/incident-service/tests/Verify-CitizenReports.mjs` desde la raíz. Requiere Xalapa y Coatepec activos e importados. Usa ubicaciones de prueba de solo lectura, cuentas exclusivas de la ejecución y elimina únicamente sus propios registros. Los casos de municipio inactivo y fallos del cliente territorial también se cubren en xUnit con respuestas controladas. Si existe una instancia local de Incident configurada con Geospatial inaccesible, establece `INCIDENT_TEST_OFFLINE_URL` con su origen directo para comprobar el `503` por HTTP.
 
+Para probar evidencias, MinIO y vinculación a través del Gateway, ejecuta `node backend/services/incident-service/tests/Verify-EvidenceAndDuplicates.mjs` desde la raíz con Compose activo, la migración aplicada y el bucket predeterminado. La prueba crea cuentas, proyecciones y objetos temporales que retira al terminar. xUnit comprueba la recuperación ante un fallo de PostgreSQL y la limpieza ante fallos controlados de almacenamiento.
+
 ## Fases siguientes
 
 | Fase | Trabajo pendiente |
 | --- | --- |
-| 3 | Evidencia en MinIO y detección de duplicados para vincular reportes. |
 | 4 | Gestión municipal, permisos, transiciones y escritura del historial. |
 | 5 | Outbox y publicación a RabbitMQ para Geospatial, Community y Notification. |
 | 6 | Órdenes de trabajo, evidencia de reparación, cierre y pruebas de flujo completo. |

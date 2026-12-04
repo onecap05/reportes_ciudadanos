@@ -145,6 +145,13 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("IncidentId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("SubmissionFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("SubmissionId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasColumnType("text");
@@ -156,6 +163,10 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CitizenId", "CreatedAt");
 
+                    b.HasIndex("CitizenId", "SubmissionId")
+                        .IsUnique()
+                        .HasFilter(" \"SubmissionId\" IS NOT NULL ");
+
                     b.HasIndex("IncidentId", "CreatedAt");
 
                     b.ToTable("reports", null, t =>
@@ -165,6 +176,65 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_reports_ids", "\"Id\" <> '00000000-0000-0000-0000-000000000000' AND \"CitizenId\" <> '00000000-0000-0000-0000-000000000000'");
 
                             t.HasCheckConstraint("CK_reports_required_text", "\"Folio\" ~ '[^[:space:]]' AND \"Title\" ~ '[^[:space:]]' AND \"Description\" ~ '[^[:space:]]'");
+                        });
+                });
+
+            modelBuilder.Entity("UrbanGo.Incident.Domain.Incidents.ReportEvidence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("MimeType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("ObjectKey")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("OriginalName")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("character varying(180)");
+
+                    b.Property<bool>("Ready")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("ReportId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Size")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("TouchedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ObjectKey")
+                        .IsUnique();
+
+                    b.HasIndex("TouchedAt")
+                        .HasFilter(" NOT \"Ready\" ");
+
+                    b.HasIndex("ReportId", "ContentHash")
+                        .IsUnique();
+
+                    b.ToTable("report_evidence", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_report_evidence_mime", " \"MimeType\" IN ('image/jpeg','image/png','image/webp') ");
+
+                            t.HasCheckConstraint("CK_report_evidence_size", " \"Size\" > 0 ");
                         });
                 });
 
@@ -182,6 +252,15 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
                     b.HasOne("UrbanGo.Incident.Domain.Incidents.Incident", null)
                         .WithMany("Reports")
                         .HasForeignKey("IncidentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UrbanGo.Incident.Domain.Incidents.ReportEvidence", b =>
+                {
+                    b.HasOne("UrbanGo.Incident.Domain.Incidents.Report", null)
+                        .WithMany()
+                        .HasForeignKey("ReportId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

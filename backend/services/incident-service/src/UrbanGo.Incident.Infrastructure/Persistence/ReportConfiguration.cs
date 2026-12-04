@@ -24,6 +24,9 @@ internal sealed class ReportConfiguration : IEntityTypeConfiguration<Report>
         entity.Property(report => report.Title).IsRequired();
         entity.Property(report => report.Description).IsRequired();
         entity.HasIndex(report => report.Folio).IsUnique();
+        entity.HasIndex(report => new { report.CitizenId, report.SubmissionId }).IsUnique()
+            .HasFilter(""" "SubmissionId" IS NOT NULL """);
+        entity.Property(report => report.SubmissionFingerprint).HasMaxLength(64);
         entity.HasIndex(report => new { report.CitizenId, report.CreatedAt });
         entity.HasIndex(report => new { report.IncidentId, report.CreatedAt });
     }

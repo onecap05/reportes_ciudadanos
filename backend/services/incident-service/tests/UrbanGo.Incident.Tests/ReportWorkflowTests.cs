@@ -22,7 +22,7 @@ public sealed class ReportWorkflowTests
         var result = await application.RegisterAsync(Guid.NewGuid(), new ReportInput(null, null, null, null, null), Ct);
 
         Assert.NotNull(result.Errors);
-        Assert.Equal(new[] { "title", "description", "categoryCode", "latitude", "longitude" }, result.Errors.Keys);
+        Assert.Equal(new[] { "categoryCode", "description", "latitude", "longitude", "title" }, result.Errors.Keys.Order());
     }
 
     [Fact]
