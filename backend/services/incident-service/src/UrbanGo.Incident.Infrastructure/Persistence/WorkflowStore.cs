@@ -89,12 +89,15 @@ internal sealed class WorkflowStore(IncidentDbContext db) : IWorkflowStore
     public Task<WorkOrder?> LoadOrderForIncidentAsync(Guid municipality, Guid incidentId, CancellationToken ct) =>
         db.WorkOrders.SingleOrDefaultAsync(row => row.MunicipalityId == municipality && row.IncidentId == incidentId, ct);
 
+    public Task<Guid[]> FindAuthorsAsync(Guid incidentId, CancellationToken ct) =>
+        db.Reports.Where(row => row.IncidentId == incidentId).Select(row => row.CitizenId).Distinct().Order().ToArrayAsync(ct);
+
     public void Add(WorkOrder order) => db.WorkOrders.Add(order);
     public void Add(IncidentStatusHistory change) => db.StatusHistory.Add(change);
 
     public async Task SaveAsync(CancellationToken ct)
     {
-        try { await db.SaveChangesAsync(ct); }
+        try { await IncidentWriteTransaction.SaveAsync(db, ct); }
         catch (DbUpdateConcurrencyException)
         {
             throw new WorkflowConflict("El recurso cambió. Consulta la revisión vigente.");

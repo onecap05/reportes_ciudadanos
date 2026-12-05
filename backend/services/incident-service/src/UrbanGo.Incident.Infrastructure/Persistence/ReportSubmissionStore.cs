@@ -28,7 +28,7 @@ internal sealed class ReportSubmissionStore(IncidentDbContext db, IReportReposit
     {
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
+            await IncidentWriteTransaction.SaveAsync(db, cancellationToken);
             return true;
         }
         catch (DbUpdateConcurrencyException)

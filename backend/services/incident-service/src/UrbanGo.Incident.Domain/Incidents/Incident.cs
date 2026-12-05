@@ -88,7 +88,8 @@ public sealed class Incident
         DateTimeOffset at, string? observation)
     {
         if (Status != required) throw WorkflowConflict.InvalidTransition();
-        var time = Latest(IncidentData.RequiredUtc(at, nameof(at)), UpdatedAt);
+        // Geospatial V1 orders states by timestamp at PostgreSQL microsecond precision.
+        var time = Latest(IncidentData.RequiredUtc(at, nameof(at)), UpdatedAt.AddTicks(TimeSpan.TicksPerMicrosecond));
         var revision = checked(Revision + 1);
         var change = new IncidentStatusHistory(Guid.NewGuid(), Id, Status, next,
             IncidentData.RequiredId(actor, nameof(actor)), time, WorkOrder.ValidateObservation(observation), revision);

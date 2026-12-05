@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using UrbanGo.Incident.Domain.Incidents;
+using UrbanGo.Incident.Infrastructure.Messaging;
 using IncidentAggregate = UrbanGo.Incident.Domain.Incidents.Incident;
 
 namespace UrbanGo.Incident.Infrastructure.Persistence;
@@ -12,6 +13,7 @@ public sealed class IncidentDbContext(DbContextOptions<IncidentDbContext> option
     public DbSet<IncidentStatusHistory> StatusHistory => Set<IncidentStatusHistory>();
     public DbSet<WorkOrder> WorkOrders => Set<WorkOrder>();
     public DbSet<WorkOrderActivity> WorkOrderActivity => Set<WorkOrderActivity>();
+    internal DbSet<OutboxEvent> Outbox => Set<OutboxEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -22,5 +24,9 @@ public sealed class IncidentDbContext(DbContextOptions<IncidentDbContext> option
         modelBuilder.ApplyConfiguration(new IncidentStatusHistoryConfiguration());
         modelBuilder.ApplyConfiguration(new WorkOrderConfiguration());
         modelBuilder.ApplyConfiguration(new WorkOrderActivityConfiguration());
+        var messaging = new MessagingConfiguration();
+        modelBuilder.ApplyConfiguration<OutboxEvent>(messaging);
+        modelBuilder.ApplyConfiguration<CommunityInboxEntry>(messaging);
+        modelBuilder.ApplyConfiguration<IncidentCommunityPriority>(messaging);
     }
 }

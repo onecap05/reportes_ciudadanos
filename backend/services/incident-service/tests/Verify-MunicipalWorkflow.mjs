@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { pbkdf2Sync, randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { db, deleteObject, png } from './ComposeFixtures.mjs'
+import { cleanupIncidentFixtures, db, eventually, png, settleIncidentEvents } from './ComposeFixtures.mjs'
 
 const gateway = process.env.INCIDENT_TEST_GATEWAY || 'http://localhost:8080'
 const root = '/api/incidents'
@@ -77,6 +77,23 @@ try {
   const detail = async path => (await call(path, 200, adminToken)).body
   const status = (path, expected, revision, target, observation) =>
     call(path + '/status', expected, adminToken, { revision, status: target, observation })
+  const community = '/api/community/incidents/' + report.incidentId
+  const nearby = '/api/geo/incidents/nearby?' + new URLSearchParams({
+    latitude: xalapa.latitude, longitude: xalapa.longitude, radiusMeters: 25, limit: 100,
+  })
+  const geo = async () => (await call(nearby, 200)).body.items.find(row => row.incidentId === report.incidentId)
+  const scopedId = "'" + report.incidentId + "'"
+  const outboxCount = () => db('incident_db', 'SELECT count(*) FROM incident_outbox WHERE "IncidentId"=' + scopedId)
+
+  const creation = await settleIncidentEvents([report.incidentId])
+  assert.deepEqual(creation.map(row => row.Type).sort(),
+    ['IncidentCommunitySnapshotV1', 'IncidentCreatedV1', 'IncidentNotificationRequestedV1'].sort())
+  assert.equal(await geo(), undefined)
+  assert.equal((await call(community + '/summary', 200, citizenToken)).body.isOpen, true)
+  await call(community + '/confirmations', 403, citizenToken, {})
+  assert.equal((await call(community + '/confirmations', 200, adminToken, {})).body.confirmations, 1)
+  await eventually(() => db('incident_db', 'SELECT "Score" FROM incident_community_priority WHERE "IncidentId"=' +
+    scopedId + ' AND "Revision"=1 AND "Level"=\'low\'') === '1', 'la prioridad devuelta por Community')
 
   await call(municipal + '/incidents', 401)
   await call(municipal + '/incidents', 401, 'invalid-session')
@@ -151,6 +168,8 @@ try {
   assert.equal(started.status, 'InProgress')
   const inProgress = await detail(incident)
   assert.equal(inProgress.status, 'InProgress')
+  await eventually(async () => (await geo())?.status === 'InProgress', 'el estado InProgress en Geospatial')
+  const beforeCompletion = outboxCount()
   await status(incident, 409, inProgress.revision, 'Resolved')
   const progress = await Promise.all([30, 50].map(value => call(work + '/progress', [200, 409], ownerToken,
     { revision: started.revision, progress: value, observation: 'Avance registrado' })))
@@ -163,6 +182,7 @@ try {
   assert.equal(complete.progress, 100)
   assert.ok(complete.finishedAt)
   assert.equal((await detail(incident)).status, 'InProgress')
+  assert.equal(outboxCount(), beforeCompletion)
   await call(incident + '/status', 403, ownerToken, { status: 'Resolved', revision: inProgress.revision })
   assert.ok((await call(workerOrders + '/history', 200, ownerToken)).body.items.some(row => row.id === order.id))
   assert.ok(!(await call(workerOrders, 200, ownerToken)).body.items.some(row => row.id === order.id))
@@ -176,6 +196,16 @@ try {
   assert.deepEqual(history.map(row => row.actorId), [admin, admin, order.workerId, admin])
   assert.deepEqual(history.map(row => row.incidentRevision), [3, 4, 5, 6])
   assert.equal((await call(root + '/reports/' + report.id, 200, citizenToken)).body.status, 'Resolved')
+  const published = await settleIncidentEvents([report.incidentId])
+  assert.equal(published.filter(row => row.Type === 'IncidentResolvedV1').length, 1)
+  assert.equal((await geo()).status, 'Resolved')
+  assert.equal((await call(community + '/summary', 200, adminToken)).body.isOpen, false)
+  await call(community + '/confirmations', 409, peerToken, {})
+  const notices = async token => (await call('/api/notifications/inbox', 200, token)).body
+    .filter(row => row.incidentId === report.incidentId).map(row => row.kind).sort()
+  assert.deepEqual(await notices(citizenToken), ['incident-created', 'incident-resolved', 'status-changed', 'status-changed', 'status-changed'])
+  assert.deepEqual(await notices(ownerToken), ['work-assigned'])
+  assert.deepEqual(await notices(adminToken), [])
 
   const rejectedPath = municipal + '/incidents/' + rejected.incidentId
   await status(rejectedPath, 200, 2, 'InReview')
@@ -194,19 +224,10 @@ try {
   await call(work, 403, ownerToken)
   await call(work + '/evidence', 403, ownerToken)
   assert.equal(db('incident_db', 'SELECT count(*) FROM work_orders WHERE "IncidentId"=\'' + report.incidentId + '\''), '1')
-  console.log('Compose: autorización vigente, aislamiento, filtros, evidencias, concurrencia, auditoría y resolución municipal verificados.')
+  console.log('Compose: gestión municipal, MinIO, proyección Geospatial, prioridad Community y avisos Notification verificados.')
 } finally {
   try {
-    const keys = db('incident_db', 'SELECT "ObjectKey" FROM report_evidence WHERE "ReportId" IN ' +
-      '(SELECT "Id" FROM reports WHERE ' + authorFilter + ')')
-    for (const key of keys.split(/\r?\n/).filter(Boolean)) await deleteObject(key)
-    db('incident_db', 'BEGIN; CREATE TEMP TABLE test_roots ON COMMIT DROP AS SELECT DISTINCT "IncidentId" id FROM reports WHERE ' +
-      authorFilter + '; DELETE FROM work_order_activity WHERE "OrderId" IN (SELECT "Id" FROM work_orders WHERE "IncidentId" IN ' +
-      '(SELECT id FROM test_roots)); DELETE FROM work_orders WHERE "IncidentId" IN (SELECT id FROM test_roots); ' +
-      'DELETE FROM incident_status_history WHERE "IncidentId" IN (SELECT id FROM test_roots); ' +
-      'DELETE FROM report_evidence WHERE "ReportId" IN (SELECT "Id" FROM reports WHERE ' + authorFilter + '); ' +
-      'DELETE FROM reports WHERE ' + authorFilter + '; DELETE FROM incidents WHERE "Id" IN (SELECT id FROM test_roots) ' +
-      'AND NOT EXISTS (SELECT 1 FROM reports WHERE reports."IncidentId"=incidents."Id"); COMMIT;')
+    await cleanupIncidentFixtures(authorFilter, fixtures)
     assert.equal(db('incident_db', 'SELECT count(*) FROM reports WHERE ' + authorFilter), '0')
   } finally {
     db('identity_db', 'BEGIN; DELETE FROM municipal_role_assignments WHERE "UserId" IN (' + fixtureIds +

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { pbkdf2Sync, randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
+import { cleanupIncidentFixtures } from './ComposeFixtures.mjs'
 
 const gateway = (process.env.INCIDENT_TEST_GATEWAY || 'http://localhost:8080').replace(/\/$/, '')
 const reportsRoute = '/api/incidents/reports'
@@ -158,10 +159,7 @@ try {
 } finally {
   if (fixturesCreated) {
     try {
-      db('incident_db', 'BEGIN; CREATE TEMP TABLE test_incident_ids ON COMMIT DROP AS SELECT "IncidentId" AS id FROM reports WHERE ' +
-        reportFilter + '; DELETE FROM reports WHERE ' + reportFilter +
-        '; DELETE FROM incidents WHERE "Id" IN (SELECT id FROM test_incident_ids) AND NOT EXISTS ' +
-        '(SELECT 1 FROM reports WHERE reports."IncidentId"=incidents."Id"); COMMIT;')
+      await cleanupIncidentFixtures(reportFilter, identities.map(row => row.id))
       assert.equal(db('incident_db', 'SELECT count(*) FROM reports WHERE ' + reportFilter), '0')
     } finally {
       db('identity_db', 'DELETE FROM users WHERE "Id" IN (' + authorIds + ');')

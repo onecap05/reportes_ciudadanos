@@ -16,6 +16,77 @@ export function db(database, sql) {
     'exec psql -X -qAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d ' + database], sql)
 }
 
+export function uuidList(ids) {
+  for (const id of ids) assert.match(id, /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i)
+  return ids.length ? ids.map(id => "'" + id + "'::uuid").join(',') : 'NULL'
+}
+
+export async function eventually(read, description, timeout = 45000) {
+  const deadline = Date.now() + timeout
+  do {
+    const value = await read()
+    if (value) return value
+    await new Promise(resolve => setTimeout(resolve, 330))
+  } while (Date.now() < deadline)
+  assert.fail('No se confirmó ' + description)
+}
+
+const channels = [
+  ['geospatial_db', 'geo_incident_inbox', '"EventId"', ['IncidentCreatedV1', 'IncidentStatusChangedV1', 'IncidentResolvedV1']],
+  ['community_db', 'community_inbox', 'event_id', ['IncidentCommunitySnapshotV1']],
+  ['notification_db', 'notification_inbox', 'event_id', ['IncidentNotificationRequestedV1']],
+]
+
+export async function settleIncidentEvents(ids) {
+  if (!ids.length) return
+  const predicate = '"IncidentId" IN (' + uuidList(ids) + ')'
+  const events = await eventually(() => {
+    const rows = JSON.parse(db('incident_db', 'SELECT COALESCE(json_agg(o),\'[]\') FROM ' +
+      '(SELECT "EventId","Type","PublishedAt" FROM incident_outbox WHERE ' + predicate + ') o'))
+    return rows.every(row => row.PublishedAt) && rows
+  }, 'la publicación de los eventos propios')
+  for (const [database, table, eventId, kinds] of channels) {
+    const expected = events.filter(row => kinds.includes(row.Type)).map(row => row.EventId)
+    if (expected.length)
+      await eventually(() => db(database, 'SELECT count(*) FROM ' + table + ' WHERE ' + eventId +
+        ' IN (' + uuidList(expected) + ')') === String(expected.length), 'la recepción en ' + database)
+  }
+  return events
+}
+
+export async function cleanupIncidentFixtures(reportFilter, testUsers) {
+  // Include only roots whose reports all belong to this invocation.
+  const ids = db('incident_db', 'SELECT "IncidentId" FROM reports GROUP BY "IncidentId" HAVING bool_and(' + reportFilter + ')')
+    .split(/\r?\n/).filter(Boolean)
+  if (!ids.length) return
+  const events = await settleIncidentEvents(ids)
+  const roots = uuidList(ids)
+  for (const [database, table, eventId, kinds] of channels) {
+    const expected = events.filter(row => kinds.includes(row.Type)).map(row => row.EventId)
+    if (expected.length)
+      db(database, 'DELETE FROM ' + table + ' WHERE ' + eventId + ' IN (' + uuidList(expected) + ')')
+  }
+  db('geospatial_db', 'DELETE FROM geo_incidents WHERE "IncidentId" IN (' + roots + ')')
+  db('community_db', 'BEGIN; DELETE FROM community_confirmations WHERE incident_id IN (' + roots + '); ' +
+    'DELETE FROM community_outbox WHERE (payload::jsonb->>\'IncidentId\')::uuid IN (' + roots + '); ' +
+    'DELETE FROM community_incidents WHERE incident_id IN (' + roots + '); COMMIT;')
+  db('notification_db', 'BEGIN; DELETE FROM notifications WHERE incident_id IN (' + roots + '); ' +
+    'DELETE FROM notification_preferences WHERE user_id IN (' + uuidList(testUsers) + '); COMMIT;')
+  const keys = db('incident_db', 'SELECT "ObjectKey" FROM report_evidence WHERE "ReportId" IN ' +
+    '(SELECT "Id" FROM reports WHERE "IncidentId" IN (' + roots + '))')
+  for (const key of keys.split(/\r?\n/).filter(Boolean)) await deleteObject(key)
+  db('incident_db', 'BEGIN; ' +
+    'DELETE FROM incident_outbox WHERE "IncidentId" IN (' + roots + '); ' +
+    'DELETE FROM community_priority_inbox WHERE "IncidentId" IN (' + roots + '); ' +
+    'DELETE FROM incident_community_priority WHERE "IncidentId" IN (' + roots + '); ' +
+    'DELETE FROM work_order_activity WHERE "OrderId" IN (SELECT "Id" FROM work_orders WHERE "IncidentId" IN (' + roots + ')); ' +
+    'DELETE FROM work_orders WHERE "IncidentId" IN (' + roots + '); ' +
+    'DELETE FROM incident_status_history WHERE "IncidentId" IN (' + roots + '); ' +
+    'DELETE FROM report_evidence WHERE "ReportId" IN (SELECT "Id" FROM reports WHERE "IncidentId" IN (' + roots + ')); ' +
+    'DELETE FROM reports WHERE "IncidentId" IN (' + roots + '); ' +
+    'DELETE FROM incidents WHERE "Id" IN (' + roots + '); COMMIT;')
+}
+
 // A one-pixel RGB PNG with a different value for each test image.
 export function png(red) {
   const row = Buffer.from([0, red, 0, 0])

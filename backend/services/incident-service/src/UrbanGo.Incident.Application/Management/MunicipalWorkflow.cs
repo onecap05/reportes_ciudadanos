@@ -1,3 +1,4 @@
+using UrbanGo.Incident.Application.Messaging;
 using UrbanGo.Incident.Domain.Incidents;
 using IncidentAggregate = UrbanGo.Incident.Domain.Incidents.Incident;
 
@@ -38,12 +39,13 @@ public interface IWorkflowStore
     Task<IncidentAggregate?> LoadIncidentAsync(Guid municipality, Guid id, CancellationToken ct);
     Task<WorkOrder?> LoadOrderAsync(WorkScope scope, Guid id, CancellationToken ct);
     Task<WorkOrder?> LoadOrderForIncidentAsync(Guid municipality, Guid incidentId, CancellationToken ct);
+    Task<Guid[]> FindAuthorsAsync(Guid incidentId, CancellationToken ct);
     void Add(WorkOrder order);
     void Add(IncidentStatusHistory change);
     Task SaveAsync(CancellationToken ct);
 }
 
-public sealed class MunicipalWorkflow(IWorkflowStore store, TimeProvider clock)
+public sealed class MunicipalWorkflow(IWorkflowStore store, TimeProvider clock, IncidentEvents events)
 {
     public async Task<IncidentSummary?> ChangeStatusAsync(Guid municipality, Guid incidentId, Guid actor, long revision,
         IncidentStatus status, string? observation, CancellationToken ct)
@@ -64,6 +66,7 @@ public sealed class MunicipalWorkflow(IWorkflowStore store, TimeProvider clock)
             _ => throw new WorkflowConflict("El estado solicitado requiere una operación de asignación o de trabajo.")
         };
         store.Add(change);
+        events.StatusChanged(incident, change, await store.FindAuthorsAsync(incidentId, ct));
         await store.SaveAsync(ct);
         return new(incident.Id, incident.MunicipalityId, incident.CategoryCode, incident.Latitude, incident.Longitude,
             incident.Status, incident.CreatedAt, incident.UpdatedAt, incident.Revision);
@@ -79,8 +82,10 @@ public sealed class MunicipalWorkflow(IWorkflowStore store, TimeProvider clock)
             throw new WorkflowConflict("El incidente ya tiene una orden de trabajo.");
 
         var order = new WorkOrder(Guid.NewGuid(), incident, worker, actor, Now(), observation);
-        store.Add(incident.Assign(order, observation));
+        var change = incident.Assign(order, observation);
+        store.Add(change);
         store.Add(order);
+        events.StatusChanged(incident, change, await store.FindAuthorsAsync(incidentId, ct), order);
         await store.SaveAsync(ct);
         return OrderSummary.From(order);
     }
@@ -100,7 +105,9 @@ public sealed class MunicipalWorkflow(IWorkflowStore store, TimeProvider clock)
                 if (incident is null) return null;
                 if (now < incident.UpdatedAt) now = incident.UpdatedAt;
                 order.Start(actor, now, observation);
-                store.Add(incident.Start(order, observation));
+                var change = incident.Start(order, observation);
+                store.Add(change);
+                events.StatusChanged(incident, change, await store.FindAuthorsAsync(incident.Id, ct));
                 break;
             case WorkOrderAction.Progress:
                 order.UpdateProgress(actor, now, progress ?? throw new ArgumentNullException(nameof(progress)), observation);

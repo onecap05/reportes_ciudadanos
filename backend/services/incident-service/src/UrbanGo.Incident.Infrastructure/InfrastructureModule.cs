@@ -1,10 +1,13 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using UrbanGo.Incident.Application.Incidents;
 using UrbanGo.Incident.Application.Management;
+using UrbanGo.Incident.Application.Messaging;
 using UrbanGo.Incident.Application.Reports;
 using UrbanGo.Incident.Infrastructure.Persistence;
+using UrbanGo.Incident.Infrastructure.Messaging;
 
 namespace UrbanGo.Incident.Infrastructure;
 
@@ -20,6 +23,23 @@ public static class InfrastructureModule
         services.AddScoped<IReportRepository, ReportRepository>();
         services.AddScoped<IReportSubmissionStore, ReportSubmissionStore>();
         services.AddScoped<IWorkflowStore, WorkflowStore>();
+        services.AddScoped<IIncidentOutbox, IncidentOutbox>();
+        services.AddScoped<IncidentEvents>();
+        return services;
+    }
+
+    public static IServiceCollection AddIncidentMessaging(this IServiceCollection services, IConfiguration configuration)
+    {
+        var rabbit = configuration.GetSection("RabbitMq");
+        var port = rabbit["Port"] is { } configuredPort ? int.Parse(configuredPort, System.Globalization.CultureInfo.InvariantCulture) : 5672;
+        services.AddSingleton(new IncidentRabbitOptions(rabbit["Host"] ?? "rabbitmq", port,
+            rabbit["Username"] ?? "guest", rabbit["Password"] ?? "guest",
+            rabbit["IncidentExchange"] ?? "urbango.incidents.v1", rabbit["GeospatialQueue"] ?? "urbango.geospatial.incidents.v1"));
+        services.AddSingleton<IOutboxPublisher, RabbitOutboxPublisher>();
+        services.AddScoped<OutboxDispatch>();
+        services.AddScoped<CommunityPriorityInbox>();
+        services.AddHostedService<OutboxWorker>();
+        services.AddHostedService<CommunityPriorityWorker>();
         return services;
     }
 }

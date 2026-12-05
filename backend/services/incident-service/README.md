@@ -97,7 +97,7 @@ Para mostrar el nombre del municipio, consulta el catálogo de Geospatial por `m
 | 422 | `outside_coverage` o `inactive_municipality`. |
 | 503 | Identity indisponible o `geospatial_unavailable` al validar ubicación. |
 
-La Fase 2 no publica `IncidentCreatedV1`, `IncidentCommunitySnapshotV1` ni `IncidentNotificationRequestedV1`. Los reportes creados quedan disponibles en la bandeja privada. Su proyección al mapa público depende de la publicación de eventos prevista para la Fase 5.
+El informe privado queda disponible al confirmar el alta. Sus eventos se publican de forma asíncrona. Geospatial proyecta la creación en `Pending` y permite buscar posibles duplicados según sus reglas. El mapa público muestra únicamente incidentes visibles según el estado y la cobertura de Geospatial.
 
 ## Evidencias y vinculación de reportes
 
@@ -142,7 +142,7 @@ if ($list.items.Count -gt 0) {
 }
 ```
 
-Hasta la publicación de eventos de la Fase 5, los nuevos incidentes no aparecen automáticamente en la búsqueda de coincidencias ni en el mapa público.
+La búsqueda de coincidencias depende de que Geospatial haya consumido la creación. Puede devolver una lista vacía durante ese intervalo.
 
 ## Gestión municipal y órdenes
 
@@ -182,12 +182,48 @@ Los listados usan `limit` (1 a 100, predeterminado 20), `offset` (0 a 100 000) y
 
 Las lecturas y actualizaciones válidas devuelven 200. Los códigos de error son 400 para datos inválidos, 401 para sesión ausente o rechazada, 403 para rol o cuenta sin autorización, 404 para recursos fuera del alcance de la ruta, 409 para transiciones, asignaciones duplicadas o revisiones incompatibles, 415 para un cuerpo que no sea JSON, 422 para trabajador inelegible y 503 si no se puede verificar Identity o acceder a MinIO.
 
-### Eventos previstos para la Fase 5
+## Eventos y RabbitMQ
 
-- Los cambios guardados en el historial necesitarán `IncidentStatusChangedV1`. La resolución administrativa necesitará además `IncidentResolvedV1`, según el contrato de Geospatial.
-- Los cambios que afecten a la elegibilidad para confirmar un incidente necesitarán `IncidentCommunitySnapshotV1` con los autores y la revisión del incidente. También lo requieren el alta y la vinculación de autores.
-- La asignación y los cambios que requieran avisos necesitarán `IncidentNotificationRequestedV1` individual para los destinatarios pertinentes. Los autores salen de los reportes y el trabajador de la orden guardada.
-- La publicación y el outbox de RabbitMQ quedan en la Fase 5. La finalización operativa por sí sola no emite una resolución.
+```mermaid
+flowchart LR
+    Operation["Alta, vínculo o gestión"] --> Transaction["Transacción PostgreSQL"]
+    Transaction --> Domain["Incidente, reportes e historial"]
+    Transaction --> Outbox["incident_outbox"]
+    Outbox --> Publisher["Worker de Incident"]
+    Publisher --> Rabbit["RabbitMQ · confirmación del broker"]
+    Rabbit --> Geo["Geospatial · proyección"]
+    Rabbit --> Community["Community · snapshot"]
+    Rabbit --> Notification["Notification · bandeja"]
+    Community --> Priority["Cola de prioridad"]
+    Priority --> Inbox["Inbox y prioridad en Incident"]
+```
+
+| Evento V1 | Destino | Operación |
+| --- | --- | --- |
+| `IncidentCreatedV1` | Exchange directo durable `urbango.incidents.v1`, clave `incident.created.v1` | Alta que crea un incidente. Usa su categoría, municipio y coordenadas autoritativas. |
+| `IncidentStatusChangedV1` | Mismo exchange, `incident.status-changed.v1` | Revisión, rechazo, asignación, inicio, cancelación o resolución administrativa. Incluye estado anterior y nuevo. |
+| `IncidentResolvedV1` | Mismo exchange, `incident.resolved.v1` | Resolución administrativa. Se publica después del cambio de estado de esa misma operación. |
+| `IncidentCommunitySnapshotV1` | Exchange predeterminado, cola durable `urbango.community.incident-snapshots.v1` | Alta, vinculación y cambios de elegibilidad. Incluye todos los autores de PostgreSQL y la revisión del incidente. |
+| `IncidentNotificationRequestedV1` | Exchange predeterminado, cola durable `urbango.notification.incident.v1` | `incident-created` al autor inicial, `status-changed` a los autores, `incident-resolved` en la resolución y `work-assigned` al responsable autorizado. |
+| `IncidentCommunityPriorityChangedV1` | Consumo en la cola durable `urbango.incident.community-priority.v1` | Actualiza el puntaje y la revisión comunitaria en Incident. |
+
+Community sigue aplicando sus propias reglas de confirmación. Incident mantiene abierto el snapshot durante `Pending`, `InReview`, `Assigned` e `InProgress`, y lo cierra en estados terminales. Cada vínculo vuelve a enviar el conjunto completo de autores y conserva el incidente original. Los avances y la finalización operativa modifican la orden. La resolución administrativa genera el aviso específico, y un destinatario que sea a la vez autor y responsable recibe solo el aviso de asignación para esa operación. Notification decide si los cambios de estado opcionales se muestran según las preferencias de la cuenta.
+
+### Entrega y recuperación
+
+La migración `IncidentOutboxAndCommunityInbox` agrega `incident_outbox`, `community_priority_inbox` e `incident_community_priority` en `incident_db`. El alta, el historial, la revisión y las filas del Outbox comparten transacción. Las escrituras concurrentes comprueban la revisión de los registros afectados antes de insertar eventos dependientes.
+
+El publicador selecciona el primer pendiente por incidente en orden de revisión y posición. `FOR UPDATE SKIP LOCKED` permite que varias instancias procesen incidentes distintos. Se envía JSON persistente con `mandatory` y el UUID del evento en `MessageId`. La fila se marca publicada después de la confirmación del broker. Los cambios de estado de Geospatial reciben marcas UTC estrictamente crecientes a precisión de microsegundos. Si el proceso cae tras la confirmación y antes del commit en PostgreSQL, el mensaje puede volver a publicarse con el mismo UUID.
+
+Cada intento tiene un plazo de 10 segundos y el reintento espera de dos segundos a cinco minutos con retroceso exponencial. Los pendientes se conservan aunque el broker tarde en volver. El worker abre una conexión nueva tras un fallo. Para diagnosticar, revisa `PublishedAt`, `Attempts`, `NextAttemptAt` y la clase de error en `LastError`. Un pendiente bloquea los eventos posteriores del mismo incidente hasta confirmarse. Tras restaurar RabbitMQ y la topología, el worker continúa por sí solo con las mismas filas. Las filas publicadas sirven de registro de auditoría y se conservan en esta fase.
+
+El consumidor de prioridad valida el UUID, el municipio, la revisión y el nivel. El Inbox deduplica por `EventId` y el guardado condicional conserva la mayor revisión del incidente. Confirma la entrega tras la transacción. Los mensajes inválidos se rechazan sin reencolar, y un fallo transitorio deja la entrega sin confirmar para su reintento. La prioridad comunitaria se guarda en una tabla separada del flujo operativo.
+
+### Configuración y expedientes anteriores
+
+Compose proporciona `RabbitMq__Host`, `RabbitMq__Username` y `RabbitMq__Password`. El puerto opcional `RabbitMq__Port` es 5672. `RabbitMq__IncidentExchange` y `RabbitMq__GeospatialQueue` pueden apuntar a una topología de pruebas coordinada con Geospatial. Incident comprueba la cola de Geospatial con una declaración pasiva y confirma el enrutamiento con `mandatory`. Geospatial declara y vincula su propia cola quorum. Community y Notification deben tener aplicados sus esquemas operativos según sus guías.
+
+La migración no genera eventos históricos. Se comprobó que el entorno local carecía de incidentes previos al aplicarla. Para otro entorno, haz un inventario de los UUID existentes y compara las proyecciones mediante interfaces autorizadas. Con un proceso de backfill separado y en coordinación con los consumidores, registra en Outbox la creación original con su UUID, coordenadas y fecha inmutables, los estados históricos con sus fechas y un snapshot actual con la revisión y autores de PostgreSQL. Usa identificadores estables y un registro de backfill por incidente para poder repetir la operación. Conserva las fechas históricas y valida previamente cualquier empate de estados a precisión de microsegundos. Excluye avisos históricos de Notification. Ejecuta la conciliación antes de habilitar mutaciones para esos incidentes, de modo que la creación preceda a los cambios pendientes.
 
 ## Ejecución y migraciones
 
@@ -211,7 +247,7 @@ docker compose up -d --build --no-deps incident-service
 docker compose exec -T incident-service dotnet UrbanGo.Incident.Api.dll migrate
 ```
 
-EF Core registra las migraciones en `__EFMigrationsHistory`. `CitizenReportFolios` agrega la secuencia `report_folio_seq`. `ReportEvidenceAndSubmissions` agrega `report_evidence`, dos columnas opcionales y un índice de idempotencia por ciudadano. `MunicipalWorkflowAndWorkOrders` agrega las tablas de órdenes y actividad, una FK que verifica el municipio del incidente y la revisión opcional en el historial existente. Las filas existentes se conservan y una segunda ejecución aplica solo las migraciones pendientes.
+EF Core registra las migraciones en `__EFMigrationsHistory`. La migración de eventos agrega las tres tablas descritas en la sección anterior. Las filas existentes se conservan y una segunda ejecución aplica solo las migraciones pendientes.
 
 ## Pruebas
 
@@ -239,13 +275,14 @@ Para verificar Identity, el Gateway, PostgreSQL y Geospatial en Compose, ejecuta
 
 Para probar evidencias, MinIO y vinculación a través del Gateway, ejecuta `node backend/services/incident-service/tests/Verify-EvidenceAndDuplicates.mjs` desde la raíz con Compose activo, la migración aplicada y el bucket predeterminado. La prueba crea cuentas, proyecciones y objetos temporales que retira al terminar. xUnit comprueba la recuperación ante un fallo de PostgreSQL y la limpieza ante fallos controlados de almacenamiento.
 
-Con Xalapa y Coatepec activos, ejecuta `node backend/services/incident-service/tests/Verify-MunicipalWorkflow.mjs` para comprobar el flujo con PostgreSQL, Identity y MinIO reales. Usa cuentas, roles, reportes y fotos exclusivos de esa ejecución y los retira al terminar. La prueba comprueba aislamiento, revocación de permisos, competencia entre asignaciones, actualización de avance, acceso a fotos y cierre administrativo. Las respuestas de error de Identity también se comprueban con respuestas controladas en xUnit.
+Con Xalapa y Coatepec activos, ejecuta `node backend/services/incident-service/tests/Verify-MunicipalWorkflow.mjs`. Comprueba la creación, la prioridad devuelta por Community, la concurrencia municipal, MinIO, el estado público de Geospatial tras iniciar y resolver, y la bandeja de Notification. Las tres pruebas de Compose esperan confirmación y aplicación de los eventos propios antes de limpiar sus datos. Ejecútalas en secuencia para respetar el límite de inicio de sesión de Identity.
+
+xUnit cubre el rollback conjunto, la publicación concurrente ordenada, la recuperación del Inbox, los reintentos y la deduplicación. Para ejecutar también el caso de RabbitMQ, ejecuta la suite desde un entorno con acceso AMQP al broker y configura `INCIDENT_TEST_RABBIT_HOST`, `INCIDENT_TEST_RABBIT_USER` e `INCIDENT_TEST_RABBIT_PASSWORD` mediante el entorno. Ese caso usa un exchange y una cola temporales, comprueba una conexión fallida y un mensaje sin ruta, y confirma la recuperación con el mismo UUID sin detener el broker de Compose.
 
 ## Fases siguientes
 
 | Fase | Trabajo pendiente |
 | --- | --- |
-| 5 | Outbox y publicación a RabbitMQ para Geospatial, Community y Notification. |
 | 6 | Evidencia de reparación, integración de los portales y pruebas de flujo completo. |
 
 Las futuras integraciones seguirán los contratos ya definidos por [Geospatial](../geospatial-service/INCIDENT-INTEGRATION.md), [Community](../community-service/COMMUNITY-INTEGRATION.md) y [Notification](../notification-service/NOTIFICATION-INTEGRATION.md).

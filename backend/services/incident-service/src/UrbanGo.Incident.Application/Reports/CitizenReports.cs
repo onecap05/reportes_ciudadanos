@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using UrbanGo.Incident.Application.Incidents;
+using UrbanGo.Incident.Application.Messaging;
 using IncidentAggregate = UrbanGo.Incident.Domain.Incidents.Incident;
 
 namespace UrbanGo.Incident.Application.Reports;
@@ -11,7 +12,7 @@ public sealed record ReportRegistration(CitizenReport? Report = null, Dictionary
 public sealed record CitizenReportPage(IReadOnlyList<CitizenReport> Items, int? NextOffset);
 
 public sealed class CitizenReports(ITerritoryValidator territory, IReportRepository reports,
-    IIncidentRepository incidents, TimeProvider clock, DuplicateReports? duplicates = null,
+    IIncidentRepository incidents, TimeProvider clock, IncidentEvents events, DuplicateReports? duplicates = null,
     IReportSubmissionStore? submissions = null)
 {
     public const int DefaultLimit = 20;
@@ -73,6 +74,7 @@ public sealed class CitizenReports(ITerritoryValidator territory, IReportReposit
 
             var report = incident.AddReport(Guid.NewGuid(), folio, citizenId, input.Title!, input.Description!, now,
                 submissionId, fingerprint);
+            events.ReportAdded(incident, created: input.ExistingIncidentId is null);
             if (submissionId is not { } retryKey)
             {
                 await incidents.SaveChangesAsync(cancellationToken);

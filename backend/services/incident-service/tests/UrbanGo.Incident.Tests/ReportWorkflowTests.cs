@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text;
 using UrbanGo.Incident.Api.Integrations;
 using UrbanGo.Incident.Application.Incidents;
+using UrbanGo.Incident.Application.Messaging;
 using UrbanGo.Incident.Application.Reports;
 using Xunit;
 using IncidentAggregate = UrbanGo.Incident.Domain.Incidents.Incident;
@@ -160,7 +161,7 @@ public sealed class ReportWorkflowTests
     private static CitizenReports CreateApplication(HttpClient http)
     {
         var repository = new RejectPersistence();
-        return new(new GeospatialTerritoryClient(http), repository, repository, TimeProvider.System);
+        return new(new GeospatialTerritoryClient(http), repository, repository, TimeProvider.System, new(repository));
     }
 
     private static HttpResponseMessage Json(HttpStatusCode status, string body) =>
@@ -175,10 +176,11 @@ public sealed class ReportWorkflowTests
             Task.FromResult(response(request));
     }
 
-    private sealed class RejectPersistence : IIncidentRepository, IReportRepository
+    private sealed class RejectPersistence : IIncidentRepository, IReportRepository, IIncidentOutbox
     {
         private static InvalidOperationException Unexpected() => new("No debe acceder a PostgreSQL.");
         public void Add(IncidentAggregate incident) => throw Unexpected();
+        public void Add(OutgoingIncidentEvent message) => throw Unexpected();
         public Task<IncidentAggregate?> FindAsync(Guid id, CancellationToken cancellationToken) => throw Unexpected();
         public Task SaveChangesAsync(CancellationToken cancellationToken) => throw Unexpected();
         public Task<long> NextFolioNumberAsync(CancellationToken cancellationToken) => throw Unexpected();

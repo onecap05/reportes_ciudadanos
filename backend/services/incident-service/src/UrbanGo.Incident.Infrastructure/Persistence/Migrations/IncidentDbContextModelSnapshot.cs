@@ -350,6 +350,121 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("UrbanGo.Incident.Infrastructure.Messaging.CommunityInboxEntry", b =>
+                {
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("IncidentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MunicipalityId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("EventId");
+
+                    b.HasIndex("IncidentId", "MunicipalityId");
+
+                    b.ToTable("community_priority_inbox", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_community_priority_inbox_revision", " \"Revision\" > 0 ");
+                        });
+                });
+
+            modelBuilder.Entity("UrbanGo.Incident.Infrastructure.Messaging.IncidentCommunityPriority", b =>
+                {
+                    b.Property<Guid>("IncidentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Level")
+                        .IsRequired()
+                        .HasMaxLength(6)
+                        .HasColumnType("character varying(6)");
+
+                    b.Property<Guid>("MunicipalityId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Score")
+                        .HasColumnType("integer");
+
+                    b.HasKey("IncidentId");
+
+                    b.HasIndex("IncidentId", "MunicipalityId");
+
+                    b.ToTable("incident_community_priority", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_incident_community_priority_values", " \"Revision\" > 0 AND \"Score\" >= 0 AND \"Level\" IN ('low','medium','high') ");
+                        });
+                });
+
+            modelBuilder.Entity("UrbanGo.Incident.Infrastructure.Messaging.OutboxEvent", b =>
+                {
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("IncidentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateTimeOffset>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("EventId");
+
+                    b.HasIndex("NextAttemptAt", "EventId")
+                        .HasFilter(" \"PublishedAt\" IS NULL ");
+
+                    b.HasIndex("IncidentId", "Revision", "Position")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "IncidentId", "Revision", "Position" }, "IX_incident_outbox_unpublished_sequence")
+                        .HasFilter(" \"PublishedAt\" IS NULL ");
+
+                    b.ToTable("incident_outbox", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_incident_outbox_position", " \"Revision\" > 0 AND \"Position\" >= 0 AND \"Attempts\" >= 0 ");
+                        });
+                });
+
             modelBuilder.Entity("UrbanGo.Incident.Domain.Incidents.IncidentStatusHistory", b =>
                 {
                     b.HasOne("UrbanGo.Incident.Domain.Incidents.Incident", null)
@@ -392,6 +507,35 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
                     b.HasOne("UrbanGo.Incident.Domain.Incidents.WorkOrder", null)
                         .WithMany("Activity")
                         .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UrbanGo.Incident.Infrastructure.Messaging.CommunityInboxEntry", b =>
+                {
+                    b.HasOne("UrbanGo.Incident.Domain.Incidents.Incident", null)
+                        .WithMany()
+                        .HasForeignKey("IncidentId", "MunicipalityId")
+                        .HasPrincipalKey("Id", "MunicipalityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UrbanGo.Incident.Infrastructure.Messaging.IncidentCommunityPriority", b =>
+                {
+                    b.HasOne("UrbanGo.Incident.Domain.Incidents.Incident", null)
+                        .WithMany()
+                        .HasForeignKey("IncidentId", "MunicipalityId")
+                        .HasPrincipalKey("Id", "MunicipalityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UrbanGo.Incident.Infrastructure.Messaging.OutboxEvent", b =>
+                {
+                    b.HasOne("UrbanGo.Incident.Domain.Incidents.Incident", null)
+                        .WithMany()
+                        .HasForeignKey("IncidentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

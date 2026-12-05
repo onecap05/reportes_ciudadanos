@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { pbkdf2Sync, randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { db, deleteObject, minio, png } from './ComposeFixtures.mjs'
+import { cleanupIncidentFixtures, db, eventually, minio, png, settleIncidentEvents } from './ComposeFixtures.mjs'
 
 const gateway = process.env.INCIDENT_TEST_GATEWAY || 'http://localhost:8080'
 const reports = '/api/incidents/reports'
@@ -61,15 +61,14 @@ try {
   await call(search, 401, { json: location })
   await call('/api/geo/internal/duplicates/candidates', 404, { json: location })
   const created = await (await call(reports, 201, { token, json: submission })).json()
-  const beforeProjection = await (await call(search, 200, { token, json: location })).json()
-  assert.ok(!beforeProjection.candidates.some(item => item.incidentId === created.incidentId))
   const evidence = reports + '/' + created.id + '/evidence'
   const find = async json => (await (await call(search, 200, { token, json })).json()).candidates
-  assert.ok(!(await find(location)).some(item => item.incidentId === created.incidentId))
-  project(created.incidentId, created.municipalityId, latitude, longitude)
   const stale = randomUUID()
   project(stale, created.municipalityId, latitude, longitude)
-  const candidates = await find(location)
+  const candidates = await eventually(async () => {
+    const rows = await find(location)
+    return rows.some(item => item.incidentId === created.incidentId) && rows
+  }, 'la proyección de creación para buscar coincidencias')
   assert.ok(!candidates.some(item => item.incidentId === stale))
   const candidate = candidates.find(item => item.incidentId === created.incidentId)
   assert.deepEqual(Object.keys(candidate).sort(), matches)
@@ -97,6 +96,18 @@ try {
   assert.notEqual(independent.incidentId, created.incidentId)
   assert.equal(db('incident_db', 'SELECT "Revision" FROM incidents WHERE "Id"=' + "'" + created.incidentId + "'"), '5')
   assert.equal(db('incident_db', 'SELECT count(*) FROM incident_status_history WHERE "IncidentId"=' + "'" + created.incidentId + "'"), '0')
+  const published = await settleIncidentEvents([created.incidentId])
+  assert.equal(published.filter(row => row.Type === 'IncidentCreatedV1').length, 1)
+  assert.equal(published.filter(row => row.Type === 'IncidentNotificationRequestedV1').length, 1)
+  const authors = JSON.parse(db('community_db', 'SELECT to_json(author_ids) FROM community_incidents WHERE incident_id=' +
+    "'" + created.incidentId + "' AND source_revision=5"))
+  assert.deepEqual(authors.sort(), owners.slice().sort())
+  const events = await settleIncidentEvents([created.incidentId])
+  assert.equal(events.filter(row => row.Type === 'IncidentCreatedV1').length, 1)
+  const snapshot = JSON.parse(db('community_db', 'SELECT row_to_json(c) FROM community_incidents c WHERE incident_id=\'' +
+    created.incidentId + '\''))
+  assert.equal(snapshot.source_revision, 5)
+  assert.deepEqual(snapshot.author_ids.sort(), owners.toSorted())
 
   await call(evidence, 401, { file: photo(png(1)) })
   await call(evidence, 404, { token: other, file: photo(png(1)) })
@@ -128,13 +139,7 @@ try {
   try {
     if (projected.length) db('geospatial_db', 'DELETE FROM geo_incidents WHERE "IncidentId" IN (' +
       projected.map(id => "'" + id + "'").join(',') + ')')
-    const keys = db('incident_db', 'SELECT "ObjectKey" FROM report_evidence WHERE "ReportId" IN ' +
-      '(SELECT "Id" FROM reports WHERE ' + filter + ')')
-    for (const key of keys.split(/\r?\n/).filter(Boolean)) await deleteObject(key)
-    db('incident_db', 'BEGIN; CREATE TEMP TABLE test_roots ON COMMIT DROP AS SELECT "IncidentId" id FROM reports WHERE ' +
-      filter + '; DELETE FROM report_evidence WHERE "ReportId" IN (SELECT "Id" FROM reports WHERE ' + filter +
-      '); DELETE FROM reports WHERE ' + filter + '; DELETE FROM incidents WHERE "Id" IN (SELECT id FROM test_roots) ' +
-      'AND NOT EXISTS (SELECT 1 FROM reports WHERE reports."IncidentId"=incidents."Id"); COMMIT;')
+    await cleanupIncidentFixtures(filter, owners)
   } finally {
     db('identity_db', 'DELETE FROM users WHERE "Id" IN (' + ownerIds + ')')
   }

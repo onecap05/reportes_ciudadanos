@@ -22,6 +22,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 });
 builder.Services.AddIncidentPersistence(builder.Configuration.GetConnectionString("Default")
     ?? throw new InvalidOperationException("No se configuró la conexión de Incident."));
+builder.Services.AddIncidentMessaging(builder.Configuration);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<CitizenReports>();
 builder.Services.AddScoped<DuplicateReports>();

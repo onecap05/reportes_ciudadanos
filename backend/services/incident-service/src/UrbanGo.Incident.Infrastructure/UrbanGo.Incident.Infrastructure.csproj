@@ -3,6 +3,9 @@
     <PackageReference Include="AWSSDK.S3" Version="4.0.24.1" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.15" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
+    <PackageReference Include="RabbitMQ.Client" Version="7.2.2" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.15" />
+    <InternalsVisibleTo Include="UrbanGo.Incident.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../UrbanGo.Incident.Domain/UrbanGo.Incident.Domain.csproj" />
