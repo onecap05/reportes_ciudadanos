@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { paths } from '../../app/routes'
+import { BarChart3, Bell, HardHat, Home, User } from 'lucide-react'
 import { Button, ErrorMessage, errorText } from '../../components/ui'
 import { authed, clearSession, logout, updateAccount, useAccount, type Profile as UserProfile } from '../../services/connectedAccount'
 import { NewPasswordFields, PasswordField } from './PasswordField'
@@ -19,13 +20,19 @@ function ProfileForm({ account }: { account: UserProfile }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [feedbackArea, setFeedbackArea] = useState<'profile' | 'password' | 'logout'>('profile')
+  const isMunicipal = account.municipalRoles.some(({ role }) => role === 'municipal')
+  const isWorker = account.municipalRoles.some(({ role }) => role === 'worker')
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
+  const samePassword = currentPassword.length > 0 && currentPassword === newPassword
   const invalidPassword = credentialError(currentPassword) ?? passwordError(newPassword)
+    ?? (samePassword ? 'La nueva contraseña debe ser diferente de la actual.' : null)
     ?? confirmationError(newPassword, confirmation)
 
-  async function perform(action: () => Promise<void>) {
+  async function perform(area: 'profile' | 'password' | 'logout', action: () => Promise<void>) {
+    setFeedbackArea(area)
     setBusy(true)
     setError('')
     setMessage('')
@@ -36,7 +43,7 @@ function ProfileForm({ account }: { account: UserProfile }) {
   function changePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy || invalidPassword) return
-    void perform(async () => {
+    void perform('password', async () => {
       await authed('/identity/change-password', 'POST', { currentPassword, newPassword })
       clearSession()
       navigate(paths.login, { replace: true, state: { message: 'Contraseña actualizada. Inicia sesión nuevamente.' } })
@@ -47,22 +54,25 @@ function ProfileForm({ account }: { account: UserProfile }) {
     <main className="page-shell profile-page">
       <div className="auth-top">
         <h1>Mi cuenta UrbanGo</h1>
-        <Button variant="secondary" disabled={busy} onClick={() => void perform(async () => {
+        <Button variant="secondary" disabled={busy} onClick={() => void perform('logout', async () => {
           await logout()
           navigate(paths.login, { replace: true })
         })}>Cerrar sesión</Button>
       </div>
-      <div className="button-row">
-        <Link className="btn secondary" to={paths.citizen}>Portal ciudadano</Link>
-        <Link className="btn secondary" to={paths.citizenNotes}>Notificaciones</Link>
-        {account.municipalRoles.some(({ role }) => role === 'municipal') && <Link className="btn secondary" to={paths.municipal}>Portal municipal</Link>}
-        {account.municipalRoles.some(({ role }) => role === 'worker') && <Link className="btn secondary" to={paths.worker}>Portal de cuadrillas</Link>}
-      </div>
-      <ErrorMessage error={error} />
-      {message && <p role="status">{message}</p>}
+      {feedbackArea === 'logout' && <ErrorMessage error={error} />}
+      <nav className="account-portals" aria-label="Accesos a tus portales">
+        <h2>Tus portales</h2>
+        <div className="account-portal-links">
+          <Link className="btn secondary" to={paths.landing}><Home size={18} aria-hidden="true" /> Inicio</Link>
+          {isMunicipal && <Link className="btn secondary account-portal-main" to={paths.municipal}><BarChart3 size={18} aria-hidden="true" /> Panel municipal</Link>}
+          {isWorker && <Link className="btn secondary account-portal-main" to={paths.worker}><HardHat size={18} aria-hidden="true" /> Portal de cuadrillas</Link>}
+          <Link className="btn secondary" to={paths.citizen}><User size={18} aria-hidden="true" /> Portal ciudadano</Link>
+          <Link className="btn secondary" to={paths.citizenNotes}><Bell size={18} aria-hidden="true" /> Notificaciones</Link>
+        </div>
+      </nav>
       <form className="card profile-form" onSubmit={(event) => {
         event.preventDefault()
-        void perform(async () => {
+        void perform('profile', async () => {
           const value = await authed<UserProfile>('/identity/me', 'PUT', {
             name, surname, updates, preferredMunicipalityId: account.preferredMunicipalityId,
           })
@@ -81,6 +91,8 @@ function ProfileForm({ account }: { account: UserProfile }) {
         <label>Correo electrónico<input readOnly value={account.email} /></label>
         <p>Correo verificado</p>
         <label className="check"><input type="checkbox" checked={updates} onChange={(event) => setUpdates(event.target.checked)} /> Preferencia de actualizaciones del perfil</label>
+        {feedbackArea === 'profile' && <ErrorMessage error={error} />}
+        {feedbackArea === 'profile' && message && <p className="account-success" role="status">{message}</p>}
         <Button type="submit" disabled={busy}>Guardar perfil</Button>
       </form>
       <form className="card profile-form" onSubmit={changePassword}>
@@ -88,6 +100,8 @@ function ProfileForm({ account }: { account: UserProfile }) {
         <p>Al cambiar tu contraseña se cerrarán tus sesiones.</p>
         <PasswordField label="Contraseña actual" name="currentPassword" value={currentPassword} onChange={setCurrentPassword} autoComplete="current-password" />
         <NewPasswordFields password={newPassword} confirmation={confirmation} onPassword={setNewPassword} onConfirmation={setConfirmation} />
+        {samePassword && <p className="form-error" role="status">La nueva contraseña debe ser diferente de la actual.</p>}
+        {feedbackArea === 'password' && <ErrorMessage error={error} />}
         <Button type="submit" disabled={busy || Boolean(invalidPassword)}>Cambiar contraseña</Button>
       </form>
     </main>

@@ -5,24 +5,27 @@ import { paths } from '../../app/routes'
 import { useApiQuery } from '../../app/useApiQuery'
 import { Badge, Button, Empty, ErrorMessage, errorText } from '../../components/ui'
 import { community } from '../../services/community'
+import { CommunityMetrics } from './CommunityMetrics'
+import './municipalDashboard.css'
 
 const stats = [
-  ['Pendientes', Clock3, 'gray'], ['En revisión', Eye, 'blue'],
-  ['En proceso', Wrench, 'orange'], ['Resueltos', CheckCircle2, 'green'],
+  ['Pendientes', Clock3, 'gray', 'Incidentes por atender'], ['En revisión', Eye, 'blue', 'Revisión municipal'],
+  ['En proceso', Wrench, 'orange', 'Atención en curso'], ['Resueltos', CheckCircle2, 'green', 'Casos concluidos'],
 ] as const
 
 export function Dashboard() {
-  const { id, label } = useMunicipalScope()
+  const { id } = useMunicipalScope()
   const ranking = useApiQuery(id, (signal) => community.ranking(id, signal))
-  return <main className="admin-content">
-    <div className="stat-grid">{stats.map(([name, Icon, tone]) => <div className="stat-card" key={name}>
-      <div><span className={tone}><Icon /></span><Badge tone={tone}>{name}</Badge></div>
-      <b aria-label="Dato pendiente">—</b><p>{label}</p>
+  return <main className="admin-content municipal-dashboard">
+    <div className="stat-grid municipal-status-grid">{stats.map(([name, Icon, tone, description]) => <div className="stat-card" key={name}>
+      <div><span className={`municipal-stat-icon ${tone}`}><Icon /></span><Badge tone={tone}>{name}</Badge></div>
+      <b aria-label="Dato aún no disponible">—</b><p>{description}</p>
     </div>)}</div>
     <div className="admin-grid">
       <section className="card profile-form"><h3>Evolución de incidentes</h3><Empty>Las estadísticas de reportes estarán disponibles próximamente.</Empty></section>
       <section className="card profile-form"><h3>Por categoría</h3><Empty>La distribución por categoría estará disponible próximamente.</Empty></section>
     </div>
+    <CommunityMetrics municipalityId={id} />
     <section className="card priority-table">
       <div className="card-head"><div><h3>Prioridad comunitaria</h3><p>Incidentes con seguimiento de la comunidad</p></div>
         <Link className="btn secondary" to={paths.incidents}>Ir a incidentes</Link>

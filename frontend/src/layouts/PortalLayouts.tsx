@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, BarChart3, Bell, Building2, ClipboardCheck, Clock3, HardHat, Layers3, LogOut, Map, Menu, Search, Settings, User, Users } from 'lucide-react'
+import { AlertTriangle, BarChart3, Bell, Building2, ClipboardCheck, Clock3, HardHat, Home, Layers3, LogOut, Map, Menu, Settings, User, Users } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useMunicipalScope } from '../app/access'
 import { paths } from '../app/routes'
 import { ErrorMessage, Logo, ThemeButton, errorText } from '../components/ui'
 import { logout, useAccount } from '../services/connectedAccount'
+import { PortalNavigation } from './PortalNavigation'
 
 const municipalNav = [
   [BarChart3, 'Dashboard', paths.municipal],
@@ -44,7 +45,7 @@ export function MunicipalLayout() {
     <div className="admin-app">
       {open && <button className="sidebar-scrim" onClick={() => setOpen(false)} aria-label="Cerrar menú municipal" />}
       <aside className={`admin-sidebar ${open ? 'open' : ''}`}>
-        <Logo to={paths.municipal} />
+        <Logo />
         <div className="municipality">
           <span><Building2 /></span>
           <div>
@@ -57,6 +58,12 @@ export function MunicipalLayout() {
           {municipalNav.map(([Icon, label, path]) => (
             <NavLink to={path} key={path} end={path === paths.municipal}><Icon /> {label}</NavLink>
           ))}
+        </nav>
+        <nav className="sidebar-portal-links" aria-label="Otros portales">
+          <small>OTROS PORTALES</small>
+          <NavLink to={paths.landing} end><Home /> Inicio</NavLink>
+          <NavLink to={paths.citizen} end><User /> Portal ciudadano</NavLink>
+          {user?.municipalRoles.some(({ role }) => role === 'worker') && <NavLink to={paths.worker}><HardHat /> Portal de cuadrillas</NavLink>}
         </nav>
         <div className="sidebar-user">
           <span>{user?.name[0]}{user?.surname[0]}</span>
@@ -71,11 +78,13 @@ export function MunicipalLayout() {
             <button className="mobile-menu" aria-label="Abrir menú municipal" aria-expanded={open} onClick={() => setOpen((value) => !value)}><Menu size={19} /></button>
             <div><h1>{title}</h1><p>{scope.label}</p></div>
           </div>
-          <div>
-            <div className="search-box"><Search /><input aria-label="Buscar folio o ubicación" placeholder="Buscar folio o ubicación…" disabled /></div>
+          <div className="admin-header-actions">
+            <Link to={paths.landing} className="portal-home-link"><Home size={17} aria-hidden="true" /> <span>Inicio</span></Link>
             <ThemeButton />
             <Link to={paths.municipalNotes} className="notification-btn" aria-label="Notificaciones municipales"><Bell /></Link>
-            <Link className="avatar" aria-label="Mi cuenta" to={paths.account}>{user?.name[0]}{user?.surname[0]}</Link>
+            <Link className="municipal-account-link" aria-label="Mi cuenta" to={paths.account}>
+              <span className="avatar" aria-hidden="true">{user?.name[0]}{user?.surname[0]}</span><span className="municipal-account-label">Mi cuenta</span>
+            </Link>
           </div>
         </header>
         <Outlet />
@@ -96,16 +105,17 @@ export function WorkerLayout() {
   return (
     <div className="worker-app">
       <header>
-        <Logo to={paths.worker} />
+        <Logo />
         <ThemeButton />
         <Link to={paths.workerNotes} className="notification-btn" aria-label="Notificaciones"><Bell /></Link>
-        <Link to={paths.workerProfile} className="avatar" aria-label="Perfil">{user?.name[0]}{user?.surname[0]}</Link>
+        <Link to={paths.account} className="avatar" aria-label="Mi cuenta">{user?.name[0]}{user?.surname[0]}</Link>
       </header>
+      <PortalNavigation includeHome />
       <Outlet />
       <nav className="worker-nav" aria-label="Portal de cuadrillas">
         <NavLink to={paths.worker} end><ClipboardCheck /><span>Trabajos</span></NavLink>
         <NavLink to={paths.history}><Clock3 /><span>Historial</span></NavLink>
-        <NavLink to={paths.workerProfile}><User /><span>Perfil</span></NavLink>
+        <NavLink to={paths.account}><User /><span>Mi cuenta</span></NavLink>
       </nav>
     </div>
   )

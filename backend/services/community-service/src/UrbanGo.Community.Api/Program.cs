@@ -46,5 +46,12 @@ app.MapGet("/municipalities/{municipalityId:guid}/ranking",async Task<IResult> (
     if(!await identity.IsAdminAsync(ctx,municipalityId,ct)) return Results.StatusCode(403);
     return Results.Ok(await store.RankAsync(municipalityId,actor.Id,ct));
 });
+app.MapGet("/municipalities/{municipalityId:guid}/metrics",async Task<IResult> (Guid municipalityId,int? days,HttpContext ctx,IdentityAccess identity,ICommunityStore store,CancellationToken ct)=>{
+    var actor=await identity.GetActorAsync(ctx,ct); if(actor is null) return Results.Unauthorized();
+    if(!await identity.IsAdminAsync(ctx,municipalityId,ct)) return Results.StatusCode(403);
+    var period=days ?? 30;
+    if(period is < 1 or > 90) return Results.BadRequest(new {message="El periodo debe estar entre 1 y 90 dias."});
+    return Results.Ok(await store.MetricsAsync(municipalityId,period,ct));
+});
 app.Run();
 public partial class Program { }

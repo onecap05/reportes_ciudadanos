@@ -33,8 +33,14 @@ function MunicipalAccess({ role, ids, accountId }: { role: MunicipalRole; ids: s
   const { pathname } = useLocation()
   const catalog = useApiQuery('municipalities', geospatial.municipalities)
   const municipalities = catalog.state.status === 'success' ? catalog.state.data : []
-  const options = ids.map((id) => ({ id, label: municipalities.find((item) => item.id === id)?.name ?? id }))
-  const scope = { id, label: options.find((option) => option.id === id)?.label ?? id, options, select }
+  const options = ids.map((id, index) => ({
+    id,
+    label: municipalities.find((item) => item.id === id)?.name ?? (
+      id === '11111111-1111-4111-8111-111111111111' ? 'Municipio de prueba' :
+        `${catalog.state.status === 'loading' ? 'Municipio asignado' : 'Municipio no disponible'}${ids.length > 1 ? ` ${index + 1}` : ''}`
+    ),
+  }))
+  const scope = { id, label: options.find((option) => option.id === id)?.label ?? 'Municipio asignado', options, select }
   return <MunicipalAuthorization key={`${accountId}/${id}/${role}/${pathname}`} role={role} scope={scope} />
 }
 

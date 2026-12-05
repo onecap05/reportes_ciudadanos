@@ -1,0 +1,122 @@
+/* Scoped accessibility and navigation refinements; preserve existing theme tokens. */
+.community-metrics .community-daily th,
+.community-metrics .community-daily td {
+  font-size: .9375rem;
+  line-height: 1.5;
+  color: var(--text);
+  padding: .75rem 1rem;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.community-metrics .community-daily th { font-weight: 700; }
+.community-metrics .community-daily td { font-weight: 500; }
+.community-metrics .community-daily td:last-child { font-weight: 600; }
+.community-metrics .community-daily summary { font-size: .9375rem; line-height: 1.5; }
+.community-metrics .community-daily-scroll { max-height: 25rem; scrollbar-gutter: stable; }
+.community-metrics .community-daily-scroll:focus-visible { outline-offset: -3px; }
+.community-metrics .community-metric span,
+.community-metrics .community-range,
+.community-metrics .community-metrics-head p { font-size: .875rem; line-height: 1.5; }
+.community-metrics .community-axis,
+.community-metrics .community-chart-dates { font-size: .8125rem; line-height: 1.4; }
+.community-metrics .community-period select { min-height: 44px; font-size: .875rem; }
+.admin-header .municipal-account-link {
+  display: inline-flex; align-items: center; gap: .5rem; padding: .25rem .625rem;
+  min-height: 44px; border: 1px solid var(--border); border-radius: 10px;
+  color: var(--text); font-size: .875rem; font-weight: 600; white-space: nowrap;
+}
+.admin-header .municipal-account-link:hover { background: var(--soft); }
+.admin-header .municipal-account-link .avatar { flex-shrink: 0; }
+.admin-header p { font-size: .8125rem; line-height: 1.4; }
+.admin-sidebar .municipality select { min-height: 36px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--text); padding: 4px; }
+.profile-page .auth-top { flex-wrap: wrap; }
+.profile-page .account-portals { display: grid; gap: .75rem; margin: 1.5rem 0; }
+.profile-page .account-portals h2 { font-size: 1rem; }
+.profile-page .account-portal-links { display: flex; flex-wrap: wrap; gap: .625rem; }
+.profile-page .account-portal-links .btn { white-space: normal; text-align: center; min-height: 44px; line-height: 1.35; padding: .65rem 1rem; }
+.profile-page .account-portal-links .btn svg { flex-shrink: 0; }
+.profile-page .account-portal-main { background: var(--accent-subtle); border-color: var(--accent-border); color: var(--text); }
+.profile-page .account-portal-main:hover { background: var(--accent-soft); }
+.profile-page > .profile-form + .profile-form { margin-top: 1rem; }
+.profile-page .profile-form .form-error { margin: 0; }
+.profile-page .account-success { color: var(--text); background: var(--success-soft); border: 1px solid var(--border); padding: .75rem; border-radius: 9px; font-size: .875rem; }
+.profile-page .two-cols > * { min-width: 0; }
+.signed-in-topbar { gap: .75rem; }
+.signed-in-topbar nav { gap: 1rem; }
+.signed-in-topbar .top-actions { flex-shrink: 0; }
+.signed-in-topbar .avatar-button:hover { background: var(--soft); }
+@media (max-width: 1250px) {
+  .signed-in-topbar nav { display: none; }
+  .signed-in-topbar nav.open { display: flex; position: absolute; top: 100%; left: 0; right: 0; background: var(--surface); padding: 1rem; flex-direction: column; align-items: stretch; gap: .25rem; border-bottom: 1px solid var(--border); max-height: 75dvh; overflow: auto; }
+  .signed-in-topbar nav.open a { padding: .75rem; }
+  .signed-in-topbar .mobile-menu { display: grid; }
+}
+@media (max-width: 700px) {
+  .admin-header .municipal-account-label { display: none; }
+  .admin-header .municipal-account-link { padding: 0; width: 44px; justify-content: center; }
+  .profile-page .two-cols { grid-template-columns: minmax(0, 1fr); }
+  .profile-page .account-portal-links .btn { flex: 1 1 100%; }
+  .profile-page .profile-form { padding: 1rem; }
+  .community-metrics .community-daily th, .community-metrics .community-daily td { padding: .65rem .75rem; }
+}
+
+/* Stable navigation across public, citizen, municipal and worker portals. */
+.portal-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: .375rem .625rem;
+  padding: .625rem max(1rem, 5vw);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+}
+.portal-navigation a, .portal-home-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  min-height: 44px;
+  padding: .5rem .75rem;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-size: .875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: none;
+  white-space: normal;
+}
+.portal-navigation a:hover, .portal-home-link:hover { background: var(--soft); }
+.portal-navigation a.active {
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+  box-shadow: inset 0 -2px var(--accent);
+  color: var(--text);
+}
+.portal-navigation a:focus-visible, .portal-home-link:focus-visible,
+.admin-sidebar .sidebar-portal-links a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.admin-header .portal-home-link { border-color: var(--border); color: var(--text); flex-shrink: 0; }
+.admin-sidebar { overflow-y: auto; overscroll-behavior: contain; }
+.admin-sidebar > .logo, .admin-sidebar > .municipality,
+.admin-sidebar > nav, .admin-sidebar > .sidebar-user { flex-shrink: 0; }
+.admin-sidebar .sidebar-portal-links { margin-top: 1rem; margin-bottom: 1rem; }
+.admin-sidebar .sidebar-portal-links > small { display: block; }
+.admin-header .admin-title { min-width: 0; }
+.admin-header .admin-title h1 { overflow-wrap: anywhere; }
+.worker-app > .portal-navigation { justify-content: flex-start; padding: .625rem 1rem; }
+#how { scroll-margin-top: 90px; }
+@media (max-width: 760px) {
+  .portal-navigation { justify-content: flex-start; padding: .5rem .75rem; }
+  .portal-navigation a { flex: 1 1 9rem; text-align: center; }
+  .admin-header { height: auto; min-height: 74px; padding: .75rem; flex-wrap: wrap; gap: .625rem; }
+  .admin-header .admin-header-actions { flex-wrap: wrap; justify-content: flex-end; gap: .375rem; }
+  .admin-header .portal-home-link { min-height: 44px; padding: .5rem .625rem; }
+  .worker-app > header { gap: .5rem; padding: 0 .75rem; }
+  .worker-app > header .logo { font-size: 1rem; gap: .375rem; }
+  .worker-app > header .logo > span { width: 32px; height: 32px; }
+  .signed-in-topbar .avatar-button div { display: none; }
+}

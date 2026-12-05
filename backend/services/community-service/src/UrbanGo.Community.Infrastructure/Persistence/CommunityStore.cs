@@ -102,6 +102,50 @@ public sealed class CommunityStore(NpgsqlDataSource data) : ICommunityStore
         while(await r.ReadAsync(ct)) result.Add(Read(r));
         return result.ToArray();
     }
+    public async Task<CommunityMetrics> MetricsAsync(Guid municipality, int days, CancellationToken ct)
+    {
+        if (days is < 1 or > 90) throw new ArgumentOutOfRangeException(nameof(days));
+        var through = DateOnly.FromDateTime(DateTime.UtcNow);
+        var from = through.AddDays(1 - days);
+        var start = from.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var end = through.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        // A single statement gives a consistent snapshot, including days with zero activity.
+        const string sql = """
+            WITH scoped AS (
+                SELECT incident_id, is_open FROM community_incidents WHERE municipality_id=@m
+            ), votes AS (
+                SELECT v.user_id, (v.confirmed_at AT TIME ZONE 'UTC')::date AS day
+                FROM community_confirmations v JOIN scoped s ON s.incident_id=v.incident_id
+                WHERE v.confirmed_at>=@start AND v.confirmed_at<@end
+            ), totals AS (
+                SELECT count(*) FILTER (WHERE is_open) AS opened,
+                       count(*) FILTER (WHERE NOT is_open) AS closed FROM scoped
+            ), participation AS (
+                SELECT count(*) AS confirmations, count(DISTINCT user_id) AS participants FROM votes
+            ), daily AS (
+                SELECT day, count(*) AS score FROM votes GROUP BY day
+            )
+            SELECT @fromDate + g.n, COALESCE(d.score,0), t.opened, t.closed,
+                   p.confirmations, p.participants
+            FROM generate_series(0,@days-1) AS g(n)
+            CROSS JOIN totals t CROSS JOIN participation p
+            LEFT JOIN daily d ON d.day=@fromDate + g.n
+            ORDER BY g.n
+            """;
+        await using var c = await data.OpenConnectionAsync(ct);
+        await using var cmd = Cmd(c,null,sql,("m",municipality),("start",start),("end",end),
+            ("fromDate",from),("days",days));
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        var daily = new List<ParticipationDay>(days);
+        long opened=0, closed=0, confirmations=0, participants=0;
+        while (await r.ReadAsync(ct))
+        {
+            daily.Add(new(r.GetFieldValue<DateOnly>(0),r.GetInt64(1)));
+            opened=r.GetInt64(2); closed=r.GetInt64(3);
+            confirmations=r.GetInt64(4); participants=r.GetInt64(5);
+        }
+        return new(municipality,from,through,opened,closed,confirmations,participants,daily.ToArray());
+    }
     public async Task<PendingPriority?> NextPendingAsync(CancellationToken ct)
     {
         await using var c = await data.OpenConnectionAsync(ct);
