@@ -1,3 +1,4 @@
+using UrbanGo.Shared.Contracts.Security;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -13,6 +14,7 @@ using UrbanGo.Identity.Api;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddProblemDetails();
+var mailProtector = new MailRequestProtector(builder.Configuration["MailProtection:Key"]);
 
 var connectionString =
     builder.Configuration.GetConnectionString("Default")
@@ -24,12 +26,12 @@ builder.Services.AddScoped<PasswordResetDispatcher>();
 builder.Services.AddSingleton(new PasswordResetPublisher(
     builder.Configuration["RabbitMq:Host"] ?? "localhost",
     builder.Configuration["RabbitMq:Username"] ?? "guest",
-    builder.Configuration["RabbitMq:Password"] ?? "guest"));
+    builder.Configuration["RabbitMq:Password"] ?? "guest", mailProtector));
 builder.Services.AddScoped<VerificationMailDispatcher>();
 builder.Services.AddSingleton(new VerificationEmailPublisher(
     builder.Configuration["RabbitMq:Host"] ?? "localhost",
     builder.Configuration["RabbitMq:Username"] ?? "guest",
-    builder.Configuration["RabbitMq:Password"] ?? "guest"));
+    builder.Configuration["RabbitMq:Password"] ?? "guest", mailProtector));
 
 const string issuer = "UrbanGo.Identity";
 const string audience = "UrbanGo.Api";

@@ -90,6 +90,7 @@ services:
       RabbitMq__Host: rabbitmq
       RabbitMq__Username: ${RABBITMQ_DEFAULT_USER}
       RabbitMq__Password: ${RABBITMQ_DEFAULT_PASS}
+      MailProtection__Key: ${MAIL_PROTECTION_KEY:-}
       Jwt__SigningKey: ${JWT_SIGNING_KEY:-}
     expose: ["8080"]
     depends_on:
@@ -174,6 +175,7 @@ services:
       RabbitMq__Host: rabbitmq
       RabbitMq__Username: ${RABBITMQ_DEFAULT_USER}
       RabbitMq__Password: ${RABBITMQ_DEFAULT_PASS}
+      MailProtection__Key: ${MAIL_PROTECTION_KEY:-}
     expose: ["8080"]
     depends_on:
       postgres:

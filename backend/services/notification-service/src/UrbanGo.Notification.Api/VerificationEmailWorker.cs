@@ -1,4 +1,4 @@
-using System.Text.Json;
+using UrbanGo.Shared.Contracts.Security;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using UrbanGo.Notification.Infrastructure.Email;
@@ -8,6 +8,7 @@ namespace UrbanGo.Notification.Api;
 
 public sealed class VerificationEmailWorker(
     IConfiguration configuration,
+    MailRequestProtector protector,
     SmtpVerificationSender smtp,
     ILogger<VerificationEmailWorker> logger) : BackgroundService
 {
@@ -26,25 +27,22 @@ public sealed class VerificationEmailWorker(
                 };
                 await using var connection = await factory.CreateConnectionAsync(stoppingToken);
                 await using var channel = await connection.CreateChannelAsync(cancellationToken: stoppingToken);
-                await channel.QueueDeclareAsync(EmailVerificationRequestedV1.QueueName,
+                await channel.QueueDeclareAsync(MailRequestProtector.VerificationQueue,
                     durable: true, exclusive: false, autoDelete: false,
-                    arguments: new Dictionary<string, object?> { ["x-message-ttl"] = 1800000 },
+                    arguments: new Dictionary<string, object?> { ["x-message-ttl"] = 600000 },
                     cancellationToken: stoppingToken);
                 await channel.BasicQosAsync(0, 1, false, stoppingToken);
                 var consumer = new AsyncEventingBasicConsumer(channel);
                 consumer.ReceivedAsync += async (_, delivery) =>
                 {
-                    EmailVerificationRequestedV1? request;
-                    try
+                    var request = protector.Unprotect<EmailVerificationRequestedV1>(delivery.Body.Span, MailRequestProtector.VerificationQueue);
+                    if (request is null)
                     {
-                        request = JsonSerializer.Deserialize<EmailVerificationRequestedV1>(delivery.Body.Span);
-                    }
-                    catch (JsonException)
-                    {
+                        logger.LogWarning("Protected mail request rejected (invalid envelope or key).");
                         await channel.BasicRejectAsync(delivery.DeliveryTag, false, stoppingToken);
                         return;
                     }
-                    if (request is null || request.Token is not { Length: 6 } ||
+                    if (request.Token is not { Length: 6 } ||
                         !request.Token.All(c => c >= '0' && c <= '9') || request.ExpiresAt <= DateTimeOffset.UtcNow)
                     {
                         await channel.BasicAckAsync(delivery.DeliveryTag, false, stoppingToken);
@@ -71,7 +69,7 @@ public sealed class VerificationEmailWorker(
                     await channel.BasicRejectAsync(delivery.DeliveryTag, false, stoppingToken);
                     logger.LogWarning("Verification email discarded after retry limit or expiry.");
                 };
-                await channel.BasicConsumeAsync(EmailVerificationRequestedV1.QueueName,
+                await channel.BasicConsumeAsync(MailRequestProtector.VerificationQueue,
                     autoAck: false, consumer: consumer, cancellationToken: stoppingToken);
                 logger.LogInformation("Verification email consumer ready.");
                 while (connection.IsOpen && channel.IsOpen)

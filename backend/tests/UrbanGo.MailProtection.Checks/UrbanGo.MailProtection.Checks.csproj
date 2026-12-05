@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../../shared/UrbanGo.Shared.Contracts/UrbanGo.Shared.Contracts.csproj" /></ItemGroup>
+</Project>

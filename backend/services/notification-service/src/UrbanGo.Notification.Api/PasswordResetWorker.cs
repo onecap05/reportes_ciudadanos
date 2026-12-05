@@ -1,4 +1,4 @@
-using System.Text.Json;
+using UrbanGo.Shared.Contracts.Security;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using UrbanGo.Notification.Infrastructure.Email;
@@ -8,6 +8,7 @@ namespace UrbanGo.Notification.Api;
 
 public sealed class PasswordResetWorker(
     IConfiguration configuration,
+    MailRequestProtector protector,
     SmtpPasswordResetSender smtp,
     ILogger<PasswordResetWorker> logger) : BackgroundService
 {
@@ -26,25 +27,23 @@ public sealed class PasswordResetWorker(
                 };
                 await using var connection = await factory.CreateConnectionAsync(stoppingToken);
                 await using var channel = await connection.CreateChannelAsync(cancellationToken: stoppingToken);
-                await channel.QueueDeclareAsync(PasswordResetRequestedV1.QueueName,
+                await channel.QueueDeclareAsync(MailRequestProtector.ResetQueue,
                     durable: true, exclusive: false, autoDelete: false,
-                    arguments: new Dictionary<string, object?> { ["x-message-ttl"] = 1800000 },
+                    arguments: new Dictionary<string, object?> { ["x-message-ttl"] = 600000 },
                     cancellationToken: stoppingToken);
                 await channel.BasicQosAsync(0, 1, false, stoppingToken);
                 var consumer = new AsyncEventingBasicConsumer(channel);
                 consumer.ReceivedAsync += async (_, delivery) =>
                 {
-                    PasswordResetRequestedV1? request;
-                    try
+                    var request = protector.Unprotect<PasswordResetRequestedV1>(delivery.Body.Span, MailRequestProtector.ResetQueue);
+                    if (request is null)
                     {
-                        request = JsonSerializer.Deserialize<PasswordResetRequestedV1>(delivery.Body.Span);
-                    }
-                    catch (JsonException)
-                    {
+                        logger.LogWarning("Protected mail request rejected (invalid envelope or key).");
                         await channel.BasicRejectAsync(delivery.DeliveryTag, false, stoppingToken);
                         return;
                     }
-                    if (request is null || request.ExpiresAt <= DateTimeOffset.UtcNow)
+                    if (request.Token is not { Length: 6 } ||
+                        !request.Token.All(c => c >= '0' && c <= '9') || request.ExpiresAt <= DateTimeOffset.UtcNow)
                     {
                         await channel.BasicAckAsync(delivery.DeliveryTag, false, stoppingToken);
                         return;
@@ -70,7 +69,7 @@ public sealed class PasswordResetWorker(
                     await channel.BasicRejectAsync(delivery.DeliveryTag, false, stoppingToken);
                     logger.LogWarning("Password reset email discarded after retry limit or expiry.");
                 };
-                await channel.BasicConsumeAsync(PasswordResetRequestedV1.QueueName,
+                await channel.BasicConsumeAsync(MailRequestProtector.ResetQueue,
                     autoAck: false, consumer: consumer, cancellationToken: stoppingToken);
                 logger.LogInformation("Password reset email consumer ready.");
                 while (connection.IsOpen && channel.IsOpen)

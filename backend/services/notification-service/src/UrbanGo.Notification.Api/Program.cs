@@ -1,8 +1,10 @@
+using UrbanGo.Shared.Contracts.Security;
 using UrbanGo.Notification.Api;
 using UrbanGo.Notification.Infrastructure.Email;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddProblemDetails();
+builder.Services.AddSingleton(new MailRequestProtector(builder.Configuration["MailProtection:Key"]));
 builder.Services.AddSingleton(new SmtpVerificationSender(
     builder.Configuration["Smtp:Host"] ?? "mailpit",
     builder.Configuration.GetValue<int>("Smtp:Port", 1025),

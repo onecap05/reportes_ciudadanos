@@ -1,11 +1,11 @@
-using System.Text.Json;
+using UrbanGo.Shared.Contracts.Security;
 using RabbitMQ.Client;
 using UrbanGo.Shared.Contracts.Events;
 
 namespace UrbanGo.Identity.Infrastructure.Security;
 
 public sealed class PasswordResetPublisher(
-    string host, string username, string password)
+    string host, string username, string password, MailRequestProtector protector)
 {
     public async Task PublishAsync(
         PasswordResetRequestedV1 message, CancellationToken ct)
@@ -24,18 +24,18 @@ public sealed class PasswordResetPublisher(
         await using var channel = await connection.CreateChannelAsync(
             new CreateChannelOptions(true, true), token);
         await channel.QueueDeclareAsync(
-            PasswordResetRequestedV1.QueueName, durable: true,
+            MailRequestProtector.ResetQueue, durable: true,
             exclusive: false, autoDelete: false,
-            arguments: new Dictionary<string, object?> { ["x-message-ttl"] = 1800000 },
+            arguments: new Dictionary<string, object?> { ["x-message-ttl"] = 600000 },
             cancellationToken: token);
         var properties = new BasicProperties
         {
             Persistent = true,
-            ContentType = "application/json",
+            ContentType = "application/octet-stream",
             MessageId = message.EventId.ToString()
         };
         await channel.BasicPublishAsync(string.Empty,
-            PasswordResetRequestedV1.QueueName, true, properties,
-            JsonSerializer.SerializeToUtf8Bytes(message), token);
+            MailRequestProtector.ResetQueue, true, properties,
+            protector.Protect(message, MailRequestProtector.ResetQueue), token);
     }
 }
