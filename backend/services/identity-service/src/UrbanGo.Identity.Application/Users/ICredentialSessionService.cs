@@ -16,6 +16,7 @@ public interface ICredentialSessionService
     Task<SessionGrant?> StartAsync(User user, CancellationToken ct);
     Task<SessionGrant?> RefreshAsync(string? token, CancellationToken ct);
     Task LogoutAsync(Guid userId, Guid sessionId, CancellationToken ct);
+    Task<bool> LogoutByTokenAsync(string? token, Guid? expectedSessionId, CancellationToken ct);
     Task<bool> IsActiveAsync(Guid userId, Guid sessionId, CancellationToken ct);
     Task<ResetDelivery?> RequestResetAsync(string? email, CancellationToken ct);
     Task<bool> ResetAsync(string? email, string? code, string? newPassword, CancellationToken ct);

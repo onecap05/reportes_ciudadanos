@@ -185,6 +185,7 @@ app.MapPost("/login", async (
 .RequireRateLimiting("login");
 
 app.MapProfileEndpoints();
+app.MapBrowserSessions();
 
 app.MapPost("/verify-email", async (
     VerifyEmailRequest request,

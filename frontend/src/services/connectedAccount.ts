@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { apiBase } from './http'
 
-type Grant = { accessToken: string; refreshToken: string; expiresIn: number }
+type Grant = { accessToken: string; expiresIn: number; userId: string; sessionId: string }
 type Session = Grant & { expiresAt: number }
 export type MunicipalRole = 'municipal' | 'worker'
 export type RoleAssignment = { municipalityId: string; role: MunicipalRole }
@@ -32,6 +32,30 @@ let profile: Profile | null = null
 let sessionRevision = 0
 let refreshing: { previous: Session; promise: Promise<Session> } | null = null
 const listeners = new Set<() => void>()
+type BootstrapStatus = 'loading' | 'ready' | 'error'
+let bootstrapStatus: BootstrapStatus = 'loading'
+let restoreFlight: { revision: number; promise: Promise<void> } | null = null
+const sessionChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('urbango-session-v1')
+
+function setBootstrapStatus(value: BootstrapStatus) {
+  bootstrapStatus = value
+  listeners.forEach((listener) => listener())
+}
+export function useSessionStatus() {
+  return useSyncExternalStore(subscribe, () => bootstrapStatus)
+}
+
+// A single cookie is shared by tabs. Serialize mutations to avoid replaying rotated tokens.
+async function browserLock<T>(action: () => Promise<T>): Promise<T> {
+  if (!navigator.locks) throw new Error('Usa un navegador actualizado en localhost o HTTPS.')
+  return await navigator.locks.request('urbango-browser-session', action)
+}
+
+sessionChannel?.addEventListener('message', (event) => {
+  if (event.data !== 'login' && event.data !== 'logout') return
+  clearLocal()
+  if (event.data === 'login') void restoreSession()
+})
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message) }
@@ -54,10 +78,16 @@ export function updateAccount(value: Profile) {
   if (profile?.id === value.id) publishAccount(value)
 }
 
-export function clearSession() {
+function clearLocal() {
   sessionRevision++
   session = null
   publishAccount(null)
+  setBootstrapStatus('ready')
+}
+
+export function clearSession() {
+  clearLocal()
+  sessionChannel?.postMessage('logout')
 }
 
 async function send<T>(
@@ -68,9 +98,12 @@ async function send<T>(
     response = await fetch(apiBase + path, {
       method,
       cache: 'no-store',
+      credentials: 'same-origin',
+      ...(path.startsWith('/identity/browser/') ? { mode: 'same-origin' as const } : {}),
       signal,
       headers: {
         Accept: 'application/json',
+        ...(path.startsWith('/identity/browser/') ? { 'X-UrbanGo-Browser': '1' } : {}),
         ...(data === undefined ? {} : { 'Content-Type': 'application/json' }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
@@ -101,7 +134,7 @@ async function send<T>(
 }
 
 function grant(value: Grant): Session {
-  if (!value.accessToken || !value.refreshToken || !Number.isFinite(value.expiresIn)) {
+  if (!value.accessToken || !value.userId || !value.sessionId || !Number.isFinite(value.expiresIn) || value.expiresIn <= 0) {
     throw new Error('Respuesta de sesión incompleta.')
   }
   return { ...value, expiresAt: Date.now() + value.expiresIn * 1000 }
@@ -115,12 +148,19 @@ async function active(): Promise<Session> {
 
   const promise = (async () => {
     try {
-      const value = grant(await send<Grant>('/identity/refresh', 'POST', { refreshToken: previous.refreshToken }))
-      if (session !== previous) throw new ApiError(401, 'La sesión cambió.')
-      session = value
-      return value
+      return await browserLock(async () => {
+        if (session !== previous) throw new ApiError(401, 'La sesión cambió.')
+        const value = grant(await send<Grant>('/identity/browser/refresh', 'POST'))
+        if (session !== previous) throw new ApiError(401, 'La sesión cambió.')
+        if (value.userId !== previous.userId || value.sessionId !== previous.sessionId) {
+          clearLocal()
+          throw new ApiError(401, 'La sesión cambió. Vuelve a iniciar sesión.')
+        }
+        session = value
+        return value
+      })
     } catch (error) {
-      if (session === previous && error instanceof ApiError && error.status === 401) clearSession()
+      if (session === previous && error instanceof ApiError && error.status === 401) clearLocal()
       throw error
     } finally {
       if (refreshing?.previous === previous) refreshing = null
@@ -140,7 +180,7 @@ export async function authed<T>(path: string, method = 'GET', data?: unknown, si
     return value
   } catch (error) {
     if (sessionRevision === revision && session === current && error instanceof ApiError && error.status === 401 && path.startsWith('/identity/')) {
-      clearSession()
+      clearLocal()
     }
     throw error
   }
@@ -148,22 +188,60 @@ export async function authed<T>(path: string, method = 'GET', data?: unknown, si
 
 export const publicPost = <T>(endpoint: string, data: unknown) => send<T>('/identity/' + endpoint, 'POST', data)
 
-export async function login(email: string, password: string) {
-  const revision = sessionRevision
-  const next = grant(await publicPost<Grant>('login', { email: email.trim(), password }))
+async function readProfile(next: Session): Promise<Profile> {
   const user = await send<Profile>('/identity/me', 'GET', undefined, next.accessToken)
-  if (!user.emailVerified) throw new ApiError(403, 'Verifica tu correo antes de iniciar sesión.')
-  if (sessionRevision !== revision) throw new ApiError(401, 'La sesión cambió.')
-  sessionRevision++
-  session = next
-  publishAccount(user)
+  if (!user.emailVerified || user.id !== next.userId) throw new ApiError(401, 'La sesión no es válida.')
   return user
 }
 
-export async function logout() {
+export function restoreSession(): Promise<void> {
   const revision = sessionRevision
-  await authed('/identity/logout', 'POST')
-  if (sessionRevision === revision) clearSession()
+  if (restoreFlight?.revision === revision) return restoreFlight.promise
+  setBootstrapStatus('loading')
+  const promise = browserLock(async () => {
+    if (sessionRevision !== revision) return
+    const next = grant(await send<Grant>('/identity/browser/refresh', 'POST'))
+    const user = await readProfile(next)
+    if (sessionRevision !== revision) return
+    session = next
+    publishAccount(user)
+    setBootstrapStatus('ready')
+  }).catch((failure: unknown) => {
+    if (sessionRevision !== revision) return
+    if (failure instanceof ApiError && failure.status === 401) clearLocal()
+    else setBootstrapStatus('error')
+  }).finally(() => {
+    if (restoreFlight?.revision === revision) restoreFlight = null
+  })
+  restoreFlight = { revision, promise }
+  return promise
+}
+
+export async function login(email: string, password: string) {
+  const revision = sessionRevision
+  return browserLock(async () => {
+    if (sessionRevision !== revision) throw new ApiError(401, 'La sesión cambió.')
+    const next = grant(await send<Grant>('/identity/browser/login', 'POST', { email: email.trim(), password }))
+    const user = await readProfile(next)
+    if (sessionRevision !== revision) throw new ApiError(401, 'La sesión cambió.')
+    sessionRevision++
+    session = next
+    publishAccount(user)
+    setBootstrapStatus('ready')
+    sessionChannel?.postMessage('login')
+    return user
+  })
+}
+
+export async function logout() {
+  const previous = session
+  const revision = sessionRevision
+  if (!previous) { clearSession(); return }
+  return browserLock(async () => {
+    if (sessionRevision !== revision) throw new ApiError(401, 'La sesión cambió.')
+    await send('/identity/browser/logout', 'POST', { sessionId: previous.sessionId }, previous.accessToken)
+    if (sessionRevision === revision) clearSession()
+  })
 }
 
 export function defaultPortal(user: Profile) {

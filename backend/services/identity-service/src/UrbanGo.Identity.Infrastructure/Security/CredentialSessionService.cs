@@ -86,6 +86,16 @@ public sealed class CredentialSessionService(
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, (DateTimeOffset?)now), ct);
         await tx.CommitAsync(ct);
     }
+    public async Task<bool> LogoutByTokenAsync(string? token, Guid? expectedSessionId, CancellationToken ct)
+    {
+        if (!ValidToken(token)) return true;
+        var hash = Hash(token!);
+        var row = await db.RefreshSessions.AsNoTracking().SingleOrDefaultAsync(x => x.TokenHash == hash, ct);
+        if (row is null) return true;
+        if (expectedSessionId.HasValue && row.SessionId != expectedSessionId.Value) return false;
+        await LogoutAsync(row.UserId, row.SessionId, ct);
+        return true;
+    }
     public Task<bool> IsActiveAsync(Guid userId, Guid sessionId, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;

@@ -7,7 +7,7 @@ namespace UrbanGo.Identity.Api;
 
 public sealed class SessionTokenIssuer(string issuer, string audience, SecurityKey key)
 {
-    public object Issue(SessionGrant grant)
+    public object Issue(SessionGrant grant, bool includeRefreshToken = true)
     {
         var now = DateTime.UtcNow;
         var expires = now.AddMinutes(15);
@@ -19,8 +19,12 @@ public sealed class SessionTokenIssuer(string issuer, string audience, SecurityK
         };
         var jwt = new JwtSecurityToken(issuer, audience, claims, now, expires,
             new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
+        var accessToken = new JwtSecurityTokenHandler().WriteToken(jwt);
+        if (!includeRefreshToken)
+            return new { accessToken, tokenType = "Bearer", expiresIn = Math.Max(0, (int)(expires - now).TotalSeconds),
+                refreshExpiresAt = grant.RefreshExpiresAt, userId = grant.UserId, sessionId = grant.SessionId };
         return new {
-            accessToken = new JwtSecurityTokenHandler().WriteToken(jwt),
+            accessToken,
             tokenType = "Bearer", expiresIn = Math.Max(0, (int)(expires - now).TotalSeconds),
             refreshToken = grant.RefreshToken, refreshExpiresAt = grant.RefreshExpiresAt
         };

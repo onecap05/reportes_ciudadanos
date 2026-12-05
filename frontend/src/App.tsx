@@ -3,7 +3,8 @@ import { Link, Route, Routes, useLocation } from 'react-router-dom'
 import { RequireRole } from './app/access'
 import { CivicProvider } from './app/context'
 import { paths } from './app/routes'
-import { Empty } from './components/ui'
+import { Button, Empty } from './components/ui'
+import { restoreSession, useSessionStatus } from './services/connectedAccount'
 import { PublicLayout } from './layouts/PublicLayout'
 import { MunicipalLayout, WorkerLayout } from './layouts/PortalLayouts'
 import { Auth } from './features/auth/Auth'
@@ -32,6 +33,14 @@ function RouteScroll() {
 }
 
 export default function App() {
+  const status = useSessionStatus()
+  useEffect(() => { void restoreSession() }, [])
+  if (status === 'loading') return <main className="page-shell" aria-busy="true"><Empty>Comprobando sesión…</Empty></main>
+  if (status === 'error') return <main className="page-shell">
+    <h1>No se pudo comprobar tu sesión</h1>
+    <p role="alert">Comprueba la conexión y usa un navegador actualizado en localhost o HTTPS.</p>
+    <Button onClick={() => void restoreSession()}>Reintentar</Button>
+  </main>
   return (
     <CivicProvider>
       <RouteScroll />

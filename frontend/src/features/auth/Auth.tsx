@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Button, ErrorMessage, Logo, ThemeButton, errorText } from '../../components/ui'
-import { defaultPortal, login, publicPost } from '../../services/connectedAccount'
+import { clearSession, defaultPortal, login, publicPost, useAccount } from '../../services/connectedAccount'
 import { paths, roleHome } from '../../app/routes'
 import { NewPasswordFields, PasswordField } from './PasswordField'
 import { confirmationError, credentialError, passwordError } from './passwordPolicy'
 
 export function Auth({mode}: {mode:'login'|'register'|'recovery'|'verify'|'reset'}) {
+  const account = useAccount()
   const navigate = useNavigate()
   const location = useLocation()
   const initial = location.state as {email?:string; message?:string; returnTo?:string} | null
@@ -57,6 +58,7 @@ export function Auth({mode}: {mode:'login'|'register'|'recovery'|'verify'|'reset
         return
       }
       await publicPost('reset-password',{email:email.trim(),code,newPassword:password})
+      if (account?.email.toUpperCase() === email.trim().toUpperCase()) clearSession()
       navigate(paths.login,{replace:true,state:{email:email.trim(),message:'Contraseña actualizada. Inicia sesión nuevamente.'}})
     } catch (e) { setError(errorText(e)) } finally { setBusy(false) }
   }
