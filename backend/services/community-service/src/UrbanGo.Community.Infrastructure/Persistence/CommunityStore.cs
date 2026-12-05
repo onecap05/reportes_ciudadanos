@@ -37,19 +37,87 @@ public sealed class CommunityStore(NpgsqlDataSource data) : ICommunityStore
         await using var add = Cmd(c, tx, "INSERT INTO community_outbox(event_id,payload) VALUES(@e,@p)", ("e",ev.EventId),("p",JsonSerializer.Serialize(ev)));
         await add.ExecuteNonQueryAsync(ct);
     }
+    // Serialize the quota per authenticated account across incidents and service replicas.
+    private const int AttemptsPerMinute = 20;
     public async Task<ConfirmationResult> ConfirmAsync(Guid incident, Guid actor, CancellationToken ct)
     {
         await using var c = await data.OpenConnectionAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
+        await using (var userLock = Cmd(c,tx,"SELECT pg_advisory_xact_lock(hashtextextended(@key,0))",("key", "community-confirm:"+actor.ToString("D"))))
+            await userLock.ExecuteNonQueryAsync(ct);
         var row = await LockAsync(c, tx, incident, ct);
         if (row is null) return ConfirmationResult.NotFound;
-        if (!row.Open) return ConfirmationResult.Closed;
-        if (row.Authors.Contains(actor)) return ConfirmationResult.OwnIncident;
-        await using var insert = Cmd(c, tx, "INSERT INTO community_confirmations(incident_id,user_id) VALUES(@i,@u) ON CONFLICT DO NOTHING", ("i",incident),("u",actor));
-        if (await insert.ExecuteNonQueryAsync(ct) == 0) return ConfirmationResult.Duplicate;
-        await EnqueueAsync(c, tx, incident, row.Municipality, await CountAsync(c,tx,incident,ct),ct);
+        // A fixed UTC minute calculated by PostgreSQL after acquiring the locks.
+        await using var clock = Cmd(c,tx,"SELECT date_trunc('minute',clock_timestamp())");
+        var bucket = (DateTime)(await clock.ExecuteScalarAsync(ct))!;
+        await using var quota = Cmd(c,tx,"""
+            SELECT COALESCE(sum(accepted::bigint+duplicate+own_incident+closed),0)::bigint
+            FROM community_confirmation_attempts WHERE user_id=@u AND bucket=@b
+            """,("u",actor),("b",bucket));
+        var used = (long)(await quota.ExecuteScalarAsync(ct))!;
+        ConfirmationResult result;
+        if (used >= AttemptsPerMinute) result = ConfirmationResult.RateLimited;
+        else if (!row.Open) result = ConfirmationResult.Closed;
+        else if (row.Authors.Contains(actor)) result = ConfirmationResult.OwnIncident;
+        else
+        {
+            await using var insert = Cmd(c,tx,"INSERT INTO community_confirmations(incident_id,user_id) VALUES(@i,@u) ON CONFLICT DO NOTHING",("i",incident),("u",actor));
+            result = await insert.ExecuteNonQueryAsync(ct) == 0 ? ConfirmationResult.Duplicate : ConfirmationResult.Success;
+            if (result == ConfirmationResult.Success)
+                await EnqueueAsync(c,tx,incident,row.Municipality,await CountAsync(c,tx,incident,ct),ct);
+        }
+        // One row per account, incident and minute. Never store IP, email, token or password.
+        await using var audit = Cmd(c,tx,"""
+            INSERT INTO community_confirmation_attempts(user_id,municipality_id,incident_id,bucket,accepted,duplicate,own_incident,closed,limited)
+            VALUES(@u,@m,@i,@b,@ok,@dup,@own,@closed,@limited)
+            ON CONFLICT(user_id,bucket,incident_id) DO UPDATE SET
+                accepted=community_confirmation_attempts.accepted+EXCLUDED.accepted,
+                duplicate=community_confirmation_attempts.duplicate+EXCLUDED.duplicate,
+                own_incident=community_confirmation_attempts.own_incident+EXCLUDED.own_incident,
+                closed=community_confirmation_attempts.closed+EXCLUDED.closed,
+                limited=community_confirmation_attempts.limited+EXCLUDED.limited
+            """,("u",actor),("m",row.Municipality),("i",incident),("b",bucket),
+            ("ok",result==ConfirmationResult.Success?1:0),("dup",result==ConfirmationResult.Duplicate?1:0),
+            ("own",result==ConfirmationResult.OwnIncident?1:0),("closed",result==ConfirmationResult.Closed?1:0),
+            ("limited",result==ConfirmationResult.RateLimited?1:0));
+        await audit.ExecuteNonQueryAsync(ct);
         await tx.CommitAsync(ct);
-        return ConfirmationResult.Success;
+        return result;
+    }
+    public async Task<CommunityAlerts> AlertsAsync(Guid municipality, int days, CancellationToken ct)
+    {
+        if (days is < 1 or > 30) throw new ArgumentOutOfRangeException(nameof(days));
+        const string sql = """
+            WITH scoped AS (
+                SELECT * FROM community_confirmation_attempts
+                WHERE municipality_id=@m AND bucket>=now()-make_interval(days=>@days)
+            ), signals AS (
+                SELECT bucket,incident_id,user_id,'duplicate' AS reason,duplicate::bigint AS attempts FROM scoped WHERE duplicate>=3
+                UNION ALL
+                SELECT bucket,incident_id,user_id,'own' AS reason,own_incident::bigint FROM scoped WHERE own_incident>=3
+                UNION ALL
+                SELECT bucket,incident_id,user_id,'limit' AS reason,limited::bigint FROM scoped WHERE limited>0
+                UNION ALL
+                SELECT bucket,NULL::uuid,user_id,'burst' AS reason,sum(accepted)::bigint
+                FROM scoped GROUP BY bucket,user_id HAVING sum(accepted)>=10
+            )
+            SELECT bucket,reason,incident_id,sum(attempts)::bigint,count(DISTINCT user_id)
+            FROM signals GROUP BY bucket,reason,incident_id
+            ORDER BY bucket DESC,reason,incident_id LIMIT 101
+            """;
+        await using var c = await data.OpenConnectionAsync(ct);
+        await using var cmd = Cmd(c,null,sql,("m",municipality),("days",days));
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        var items = new List<CommunityAlert>();
+        while (await r.ReadAsync(ct))
+            items.Add(new(r.GetDateTime(0),r.GetString(1),r.IsDBNull(2)?null:r.GetGuid(2),r.GetInt64(3),r.GetInt64(4)));
+        return new(municipality,days,items.Take(100).ToArray(),items.Count>100);
+    }
+    public async Task PruneAttemptsAsync(CancellationToken ct)
+    {
+        await using var c = await data.OpenConnectionAsync(ct);
+        await using var cmd = Cmd(c,null,"DELETE FROM community_confirmation_attempts WHERE bucket < now()-interval '30 days'");
+        await cmd.ExecuteNonQueryAsync(ct);
     }
     public async Task ApplySnapshotAsync(IncidentCommunitySnapshotV1 m, CancellationToken ct)
     {

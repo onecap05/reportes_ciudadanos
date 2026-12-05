@@ -14,6 +14,7 @@ builder.Services.AddHttpClient<IdentityAccess>(client=>{
     client.Timeout=TimeSpan.FromSeconds(5);
 });
 builder.Services.AddHostedService<CommunityWorker>();
+builder.Services.AddHostedService<AttemptRetentionWorker>();
 builder.Services.AddRateLimiter(options=>{
     options.RejectionStatusCode=429;
     options.AddFixedWindowLimiter("confirm",limiter=>{
@@ -33,6 +34,7 @@ app.MapPost("/incidents/{incidentId:guid}/confirmations",async Task<IResult> (Gu
         ConfirmationResult.NotFound=>Results.NotFound(new {message="Incidente no disponible."}),
         ConfirmationResult.OwnIncident=>Results.Json(new {message="No puedes confirmar tu propio incidente."},statusCode:403),
         ConfirmationResult.Closed=>Results.Conflict(new {message="Incidente cerrado."}),
+        ConfirmationResult.RateLimited=>TooManyAttempts(ctx),
         _=>Results.Conflict(new {message="Ya confirmaste este incidente."})
     };
 }).RequireRateLimiting("confirm");
@@ -53,5 +55,17 @@ app.MapGet("/municipalities/{municipalityId:guid}/metrics",async Task<IResult> (
     if(period is < 1 or > 90) return Results.BadRequest(new {message="El periodo debe estar entre 1 y 90 dias."});
     return Results.Ok(await store.MetricsAsync(municipalityId,period,ct));
 });
+app.MapGet("/municipalities/{municipalityId:guid}/alerts",async Task<IResult> (Guid municipalityId,int? days,HttpContext ctx,IdentityAccess identity,ICommunityStore store,CancellationToken ct)=>{
+    var actor=await identity.GetActorAsync(ctx,ct); if(actor is null) return Results.Unauthorized();
+    if(!await identity.IsAdminAsync(ctx,municipalityId,ct)) return Results.StatusCode(403);
+    var period=days ?? 7;
+    if(period is < 1 or > 30) return Results.BadRequest(new {message="El periodo debe estar entre 1 y 30 dias."});
+    return Results.Ok(await store.AlertsAsync(municipalityId,period,ct));
+});
 app.Run();
+static IResult TooManyAttempts(HttpContext ctx)
+{
+    ctx.Response.Headers["Retry-After"]="60";
+    return Results.Json(new {message="Demasiados intentos de confirmacion. Espera un minuto e intenta de nuevo."},statusCode:429);
+}
 public partial class Program { }

@@ -16,3 +16,14 @@
 `from`, `through` son fechas UTC inclusivas; `daily` incluye todos los dias, incluso sin confirmaciones. `confirmations` cuenta votos actualmente validos emitidos en ese periodo (incluidos los incidentes cerrados); `participants` cuenta ciudadanos distintos. `openIncidents` y `closedIncidents` son el estado actual de las proyecciones, no conteos historicos del periodo. Si se elimina un voto por convertirse su usuario en autor, deja de aparecer en estas metricas. No se exponen identidades ni se consulta otra base de datos. Sin cambios de esquema ni de contratos RabbitMQ.
 
 Prueba: `powershell -ExecutionPolicy Bypass -File .\scripts\test-community-metrics.ps1`. Requiere una cuenta municipal verificada y Compose activo. No crea ni borra datos. La deteccion de abuso, auditoria historica y validacion territorial siguen pendientes.
+
+## Sprint 2: revision de actividad inusual (COM-05, segunda parte)
+
+Aplicar `database/002-community-abuse.sql` a `community_db` antes de iniciar Community actualizado. Es idempotente; no cambia votos ni las tablas de otros servicios.
+
+- Limite provisional: 20 intentos por cuenta y minuto UTC fijo para incidentes conocidos, incluyendo intentos propios, repetidos o cerrados. A partir del siguiente intento devuelve 429 y Retry-After: 60. Se mantiene el limite global anterior de 120/min. Los 404 y las solicitudes rechazadas antes de autenticacion no se registran en esta auditoria.
+- Bloqueo transaccional por cuenta e incidente, compartido entre replicas; el registro y el voto/outbox se confirman juntos. No modifica las reglas de prioridad ni invalida votos por sospecha.
+- Alertas: tres duplicados o tres intentos propios de la misma cuenta en el mismo incidente/minuto, limite alcanzado, o diez confirmaciones validas de una cuenta en el mismo municipio/minuto. Umbrales provisionales para ajustar con el equipo; no son prueba de fraude. Un intento rechazado no cuenta como voto.
+- GET `/api/community/municipalities/{id}/alerts?days=7`: rol municipal vigente en ese municipio, periodo movil 1–30 dias, 100 alertas recientes y `hasMore`. Agrupadas por minuto, motivo e incidente (actividad rapida: municipio). No expone identidad, correo, IP ni token. Los UUID de incidentes se muestran solo en el detalle de referencia. Retencion automatica de intentos: 30 dias, limpieza cada hora. No hay reconstruccion historica de intentos anteriores a la migracion.
+- Prueba local: `powershell -ExecutionPolicy Bypass -File .\scripts\test-community-abuse.ps1`. Requiere dos cuentas verificadas, una administradora del municipio ficticio de pruebas y RabbitMQ local. Crea y cierra un incidente ficticio; conserva los registros como evidencia, no usar en produccion.
+- Pendientes: integracion real con Incident, fusiones de incidentes, regla territorial, pruebas de concurrencia de multiples replicas y ajuste de los umbrales. No se agregan sanciones automaticas.

@@ -21,7 +21,16 @@ export type CommunityMetrics = {
   daily: { date: string; confirmations: number }[]
 }
 
+export type CommunityAlerts = {
+  municipalityId: string
+  days: number
+  hasMore: boolean
+  items: { bucket: string; reason: 'duplicate' | 'own' | 'limit' | 'burst'; incidentId: string | null; attempts: number; accounts: number }[]
+}
+
 export const community = {
+  alerts: (municipalityId: string, days: number, signal: AbortSignal) =>
+    authed<CommunityAlerts>(`/community/municipalities/${encodeURIComponent(municipalityId)}/alerts?days=${days}`, 'GET', undefined, signal),
   metrics: (municipalityId: string, days: number, signal: AbortSignal) =>
     authed<CommunityMetrics>(`/community/municipalities/${encodeURIComponent(municipalityId)}/metrics?days=${days}`, 'GET', undefined, signal),
   summary: (id: string, signal: AbortSignal) =>

@@ -6,11 +6,15 @@ public sealed record CommunitySummary(Guid IncidentId, Guid MunicipalityId, bool
 public sealed record ParticipationDay(DateOnly Date, long Confirmations);
 public sealed record CommunityMetrics(Guid MunicipalityId, DateOnly From, DateOnly Through,
     long OpenIncidents, long ClosedIncidents, long Confirmations, long Participants, ParticipationDay[] Daily);
-public enum ConfirmationResult { Success, NotFound, Closed, OwnIncident, Duplicate }
+public sealed record CommunityAlert(DateTime Bucket, string Reason, Guid? IncidentId, long Attempts, long Accounts);
+public sealed record CommunityAlerts(Guid MunicipalityId, int Days, CommunityAlert[] Items, bool HasMore);
+public enum ConfirmationResult { Success, NotFound, Closed, OwnIncident, Duplicate, RateLimited }
 public sealed record PendingPriority(Guid EventId, string Payload);
 public interface ICommunityStore
 {
     Task<CommunitySummary?> GetAsync(Guid incident, Guid actor, CancellationToken ct);
+    Task<CommunityAlerts> AlertsAsync(Guid municipality, int days, CancellationToken ct);
+    Task PruneAttemptsAsync(CancellationToken ct);
     Task<CommunityMetrics> MetricsAsync(Guid municipality, int days, CancellationToken ct);
     Task<CommunitySummary[]> RankAsync(Guid municipality, Guid actor, CancellationToken ct);
     Task<ConfirmationResult> ConfirmAsync(Guid incident, Guid actor, CancellationToken ct);

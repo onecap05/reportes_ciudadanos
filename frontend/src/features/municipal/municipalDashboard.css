@@ -46,3 +46,18 @@
 .community-daily tbody tr:last-child td { border-bottom: 0; }
 @media (max-width: 1100px) { .municipal-dashboard .admin-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) { .community-bars { gap: 1px; } .community-daily th, .community-daily td { padding: 9px 10px; } }
+
+/* Community abuse review: scoped, theme-aware, readable at small widths. */
+.community-alert-controls { display:flex; align-items:flex-end; flex-wrap:wrap; gap:12px; }
+.community-alert-controls .btn { min-height:44px; }
+.community-alert-note { font-size: .9375rem; line-height:1.5; color:var(--muted); margin:0; }
+.community-alert-list { display:grid; gap:10px; max-height:32rem; overflow:auto; }
+.community-alert-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(90px,auto) minmax(80px,auto); gap:16px; padding:16px; border:1px solid var(--border); border-radius:12px; background:var(--surface); align-items:start; }
+.community-alert-row h4 { margin:0 0 6px; font-size:1rem; line-height:1.4; }
+.community-alert-row time,.community-alert-row p,.community-alert-row summary,.community-alert-count span { color:var(--muted); font-size:.875rem; line-height:1.5; }
+.community-alert-row details { margin-top:8px; }
+.community-alert-row summary { cursor:pointer; min-height:28px; }
+.community-alert-row code { font-size:.875rem; overflow-wrap:anywhere; }
+.community-alert-count { display:grid; gap:4px; }
+.community-alert-count strong { font-size:1.25rem; font-variant-numeric:tabular-nums; }
+@media (max-width:700px) { .community-alert-row { grid-template-columns:repeat(2,minmax(0,1fr)); } .community-alert-row > div:first-child { grid-column:1/-1; } }

@@ -6,6 +6,7 @@ import { useApiQuery } from '../../app/useApiQuery'
 import { Badge, Button, Empty, ErrorMessage, errorText } from '../../components/ui'
 import { community } from '../../services/community'
 import { CommunityMetrics } from './CommunityMetrics'
+import { CommunityAlertsPanel } from './CommunityAlertsPanel'
 import './municipalDashboard.css'
 
 const stats = [
@@ -26,6 +27,7 @@ export function Dashboard() {
       <section className="card profile-form"><h3>Por categoría</h3><Empty>La distribución por categoría estará disponible próximamente.</Empty></section>
     </div>
     <CommunityMetrics municipalityId={id} />
+    <CommunityAlertsPanel municipalityId={id} />
     <section className="card priority-table">
       <div className="card-head"><div><h3>Prioridad comunitaria</h3><p>Incidentes con seguimiento de la comunidad</p></div>
         <Link className="btn secondary" to={paths.incidents}>Ir a incidentes</Link>
