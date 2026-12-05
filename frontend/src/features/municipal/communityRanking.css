@@ -1,0 +1,6 @@
+/* Community ranking: scoped styles, compatible with the existing theme. */
+.community-ranking-list { display: grid; gap: .75rem; }
+.community-ranking-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(100px, auto) auto; align-items: center; gap: .75rem; padding: .85rem 0; border-bottom: 1px solid currentColor; border-bottom-color: color-mix(in srgb, currentColor 15%, transparent); }
+.community-ranking-row p { margin: .3rem 0 0; overflow-wrap: anywhere; }
+.community-ranking-row strong { overflow-wrap: anywhere; }
+@media (max-width: 700px) { .community-ranking-row { grid-template-columns: 1fr; } }

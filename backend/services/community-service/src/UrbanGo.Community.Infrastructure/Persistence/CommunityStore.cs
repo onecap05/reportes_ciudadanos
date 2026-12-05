@@ -122,7 +122,7 @@ public sealed class CommunityStore(NpgsqlDataSource data) : ICommunityStore
     public async Task ApplySnapshotAsync(IncidentCommunitySnapshotV1 m, CancellationToken ct)
     {
         if (m.EventId == Guid.Empty || m.IncidentId == Guid.Empty || m.MunicipalityId == Guid.Empty ||
-            m.Revision <= 0 || m.AuthorIds is null || m.AuthorIds.Length == 0 || m.AuthorIds.Contains(Guid.Empty))
+            m.OccurredAt == default || m.Revision <= 0 || m.AuthorIds is null || m.AuthorIds.Length == 0 || m.AuthorIds.Contains(Guid.Empty))
             throw new ArgumentException("Invalid incident snapshot");
         await using var c = await data.OpenConnectionAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
@@ -150,10 +150,11 @@ public sealed class CommunityStore(NpgsqlDataSource data) : ICommunityStore
         SELECT i.incident_id,i.municipality_id,i.is_open,
           (SELECT count(*)::int FROM community_confirmations v WHERE v.incident_id=i.incident_id) AS score,
           i.priority_revision,
-          EXISTS(SELECT 1 FROM community_confirmations v WHERE v.incident_id=i.incident_id AND v.user_id=@u)
+          EXISTS(SELECT 1 FROM community_confirmations v WHERE v.incident_id=i.incident_id AND v.user_id=@u),
+          @u=ANY(i.author_ids)
         FROM community_incidents i
         """;
-    private static CommunitySummary Read(NpgsqlDataReader r) => new(r.GetGuid(0),r.GetGuid(1),r.GetBoolean(2),r.GetInt32(3),CommunityPriority.Level(r.GetInt32(3)),r.GetInt64(4),r.GetBoolean(5));
+    private static CommunitySummary Read(NpgsqlDataReader r) => new(r.GetGuid(0),r.GetGuid(1),r.GetBoolean(2),r.GetInt32(3),CommunityPriority.Level(r.GetInt32(3)),r.GetInt64(4),r.GetBoolean(5),r.GetBoolean(6));
     public async Task<CommunitySummary?> GetAsync(Guid incident, Guid actor, CancellationToken ct)
     {
         await using var c = await data.OpenConnectionAsync(ct);

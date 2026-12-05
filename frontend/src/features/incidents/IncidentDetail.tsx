@@ -3,7 +3,7 @@ import { Link, useLocation, useParams } from 'react-router-dom'
 import { paths } from '../../app/routes'
 import { useApiQuery } from '../../app/useApiQuery'
 import { Button, Empty, ErrorMessage, errorText } from '../../components/ui'
-import { community } from '../../services/community'
+import { community, communityPriorityLabel } from '../../services/community'
 import { ApiError, useAccount } from '../../services/connectedAccount'
 
 export function IncidentDetail() {
@@ -41,22 +41,26 @@ function CommunityPanel({ id }: { id: string }) {
   if (query.state.status === 'loading') return <Empty>Cargando confirmaciones…</Empty>
   if (query.state.status === 'error') {
     if (query.state.error instanceof ApiError && query.state.error.status === 404) {
-      return <Empty>No hay información comunitaria para este incidente.</Empty>
+      return <><Empty>La información comunitaria todavía no está disponible.</Empty><Button variant="secondary" onClick={query.retry}>Actualizar</Button></>
     }
     return <><ErrorMessage error={errorText(query.state.error)} /><Button variant="secondary" onClick={query.retry}>Reintentar</Button></>
   }
   const value = query.state.data
   return <>
-    <p>{value.confirmations} confirmaciones</p>
+    <p><strong>{value.confirmations}</strong> {value.confirmations === 1 ? 'confirmación' : 'confirmaciones'}</p>
+    <p>Prioridad comunitaria: <strong>{communityPriorityLabel(value.priority)}</strong></p>
+    {value.isAuthor && <p>No puedes confirmar un incidente al que aportaste un reporte.</p>}
+    {!value.isOpen && <p>Este incidente ya no admite confirmaciones.</p>}
+    <Button variant="secondary" disabled={busy} onClick={query.retry}>Actualizar confirmaciones</Button>
     <ErrorMessage error={error} />
-    <Button disabled={busy || value.confirmedByMe || !value.isOpen} onClick={async () => {
+    <Button disabled={busy || value.confirmedByMe || value.isAuthor || !value.isOpen} onClick={async () => {
       setBusy(true)
       setError('')
       try { await community.confirm(id); query.retry() }
       catch (failure) { setError(errorText(failure)) }
       finally { setBusy(false) }
     }}>
-      {value.confirmedByMe ? 'Confirmado' : value.isOpen ? 'Confirmar incidente' : 'Incidente cerrado'}
+      {!value.isOpen ? 'Incidente cerrado' : value.isAuthor ? 'Tu reporte' : value.confirmedByMe ? 'Confirmado' : 'Confirmar incidente'}
     </Button>
   </>
 }

@@ -1,7 +1,7 @@
 using UrbanGo.Shared.Contracts.Events;
 namespace UrbanGo.Community.Application;
 public sealed record CommunitySummary(Guid IncidentId, Guid MunicipalityId, bool IsOpen,
-    int Confirmations, string Priority, long Revision, bool ConfirmedByMe);
+    int Confirmations, string Priority, long Revision, bool ConfirmedByMe, bool IsAuthor);
 // Counts describe confirmations still valid in the projection, not historical attempts.
 public sealed record ParticipationDay(DateOnly Date, long Confirmations);
 public sealed record CommunityMetrics(Guid MunicipalityId, DateOnly From, DateOnly Through,

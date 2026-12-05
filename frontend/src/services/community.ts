@@ -8,7 +8,11 @@ export type CommunitySummary = {
   priority: string
   revision: number
   confirmedByMe: boolean
+  isAuthor: boolean
 }
+
+export const communityPriorityLabel = (priority: string) =>
+  ({ low: 'Baja', medium: 'Media', high: 'Alta' } as Record<string, string>)[priority] ?? 'No disponible'
 
 export type CommunityMetrics = {
   municipalityId: string
