@@ -1,8 +1,70 @@
+using System.Text.Json.Serialization;
+using Microsoft.EntityFrameworkCore;
+using UrbanGo.Incident.Api.Integrations;
+using UrbanGo.Incident.Api.Management;
+using UrbanGo.Incident.Api.Reports;
 using UrbanGo.Incident.Application.Categories;
+using UrbanGo.Incident.Application.Management;
+using UrbanGo.Incident.Application.Reports;
+using UrbanGo.Incident.Domain.Incidents;
+using UrbanGo.Incident.Infrastructure;
+using UrbanGo.Incident.Infrastructure.Evidence;
+using UrbanGo.Incident.Infrastructure.Persistence;
 
-var builder = WebApplication.CreateBuilder(args);
+var migrate = args is ["migrate"];
+var builder = WebApplication.CreateBuilder(migrate ? [] : args);
 builder.Services.AddProblemDetails();
-var app = builder.Build();
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter<IncidentStatus>());
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter<WorkOrderStatus>());
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter<WorkOrderAction>());
+});
+builder.Services.AddIncidentPersistence(builder.Configuration.GetConnectionString("Default")
+    ?? throw new InvalidOperationException("No se configuró la conexión de Incident."));
+builder.Services.AddIncidentMessaging(builder.Configuration);
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<CitizenReports>();
+builder.Services.AddScoped<DuplicateReports>();
+builder.Services.AddScoped<MunicipalWorkflow>();
+var evidenceLimits = new EvidenceLimits(builder.Configuration.GetValue("Evidence:MaxBytes", 10 * 1024 * 1024),
+    builder.Configuration.GetValue("Evidence:MaxPerReport", 3));
+if (evidenceLimits.MaxBytes is < 1 or > 20 * 1024 * 1024 || evidenceLimits.MaxPerReport is < 1 or > 20)
+    throw new InvalidOperationException("Los límites de Evidence están fuera del intervalo admitido.");
+builder.Services.AddSingleton(evidenceLimits);
+builder.Services.AddScoped<EvidenceImageReader>();
+builder.Services.AddScoped<ReportEvidenceAccess>();
+builder.Services.AddScoped<IReportEvidenceAccess>(services => services.GetRequiredService<ReportEvidenceAccess>());
+builder.Services.AddScoped<IOperationalEvidence>(services => services.GetRequiredService<ReportEvidenceAccess>());
+builder.Services.AddSingleton<IEvidenceObjectStore>(services => new S3EvidenceObjectStore(
+    builder.Configuration["ObjectStorage:Endpoint"], builder.Configuration["ObjectStorage:AccessKey"],
+    builder.Configuration["ObjectStorage:SecretKey"],
+    builder.Configuration["ObjectStorage:EvidenceBucket"] ?? "urbango-incident-evidence",
+    services.GetRequiredService<ILogger<S3EvidenceObjectStore>>()));
+builder.Services.AddHostedService<EvidenceCleanupWorker>();
+builder.Services.AddHttpClient<IdentitySessionClient>(http =>
+{
+    http.BaseAddress = new Uri(builder.Configuration["Identity:BaseUrl"] ?? "http://identity-service:8080");
+    http.Timeout = TimeSpan.FromSeconds(5);
+}).ConfigurePrimaryHttpMessageHandler(CreateServiceHandler).RedactLoggedHeaders(["Authorization"]);
+builder.Services.AddHttpClient<ITerritoryValidator, GeospatialTerritoryClient>(http =>
+{
+    http.BaseAddress = new Uri(builder.Configuration["Geospatial:BaseUrl"] ?? "http://geospatial-service:8080");
+    http.Timeout = TimeSpan.FromSeconds(3);
+}).ConfigurePrimaryHttpMessageHandler(CreateServiceHandler);
+builder.Services.AddHttpClient<IDuplicateLookup, GeospatialDuplicateClient>(http =>
+{
+    http.BaseAddress = new Uri(builder.Configuration["Geospatial:BaseUrl"] ?? "http://geospatial-service:8080");
+    http.Timeout = TimeSpan.FromSeconds(4);
+}).ConfigurePrimaryHttpMessageHandler(CreateServiceHandler).RedactLoggedHeaders([GeospatialDuplicateClient.CredentialHeader]);
+await using var app = builder.Build();
+if (migrate)
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<IncidentDbContext>().Database.MigrateAsync();
+    return;
+}
+
 app.UseExceptionHandler();
 
 // Liveness: no comprueba dependencias externas. Readiness se implementará después.
@@ -12,6 +74,11 @@ app.MapGet("/info", () => Results.Ok(new { service = "incident-service", descrip
 // Sugerencias orientativas: el ciudadano elige finalmente la categoría.
 app.MapGet("/categories/suggestions", (string? text) =>
     Results.Ok(new { suggestions = CategorySuggester.Suggest(text) }));
+app.MapCitizenReports();
+app.MapMunicipalWorkflow();
 
-app.Run();
+await app.RunAsync();
+
+static SocketsHttpHandler CreateServiceHandler() => new() { AllowAutoRedirect = false, UseCookies = false };
+
 public partial class Program { }
