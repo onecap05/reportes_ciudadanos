@@ -33,10 +33,10 @@ public static class InboxEndpoints
     }
     public static void MapInbox(this WebApplication app)
     {
-        app.MapGet("/inbox",async Task<IResult>(bool? unreadOnly,int? limit,int? offset,HttpContext ctx,InboxIdentity identity,INotificationStore store,CancellationToken ct)=>{
+        app.MapGet("/inbox",async Task<IResult>(bool? unreadOnly,int? limit,int? offset,Guid? municipalityId,HttpContext ctx,InboxIdentity identity,INotificationStore store,CancellationToken ct)=>{
             var a=await identity.ActorAsync(ctx,ct); if(a is null)return Results.Unauthorized();
-            if(limit is <1 or >100 || offset is <0 or >100000)return Results.BadRequest();
-            return Results.Ok(await store.ListAsync(a.Id,unreadOnly??false,limit??50,offset??0,ct));
+            if(limit is <1 or >100 || offset is <0 or >100000 || municipalityId==Guid.Empty)return Results.BadRequest();
+            return Results.Ok(await store.ListAsync(a.Id,unreadOnly??false,limit??50,offset??0,ct,municipalityId));
         });
         app.MapGet("/inbox/{id:guid}",async Task<IResult>(Guid id,HttpContext ctx,InboxIdentity identity,INotificationStore store,CancellationToken ct)=>{
             var a=await identity.ActorAsync(ctx,ct);if(a is null)return Results.Unauthorized();

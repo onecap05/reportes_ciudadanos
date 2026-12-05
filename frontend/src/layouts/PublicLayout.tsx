@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Bell, Menu } from 'lucide-react'
+import { Menu } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { paths } from '../app/routes'
 import { Logo, ThemeButton } from '../components/ui'
 import { useAccount } from '../services/connectedAccount'
 import { PortalNavigation } from './PortalNavigation'
+import { NotificationBell } from '../components/NotificationBell'
 
 export function PublicLayout() {
   const user = useAccount()
@@ -24,7 +25,7 @@ export function PublicLayout() {
         </nav>
         <div className="top-actions">
           <ThemeButton />
-          {user && <Link className="notification-btn" aria-label="Notificaciones" to={paths.citizenNotes}><Bell size={19} /></Link>}
+          {user && <NotificationBell to={paths.citizenNotes} />}
           {user ? (
             <Link className="avatar-button" aria-label="Mi cuenta" to={paths.account}>
               <span>{user.name[0]}{user.surname[0]}</span>

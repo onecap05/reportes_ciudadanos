@@ -1,5 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Bell } from 'lucide-react'
+import { Link, useLocation } from 'react-router-dom'
+import { notifyInboxChanged } from '../../services/notificationUnread'
+import { paths } from '../../app/routes'
+import './noticeDetail.css'
 import { useMunicipalScope } from '../../app/access'
 import { useApiQuery } from '../../app/useApiQuery'
 import { Button, Empty, ErrorMessage, errorText } from '../../components/ui'
@@ -24,13 +28,19 @@ export function Notifications({ municipalityId, municipal = false }: { municipal
   const [offset, setOffset] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const inbox = useApiQuery(`${account?.id}/${unread}/${offset}`, (signal) =>
-    authed<Notice[]>(`/notifications/inbox?limit=${pageSize}&offset=${offset}&unreadOnly=${unread}`, 'GET', undefined, signal))
+  const [selected, setSelected] = useState<string | null>(null)
+  const inbox = useApiQuery(`${account?.id}/${municipalityId ?? "all"}/${unread}/${offset}`, (signal) =>
+    authed<Notice[]>(`/notifications/inbox?limit=${pageSize}&offset=${offset}&unreadOnly=${unread}${municipalityId ? `&municipalityId=${encodeURIComponent(municipalityId)}` : ""}`, 'GET', undefined, signal))
   const preferences = useApiQuery(account?.id ?? '', (signal) =>
     authed<Preferences>('/notifications/preferences', 'GET', undefined, signal))
   const page = inbox.state.status === 'success' ? inbox.state.data : []
-  const notices = municipalityId ? page.filter((notice) => notice.municipalityId === municipalityId) : page
+  const notices = page
   const unreadIds = notices.filter((notice) => !notice.readAt).map((notice) => notice.id)
+
+  function refreshRead() {
+    inbox.retry()
+    notifyInboxChanged()
+  }
 
   async function change(action: () => Promise<unknown>, refresh: () => void) {
     setBusy(true)
@@ -42,7 +52,7 @@ export function Notifications({ municipalityId, municipal = false }: { municipal
   return <main className={municipal ? 'admin-content' : 'page-shell'}>
     <div className="section-row"><div><h1>Notificaciones</h1><p>Avisos de tu cuenta</p></div>
       <Button variant="secondary" disabled={busy || !unreadIds.length}
-        onClick={() => void change(() => authed('/notifications/inbox/read', 'POST', { ids: unreadIds }), inbox.retry)}>
+        onClick={() => void change(() => authed('/notifications/inbox/read', 'POST', { ids: unreadIds }), refreshRead)}>
         Marcar visibles como leídas
       </Button>
     </div>
@@ -63,33 +73,73 @@ export function Notifications({ municipalityId, municipal = false }: { municipal
     <ErrorMessage error={error} />
     <div className="notification-tabs">
       {[false, true].map((value) => <button key={String(value)} type="button" className={unread === value ? 'active' : ''}
-        aria-pressed={unread === value} onClick={() => { setUnread(value); setOffset(0) }}>
+        aria-pressed={unread === value} onClick={() => { setUnread(value); setOffset(0); setSelected(null) }}>
         {value ? 'Sin leer' : 'Todas'}
       </button>)}
     </div>
+    {selected && <NoticeDetail key={`${account?.id}/${selected}`} id={selected} municipalityId={municipalityId}
+      onClose={() => setSelected(null)} onRead={refreshRead} />}
     {inbox.state.status === 'loading' && <Empty>Cargando notificaciones…</Empty>}
     {inbox.state.status === 'error' && <>
       <ErrorMessage error={errorText(inbox.state.error)} />
       <Button variant="secondary" onClick={inbox.retry}>Reintentar bandeja</Button>
     </>}
     {inbox.state.status === 'success' && <>
-      {!notices.length && <Empty>{municipalityId && page.length ? 'Esta página no contiene avisos del municipio seleccionado.' : 'No hay notificaciones en esta consulta.'}</Empty>}
+      {!notices.length && <Empty>No hay notificaciones en esta consulta.</Empty>}
       <section className="card notification-list">
-        {notices.map((notice) => <article className={notice.readAt ? '' : 'unread'} key={notice.id}>
+        {notices.map((notice) => <article className={notice.readAt ? 'notice-row' : 'notice-row unread'} key={notice.id}>
           <span className="blue"><Bell /></span>
           <div><h3>{notice.title}</h3><p>{notice.message}</p>
             <small>{new Date(notice.createdAt).toLocaleString('es-MX')} · {notice.readAt ? 'Leída' : 'Sin leer'}</small></div>
-          {!notice.readAt && <Button variant="secondary" disabled={busy}
-            onClick={() => void change(() => authed(`/notifications/inbox/${notice.id}/read`, 'PUT'), inbox.retry)}>
-            Marcar como leída
-          </Button>}
+          <div className="notice-actions">
+            <Button variant="secondary" onClick={() => setSelected(notice.id)} aria-expanded={selected === notice.id}>Ver detalle</Button>
+            {!notice.readAt && <Button variant="secondary" disabled={busy}
+              onClick={() => void change(() => authed(`/notifications/inbox/${notice.id}/read`, 'PUT'), refreshRead)}>
+              Marcar como leída
+            </Button>}
+          </div>
         </article>)}
       </section>
       <div className="button-row">
-        {offset > 0 && <Button variant="secondary" onClick={() => setOffset((value) => value - pageSize)}>Anterior</Button>}
+        {offset > 0 && <Button variant="secondary" onClick={() => { setSelected(null); setOffset((value) => value - pageSize) }}>Anterior</Button>}
         {page.length === pageSize && offset + pageSize <= 100000 &&
-          <Button variant="secondary" onClick={() => setOffset((value) => value + pageSize)}>Siguiente</Button>}
+          <Button variant="secondary" onClick={() => { setSelected(null); setOffset((value) => value + pageSize) }}>Siguiente</Button>}
       </div>
     </>}
   </main>
+}
+
+function NoticeDetail({ id, municipalityId, onClose, onRead }: {
+  id: string; municipalityId?: string; onClose: () => void; onRead: () => void
+}) {
+  const { pathname } = useLocation()
+  const query = useApiQuery(id, (signal) => authed<Notice>(`/notifications/inbox/${encodeURIComponent(id)}`, 'GET', undefined, signal))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const panel = useRef<HTMLElement>(null)
+  useEffect(() => { panel.current?.focus() }, [])
+  const notice = query.state.status === 'success' ? query.state.data : null
+  const visible = notice && (!municipalityId || notice.municipalityId === municipalityId)
+  async function mark() {
+    setBusy(true); setError('')
+    try { await authed(`/notifications/inbox/${encodeURIComponent(id)}/read`, 'PUT'); query.retry(); onRead() }
+    catch (failure) { setError(errorText(failure)) }
+    finally { setBusy(false) }
+  }
+  return <section className="card notice-detail" aria-label="Detalle de notificación" tabIndex={-1} ref={panel}>
+    <div className="section-row"><h2>Detalle de notificación</h2><Button variant="secondary" onClick={onClose}>Cerrar detalle</Button></div>
+    {query.state.status === 'loading' && <Empty>Cargando detalle…</Empty>}
+    {query.state.status === 'error' && <><ErrorMessage error={errorText(query.state.error)} /><Button variant="secondary" onClick={query.retry}>Reintentar</Button></>}
+    {notice && !visible && <Empty>El aviso no pertenece al municipio seleccionado.</Empty>}
+    {visible && notice && <>
+      <h3>{notice.title}</h3><p>{notice.message}</p>
+      <p className="notice-detail-meta">{new Date(notice.createdAt).toLocaleString('es-MX')} · {notice.readAt ? 'Leída' : 'Sin leer'}</p>
+      <ErrorMessage error={error} />
+      <div className="notice-actions">
+        <Link className="btn secondary" to={paths.incident(notice.incidentId)} state={{ returnToNotifications: pathname }}>Ver incidente</Link>
+        {notice.kind === 'work-assigned' && <Link className="btn secondary" to={paths.worker}>Mis trabajos</Link>}
+        {!notice.readAt && <Button disabled={busy} onClick={() => void mark()}>Marcar como leída</Button>}
+      </div>
+    </>}
+  </section>
 }

@@ -1,0 +1,13 @@
+/* Keep the existing button geometry and focus styles in every portal. */
+.notification-btn > .notification-unread-dot {
+  position: absolute;
+  inset: 3px 3px auto auto;
+  box-sizing: content-box;
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: #f43f5e;
+  pointer-events: none;
+}

@@ -6,6 +6,7 @@ import { paths } from '../app/routes'
 import { ErrorMessage, Logo, ThemeButton, errorText } from '../components/ui'
 import { logout, useAccount } from '../services/connectedAccount'
 import { PortalNavigation } from './PortalNavigation'
+import { NotificationBell } from '../components/NotificationBell'
 
 const municipalNav = [
   [BarChart3, 'Dashboard', paths.municipal],
@@ -81,7 +82,7 @@ export function MunicipalLayout() {
           <div className="admin-header-actions">
             <Link to={paths.landing} className="portal-home-link"><Home size={17} aria-hidden="true" /> <span>Inicio</span></Link>
             <ThemeButton />
-            <Link to={paths.municipalNotes} className="notification-btn" aria-label="Notificaciones municipales"><Bell /></Link>
+            <NotificationBell to={paths.municipalNotes} municipalityId={scope.id} label="Notificaciones municipales" />
             <Link className="municipal-account-link" aria-label="Mi cuenta" to={paths.account}>
               <span className="avatar" aria-hidden="true">{user?.name[0]}{user?.surname[0]}</span><span className="municipal-account-label">Mi cuenta</span>
             </Link>
@@ -102,12 +103,13 @@ export function ScopeSelect() {
 
 export function WorkerLayout() {
   const user = useAccount()
+  const { id } = useMunicipalScope()
   return (
     <div className="worker-app">
       <header>
         <Logo />
         <ThemeButton />
-        <Link to={paths.workerNotes} className="notification-btn" aria-label="Notificaciones"><Bell /></Link>
+        <NotificationBell to={paths.workerNotes} municipalityId={id} label="Notificaciones de cuadrillas" />
         <Link to={paths.account} className="avatar" aria-label="Mi cuenta">{user?.name[0]}{user?.surname[0]}</Link>
       </header>
       <PortalNavigation includeHome />

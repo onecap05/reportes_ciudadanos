@@ -8,15 +8,20 @@ import { ApiError, useAccount } from '../../services/connectedAccount'
 
 export function IncidentDetail() {
   const { folio = '' } = useParams()
-  const { pathname } = useLocation()
+  const { pathname, state } = useLocation()
   const user = useAccount()
+  const returnTo = (state as { returnToNotifications?: string } | null)?.returnToNotifications
+  const notificationPaths = [paths.citizenNotes, paths.municipalNotes, paths.workerNotes]
+  const backToInbox = !!user && typeof returnTo === 'string' && notificationPaths.includes(returnTo)
   const id = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(folio) ? folio : ''
   return (
     <main className="page-shell">
-      <Link to={paths.map}>Volver al mapa</Link>
+      <div className="button-row">
+        {backToInbox && <Link className="btn secondary" to={returnTo!}>Volver a notificaciones</Link>}
+        <Link className="btn secondary" to={paths.map}>Volver al mapa</Link>
+      </div>
       <h1>Detalle del incidente</h1>
       <section className="card profile-form">
-        {id && <p>Referencia {id}</p>}
         <Empty>La ficha del reporte, su evidencia y su historial estarán disponibles próximamente.</Empty>
       </section>
       {id && <section className="card profile-form">

@@ -1,0 +1,14 @@
+/* Notification-specific layout; existing theme tokens are inherited. */
+.notice-detail { padding: 1.25rem; margin: 1rem 0; min-width: 0; overflow-wrap: anywhere; }
+.notice-detail h2, .notice-detail h3 { margin: 0 0 .65rem; }
+.notice-detail p { margin: .65rem 0; line-height: 1.5; }
+.notice-detail-meta { font-size: .9rem; color: var(--muted); }
+.notification-list article.notice-row { display: grid; grid-template-columns: 42px minmax(0,1fr) minmax(0,auto); gap: 14px; align-items: center; padding: 18px; cursor: default; }
+.notification-list article.notice-row > div { min-width: 0; overflow-wrap: anywhere; }
+.notification-list article.notice-row h3 { font-size: 1rem; }
+.notification-list article.notice-row p { font-size: .95rem; line-height: 1.5; }
+.notification-list article.notice-row small { font-size: .875rem; line-height: 1.5; }
+.notice-detail .notice-actions, .notification-list article.notice-row > .notice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; min-width: 0; }
+.notification-list article.notice-row > .notice-actions { justify-content: flex-end; max-width: 24rem; }
+.notice-actions .btn { white-space: normal; text-align: center; }
+@media (max-width: 760px) { .notification-list article.notice-row { grid-template-columns: 38px minmax(0,1fr); padding: 14px; } .notification-list article.notice-row > .notice-actions { grid-column: 1 / -1; justify-content: flex-start; } .notice-detail .section-row { flex-wrap: wrap; } }

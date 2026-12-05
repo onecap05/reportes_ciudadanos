@@ -32,10 +32,10 @@ public sealed class NotificationStore(NpgsqlDataSource data) : INotificationStor
     private const string Columns="id,incident_id,municipality_id,kind,title,message,created_at,read_at";
     private static NotificationItem Read(NpgsqlDataReader r)=>new(r.GetGuid(0),r.GetGuid(1),r.GetGuid(2),r.GetString(3),r.GetString(4),r.GetString(5),
         r.GetFieldValue<DateTimeOffset>(6),r.IsDBNull(7)?null:r.GetFieldValue<DateTimeOffset>(7));
-    public async Task<IReadOnlyList<NotificationItem>> ListAsync(Guid user,bool unreadOnly,int limit,int offset,CancellationToken ct)
+    public async Task<IReadOnlyList<NotificationItem>> ListAsync(Guid user,bool unreadOnly,int limit,int offset,CancellationToken ct,Guid? municipalityId=null)
     {
         await using var c=await data.OpenConnectionAsync(ct);
-        await using var cmd=Cmd(c,null,$"SELECT {Columns} FROM notifications WHERE user_id=@u AND (NOT @unread OR read_at IS NULL) ORDER BY created_at DESC,id LIMIT @lim OFFSET @off",("u",user),("unread",unreadOnly),("lim",limit),("off",offset));
+        await using var cmd=Cmd(c,null,$"SELECT {Columns} FROM notifications WHERE user_id=@u AND (NOT @scoped OR municipality_id=@m) AND (NOT @unread OR read_at IS NULL) ORDER BY created_at DESC,id LIMIT @lim OFFSET @off",("u",user),("scoped",municipalityId.HasValue),("m",municipalityId.GetValueOrDefault()),("unread",unreadOnly),("lim",limit),("off",offset));
         await using var r=await cmd.ExecuteReaderAsync(ct);
         var result=new List<NotificationItem>(); while(await r.ReadAsync(ct)) result.Add(Read(r)); return result;
     }

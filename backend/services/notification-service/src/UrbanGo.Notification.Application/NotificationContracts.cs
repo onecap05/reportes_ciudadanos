@@ -6,7 +6,7 @@ public sealed record NotificationPreferences(bool StatusUpdates);
 public interface INotificationStore
 {
     Task ApplyAsync(IncidentNotificationRequestedV1 evt,CancellationToken ct);
-    Task<IReadOnlyList<NotificationItem>> ListAsync(Guid user,bool unreadOnly,int limit,int offset,CancellationToken ct);
+    Task<IReadOnlyList<NotificationItem>> ListAsync(Guid user,bool unreadOnly,int limit,int offset,CancellationToken ct,Guid? municipalityId=null);
     Task<NotificationItem?> GetAsync(Guid user,Guid id,CancellationToken ct);
     Task<int> MarkReadAsync(Guid user,Guid[] ids,CancellationToken ct);
     Task<NotificationPreferences> PreferencesAsync(Guid user,CancellationToken ct);
