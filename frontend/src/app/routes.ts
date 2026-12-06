@@ -11,6 +11,7 @@ export const paths = {
   citizen: '/ciudadano',
   report: '/ciudadano/reportar',
   reports: '/ciudadano/reportes',
+  citizenReport: (id: string) => `/ciudadano/reportes/${encodeURIComponent(id)}`,
   citizenNotes: '/ciudadano/notificaciones',
   citizenProfile: '/ciudadano/perfil',
   municipal: '/municipio',

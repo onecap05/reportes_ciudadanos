@@ -170,6 +170,7 @@ function CitizenWizard() {
       </li>)}</ul>}
       {!busy && photos.some((item) => item.state === 'error') && <Button variant="secondary" onClick={() => void retryPhotos(report.id)}>Reintentar fotografías</Button>}
       <div className="button-row">
+        <Link className="btn secondary" to={paths.citizenReport(report.id)}>Ver reporte</Link>
         <Link className="btn primary" to={paths.reports}>Mis reportes</Link>
       </div>
     </section>

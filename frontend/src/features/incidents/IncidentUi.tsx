@@ -1,0 +1,84 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { useApiQuery } from '../../app/useApiQuery'
+import { Badge, Button, Empty, ErrorMessage, errorText } from '../../components/ui'
+import { incidentStatuses, type Evidence, type IncidentStatus } from '../../services/incidents'
+
+const tones: Record<IncidentStatus, string> = {
+  Pending: 'gray', InReview: 'violet', Assigned: 'blue', InProgress: 'orange',
+  Resolved: 'green', Rejected: 'red', Cancelled: 'gray',
+}
+const extensions: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
+const format = new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short' })
+
+export function StatusBadge({ status }: { status: IncidentStatus }) {
+  return <Badge tone={tones[status]}>{incidentStatuses[status]}</Badge>
+}
+
+export function IncidentDate({ value }: { value: string }) {
+  return <time dateTime={value}>{format.format(new Date(value))}</time>
+}
+
+export function QueryContent<T>({ query, loading, children }: {
+  query: ReturnType<typeof useApiQuery<T>>; loading: string; children: (data: T) => ReactNode
+}) {
+  if (query.state.status === 'loading') return <Empty>{loading}</Empty>
+  if (query.state.status === 'error') return <>
+    <ErrorMessage error={errorText(query.state.error)} />
+    <Button variant="secondary" onClick={query.retry}>Reintentar</Button>
+  </>
+  return <>{children(query.state.data)}</>
+}
+
+export function PageControls({ offset, next, move, limit = 20 }: {
+  offset: number; next: number | null; move: (offset: number) => void; limit?: number
+}) {
+  if (!offset && next === null) return null
+  return <nav className="button-row" aria-label="Paginación">
+    <Button variant="secondary" disabled={offset === 0} onClick={() => move(Math.max(0, offset - limit))}>Anterior</Button>
+    <span>Página {Math.floor(offset / limit) + 1}</span>
+    <Button variant="secondary" disabled={next === null} onClick={() => { if (next !== null) move(next) }}>Siguiente</Button>
+  </nav>
+}
+
+export function PhotoList({ items, download }: {
+  items: Evidence[]; download: (id: string, signal: AbortSignal) => Promise<Blob>
+}) {
+  if (!items.length) return <Empty>Este reporte no tiene fotografías.</Empty>
+  return <ul className="evidence-grid">{items.map((item) => <Photo key={item.id} item={item} download={download} />)}</ul>
+}
+
+function Photo({ item, download }: { item: Evidence; download: (id: string, signal: AbortSignal) => Promise<Blob> }) {
+  const [open, setOpen] = useState(false)
+  return <li>
+    <p>{item.originalName}</p>
+    {open ? <PhotoRequest item={item} download={download} />
+      : <Button variant="secondary" aria-label={'Ver fotografía ' + item.originalName} onClick={() => setOpen(true)}>Ver foto</Button>}
+    {open && <Button variant="secondary" onClick={() => setOpen(false)}>Ocultar foto</Button>}
+  </li>
+}
+
+function PhotoRequest({ item, download }: { item: Evidence; download: (id: string, signal: AbortSignal) => Promise<Blob> }) {
+  const query = useApiQuery(item.id, async (signal) => {
+    const blob = await download(item.id, signal)
+    if (!Object.hasOwn(extensions, blob.type)) throw new Error('El servicio no devolvió una fotografía compatible.')
+    return blob
+  })
+  return <QueryContent query={query} loading="Cargando fotografía…">
+    {(blob) => <PhotoPreview file={blob} name={item.originalName} />}
+  </QueryContent>
+}
+
+function PhotoPreview({ file, name }: { file: Blob; name: string }) {
+  const [preview, setPreview] = useState<{ file: Blob; url: string }>()
+  useEffect(() => {
+    const url = URL.createObjectURL(file)
+    setPreview({ file, url })
+    return () => URL.revokeObjectURL(url)
+  }, [file])
+  if (preview?.file !== file) return <Empty>Preparando fotografía…</Empty>
+  return <>
+    <img src={preview.url} alt={'Evidencia: ' + name} />
+    <a className="text-action" href={preview.url} download={(name.replace(/\.[^.]*$/, '') || 'foto') + '.' + extensions[file.type]}
+      aria-label={'Descargar fotografía ' + name}>Descargar</a>
+  </>
+}

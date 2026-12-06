@@ -11,7 +11,7 @@ import { Auth } from './features/auth/Auth'
 import { Profile } from './features/auth/Profile'
 import { ConnectedExploreMap } from './features/geospatial/ConnectedExploreMap'
 import { MunicipalMap, Zones } from './features/municipal/Zones'
-import { CitizenHome, MyReports } from './features/incidents/CitizenReports'
+import { CitizenHome, CitizenReportDetail, MyReports } from './features/incidents/CitizenReports'
 import { IncidentDetail } from './features/incidents/IncidentDetail'
 import { ReportWizard } from './features/incidents/ReportWizard'
 import { Dashboard } from './features/municipal/Dashboard'
@@ -53,6 +53,7 @@ export default function App() {
             <Route path={paths.account} element={<Profile />} />
             <Route path={paths.citizen} element={<CitizenHome />} />
             <Route path={paths.reports} element={<MyReports />} />
+            <Route path={paths.reports + '/:id'} element={<CitizenReportDetail />} />
             <Route path={paths.citizenNotes} element={<Notifications />} />
             <Route path={paths.citizenProfile} element={<Profile />} />
           </Route>
