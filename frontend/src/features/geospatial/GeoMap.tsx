@@ -26,6 +26,7 @@ type Props = {
   selected?: GeoPosition
   focus?: { center: GeoPosition; zoom: number }
   onSelect?: (id: string) => void
+  onPointSelect?: (position: GeoPosition) => void
   onViewportChange?: (viewport: GeoViewport) => void
 }
 
@@ -90,6 +91,7 @@ export default function GeoMap(props: Props) {
         fitBoundsOptions: { maxZoom: 16 }, trackUserLocation: false })
       view.addControl(gps, 'top-right')
       gps.on('geolocate', () => setGpsError(''))
+      gps.on('geolocate', (event) => latest.current.onPointSelect?.([event.coords.longitude, event.coords.latitude]))
       gps.on('error', () => setGpsError('No se pudo obtener tu ubicación. Revisa el permiso de localización.'))
     }
 
@@ -132,6 +134,7 @@ export default function GeoMap(props: Props) {
       setLoaded(true)
     })
     if (interactive) {
+      view.on('click', (event) => latest.current.onPointSelect?.(event.lngLat.wrap().toArray()))
       view.on('click', 'incident-points', (event) => {
         const id = event.features?.[0]?.properties.incidentId
         if (typeof id === 'string') latest.current.onSelect?.(id)

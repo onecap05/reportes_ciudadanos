@@ -3,6 +3,7 @@ import { apiBase } from './http'
 
 type Grant = { accessToken: string; expiresIn: number; userId: string; sessionId: string }
 type Session = Grant & { expiresAt: number }
+type RequestOptions = { idempotencyKey?: string; response?: 'blob' }
 export type MunicipalRole = 'municipal' | 'worker'
 export type RoleAssignment = { municipalityId: string; role: MunicipalRole }
 export type Profile = {
@@ -92,7 +93,9 @@ export function clearSession() {
 
 async function send<T>(
   path: string, method = 'GET', data?: unknown, token?: string, signal?: AbortSignal,
+  options?: RequestOptions,
 ): Promise<T> {
+  const multipart = data instanceof FormData
   let response: Response
   try {
     response = await fetch(apiBase + path, {
@@ -102,24 +105,26 @@ async function send<T>(
       ...(path.startsWith('/identity/browser/') ? { mode: 'same-origin' as const } : {}),
       signal,
       headers: {
-        Accept: 'application/json',
+        Accept: options?.response === 'blob' ? 'image/jpeg, image/png, image/webp, application/problem+json' : 'application/json',
         ...(path.startsWith('/identity/browser/') ? { 'X-UrbanGo-Browser': '1' } : {}),
-        ...(data === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(data === undefined || multipart ? {} : { 'Content-Type': 'application/json' }),
+        ...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+      ...(data === undefined ? {} : { body: multipart ? data : JSON.stringify(data) }),
     })
   } catch (error) {
     if (signal?.aborted) throw error
     throw new Error('No se pudo conectar con UrbanGo.')
   }
+  if (response.ok && options?.response === 'blob') return await response.blob() as T
   const content = await response.text()
   let parsed: unknown = null
   if (content && response.headers.get('content-type')?.includes('json')) {
     try { parsed = JSON.parse(content) } catch { /* Handle invalid response below. */ }
   }
   if (!response.ok) {
-    const problem = parsed as { message?: string; errors?: Record<string, string[]> } | null
+    const problem = parsed as { title?: string; message?: string; errors?: Record<string, string[]> } | null
     const details = problem?.errors ? Object.values(problem.errors).flat().join(' ') : ''
     const messages: Record<number, string> = {
       401: 'La sesión ya no es válida. Inicia sesión nuevamente.',
@@ -127,6 +132,7 @@ async function send<T>(
       429: 'Demasiadas solicitudes. Intenta más tarde.',
     }
     throw new ApiError(response.status, details || problem?.message || messages[response.status]
+      || (path.startsWith('/incidents/') ? problem?.title : undefined)
       || `El servicio respondió con un error (${response.status}).`)
   }
   if (parsed === null && response.status !== 204) throw new Error('Respuesta inesperada del servicio.')
@@ -170,12 +176,13 @@ async function active(): Promise<Session> {
   return promise
 }
 
-export async function authed<T>(path: string, method = 'GET', data?: unknown, signal?: AbortSignal): Promise<T> {
+export async function authed<T>(path: string, method = 'GET', data?: unknown, signal?: AbortSignal,
+  options?: RequestOptions): Promise<T> {
   const revision = sessionRevision
   const current = await active()
   if (sessionRevision !== revision) throw new ApiError(401, 'La sesión cambió.')
   try {
-    const value = await send<T>(path, method, data, current.accessToken, signal)
+    const value = await send<T>(path, method, data, current.accessToken, signal, options)
     if (sessionRevision !== revision) throw new ApiError(401, 'La sesión cambió.')
     return value
   } catch (error) {

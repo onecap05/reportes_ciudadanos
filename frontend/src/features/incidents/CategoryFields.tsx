@@ -77,6 +77,7 @@ export function CategoryFields({
       {error && (
         <button
           className="text-action"
+          type="button"
           onClick={() => setRetry((value) => value + 1)}
         >
           Reintentar sugerencias
@@ -94,6 +95,7 @@ export function CategoryFields({
           </div>
           {isCategory(item.code) && (
             <button
+              type="button"
               className={category === item.code ? 'selected' : ''}
               onClick={() => onCategory(item.code as Category)}
             >
