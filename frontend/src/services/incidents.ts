@@ -45,6 +45,9 @@ export type OrderActivity = {
 }
 export type MunicipalDecision = 'InReview' | 'Rejected' | 'Cancelled' | 'Resolved'
 type RevisionInput = { revision: number; observation?: string }
+export type WorkUpdate = RevisionInput & (
+  { action: 'start' | 'complete' } | { action: 'progress'; progress: number }
+)
 
 const segment = encodeURIComponent
 const reports = '/incidents/reports'
@@ -55,6 +58,7 @@ const post = <T>(path: string, input: unknown) => authed<T>(path, 'POST', input)
 const municipal = (municipality: string) => '/incidents/municipalities/' + segment(municipality)
 const municipalIncident = (municipality: string, id: string) => municipal(municipality) + '/incidents/' + segment(id)
 const order = (scope: string, id: string) => scope + '/orders/' + segment(id)
+const worker = (municipality: string) => '/incidents/worker/municipalities/' + segment(municipality)
 const orderPage = (offset: number, status?: OrderStatus, limit = 20) =>
   new URLSearchParams({ offset: String(offset), limit: String(limit), ...(status ? { status } : {}) })
 
@@ -110,4 +114,20 @@ export const municipalIncidents = {
       offset = page.nextOffset
     }
   },
+}
+
+export const workerIncidents = {
+  list: (municipality: string, history: boolean, offset: number, signal: AbortSignal,
+    status?: OrderStatus, limit = 20) =>
+    read<Page<WorkOrder>>(`${worker(municipality)}/orders${history ? '/history' : ''}?${orderPage(offset, status, limit)}`, signal),
+  order: (municipality: string, id: string, signal: AbortSignal) =>
+    read<OrderDetails>(order(worker(municipality), id), signal),
+  activity: (municipality: string, id: string, offset: number, signal: AbortSignal) =>
+    read<Page<OrderActivity>>(`${order(worker(municipality), id)}/activity?offset=${offset}`, signal),
+  evidence: (municipality: string, id: string, offset: number, signal: AbortSignal) =>
+    read<Page<Evidence>>(`${order(worker(municipality), id)}/evidence?offset=${offset}`, signal),
+  photo: (municipality: string, id: string, evidenceId: string, signal: AbortSignal) =>
+    binary(`${order(worker(municipality), id)}/evidence/${segment(evidenceId)}`, signal),
+  update: (municipality: string, id: string, { action, ...input }: WorkUpdate) =>
+    post<WorkOrder>(`${order(worker(municipality), id)}/${action}`, input),
 }
