@@ -1,5 +1,5 @@
 import type { Category } from '../types/civic'
-import { authed } from './connectedAccount'
+import { authed, type Staff } from './connectedAccount'
 
 export const incidentStatuses = {
   Pending: 'Pendiente', InReview: 'En revisión', Assigned: 'Asignado', InProgress: 'En atención',
@@ -21,15 +21,42 @@ export type Evidence = {
   id: string; reportId: string; originalName: string; mimeType: string; size: number; createdAt: string
 }
 export type Page<T> = { items: T[]; nextOffset: number | null }
-export type EvidenceSource = {
-  download: (id: string, signal: AbortSignal) => Promise<Blob>
+export type IncidentSummary = ReportLocation & {
+  id: string; municipalityId: string; status: IncidentStatus; createdAt: string; updatedAt: string; revision: number
 }
+export type AssociatedReport = Pick<CitizenReport, 'id' | 'folio' | 'title' | 'description' | 'createdAt'>
+export type StatusChange = {
+  id: string; incidentId: string; previousStatus: IncidentStatus; newStatus: IncidentStatus
+  actorId: string | null; occurredAt: string; observation: string | null; incidentRevision: number | null
+}
+export const orderStatuses = {
+  Assigned: 'Asignada', InProgress: 'En atención', Completed: 'Finalizada', Cancelled: 'Cancelada',
+} as const
+export type OrderStatus = keyof typeof orderStatuses
+export type WorkOrder = {
+  id: string; incidentId: string; municipalityId: string; workerId: string; assignedBy: string
+  status: OrderStatus; progress: number; assignedAt: string; startedAt: string | null; finishedAt: string | null
+  updatedAt: string; revision: number
+}
+export type OrderDetails = { order: WorkOrder; incident: IncidentSummary }
+export type OrderActivity = {
+  id: string; orderId: string; revision: number; action: 'Assigned' | 'Started' | 'Progress' | 'Completed' | 'Cancelled'
+  actorId: string; occurredAt: string; progress: number; observation: string | null
+}
+export type MunicipalDecision = 'InReview' | 'Rejected' | 'Cancelled' | 'Resolved'
+type RevisionInput = { revision: number; observation?: string }
 
 const segment = encodeURIComponent
 const reports = '/incidents/reports'
 const report = (id: string) => reports + '/' + segment(id)
 const read = <T>(path: string, signal: AbortSignal) => authed<T>(path, 'GET', undefined, signal)
 const binary = (path: string, signal: AbortSignal) => authed<Blob>(path, 'GET', undefined, signal, { response: 'blob' })
+const post = <T>(path: string, input: unknown) => authed<T>(path, 'POST', input)
+const municipal = (municipality: string) => '/incidents/municipalities/' + segment(municipality)
+const municipalIncident = (municipality: string, id: string) => municipal(municipality) + '/incidents/' + segment(id)
+const order = (scope: string, id: string) => scope + '/orders/' + segment(id)
+const orderPage = (offset: number, status?: OrderStatus, limit = 20) =>
+  new URLSearchParams({ offset: String(offset), limit: String(limit), ...(status ? { status } : {}) })
 
 export const citizenIncidents = {
   duplicates: (location: ReportLocation, signal: AbortSignal) =>
@@ -47,4 +74,40 @@ export const citizenIncidents = {
   evidence: (id: string, signal: AbortSignal) => read<{ items: Evidence[] }>(report(id) + '/evidence', signal),
   photo: (id: string, evidenceId: string, signal: AbortSignal) =>
     binary(`${report(id)}/evidence/${segment(evidenceId)}`, signal),
+}
+
+export const municipalIncidents = {
+  list: (municipality: string, filters: URLSearchParams, signal: AbortSignal) =>
+    read<Page<IncidentSummary>>(municipal(municipality) + '/incidents?' + filters, signal),
+  detail: (municipality: string, id: string, signal: AbortSignal) =>
+    read<IncidentSummary>(municipalIncident(municipality, id), signal),
+  reports: (municipality: string, id: string, offset: number, signal: AbortSignal) =>
+    read<Page<AssociatedReport>>(`${municipalIncident(municipality, id)}/reports?offset=${offset}`, signal),
+  history: (municipality: string, id: string, offset: number, signal: AbortSignal) =>
+    read<Page<StatusChange>>(`${municipalIncident(municipality, id)}/history?offset=${offset}`, signal),
+  evidence: (municipality: string, id: string, reportId: string, signal: AbortSignal) =>
+    read<Page<Evidence>>(`${municipalIncident(municipality, id)}/reports/${segment(reportId)}/evidence`, signal),
+  photo: (municipality: string, id: string, reportId: string, evidenceId: string, signal: AbortSignal) =>
+    binary(`${municipalIncident(municipality, id)}/reports/${segment(reportId)}/evidence/${segment(evidenceId)}`, signal),
+  staff: (municipality: string, signal: AbortSignal) =>
+    read<Staff[]>('/identity/municipalities/' + segment(municipality) + '/staff', signal),
+  status: (municipality: string, id: string, input: RevisionInput & { status: MunicipalDecision }) =>
+    post<IncidentSummary>(municipalIncident(municipality, id) + '/status', input),
+  assign: (municipality: string, id: string, input: RevisionInput & { workerId: string }) =>
+    post<WorkOrder>(municipalIncident(municipality, id) + '/orders', input),
+  orders: (municipality: string, offset: number, status: OrderStatus | undefined, signal: AbortSignal, limit = 20) =>
+    read<Page<WorkOrder>>(municipal(municipality) + '/orders?' + orderPage(offset, status, limit), signal),
+  order: (municipality: string, id: string, signal: AbortSignal) =>
+    read<OrderDetails>(order(municipal(municipality), id), signal),
+  activity: (municipality: string, id: string, offset: number, signal: AbortSignal) =>
+    read<Page<OrderActivity>>(`${order(municipal(municipality), id)}/activity?offset=${offset}`, signal),
+  async completedOrder(municipality: string, incidentId: string, signal: AbortSignal): Promise<WorkOrder | undefined> {
+    let offset: number | null = 0
+    while (offset !== null) {
+      const page = await municipalIncidents.orders(municipality, offset, 'Completed', signal, 100)
+      const matching = page.items.find((item) => item.incidentId === incidentId)
+      if (matching) return matching
+      offset = page.nextOffset
+    }
+  },
 }
