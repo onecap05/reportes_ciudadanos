@@ -51,7 +51,7 @@ export function IncidentsAdmin() {
   return <main className="admin-content">
     <div className="admin-toolbar"><div><h2>Bandeja de incidentes</h2><p>Revisa reportes y asigna reparaciones.</p></div></div>
     <section className="card incident-list-panel">
-      <form key={serialized} className="admin-filters civic-filters" onSubmit={filter}>
+      <form key={serialized} className="admin-filters civic-filters incident-filters" onSubmit={filter}>
         <label>Folio<input name="folio" defaultValue={search.get('folio') ?? ''} placeholder="Buscar por folio" maxLength={64} /></label>
         <label>Estado<select name="status" defaultValue={search.get('status') ?? ''}>
           <option value="">Todos los estados</option>
@@ -177,7 +177,7 @@ function IncidentActions({ incident, refresh }: { incident: IncidentSummary; ref
     finally { setBusy(false) }
   }
 
-  return <section aria-busy={busy}>
+  return <section className="incident-workflow-controls" aria-busy={busy}>
     <h3>Gestión</h3>
     {status === 'InProgress' && <QueryContent query={completion} loading="Comprobando la orden de trabajo…">
       {(work) => work ? <p>Orden finalizada. <Link to={paths.order(work.id)}>Consultar orden</Link></p>

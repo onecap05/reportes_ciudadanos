@@ -181,7 +181,7 @@ function CitizenWizard() {
       aria-current={index === step ? 'step' : undefined} key={label}>
       <span>{index + 1}</span><small>{label}</small>
     </div>)}</div>
-    <form className="wizard-body" onSubmit={advance}>
+    <form className="wizard-body incident-report-form" onSubmit={advance}>
       <div className="form-section">
         <h2 ref={heading} tabIndex={-1}>{steps[step]}</h2>
         {step === 0 && <>
@@ -226,7 +226,7 @@ function CitizenWizard() {
             <p>Puedes enviar un incidente nuevo. Incident validará la ubicación al recibirlo.</p>
           </>}
           {duplicates.state.status === 'success' && (duplicates.state.data.candidates.length === 0
-            ? <Empty>No hay coincidencias en esta ubicación.</Empty> : <fieldset>
+            ? <Empty>No hay coincidencias en esta ubicación.</Empty> : <fieldset className="incident-candidate-options">
               <legend>¿Qué problema quieres reportar?</legend>
               <label><input type="radio" name="candidate" checked={!choice} onChange={() => setChoice('')} /> Un incidente nuevo</label>
               {duplicates.state.data.candidates.map((candidate) => <label key={candidate.incidentId}>

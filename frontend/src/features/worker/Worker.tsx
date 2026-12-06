@@ -135,7 +135,7 @@ function WorkerActions({ municipality, order, refresh }: { municipality: string;
     void update(working ? 'progress' : 'start')
   }
 
-  return <form onSubmit={submit} aria-busy={busy}>
+  return <form className="incident-workflow-controls" onSubmit={submit} aria-busy={busy}>
     <h3>{working ? 'Registrar avance' : 'Iniciar atención'}</h3>
     {working && <label>Avance (%)
       <input required type="number" min={order.progress} max={99} step={1} value={progress}

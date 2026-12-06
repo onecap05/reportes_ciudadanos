@@ -23,7 +23,7 @@ Crea una cuenta, abre en Mailpit el correo de verificación, introduce el códig
 
 En una instalación nueva, la primera cuenta administradora requiere una asignación operativa previa. El registro público crea cuentas ciudadanas.
 
-Los tokens de Identity se mantienen en memoria y se renuevan con el endpoint de refresco mientras la aplicación permanece abierta. Recargar la página completa exige iniciar sesión otra vez. La preferencia de tema claro u oscuro se guarda en el navegador.
+Identity guarda la sesión persistente en una cookie HttpOnly. El frontend restaura la sesión al recargar mediante `/identity/browser/refresh` en el mismo origen y conserva el token de acceso en memoria. Las solicitudes privadas de Incident reutilizan el cliente autenticado de Identity. La preferencia de tema claro u oscuro se guarda en el navegador.
 
 ## Funciones disponibles
 
@@ -32,11 +32,22 @@ Los tokens de Identity se mantienen en memoria y se renuevan con el endpoint de 
 - **Sugerencias de categorías**. Disponibles desde el portal público y el primer paso de Crear reporte.
 - **Notificaciones**. Bandeja paginada, filtro de no leídas, marcado individual y colectivo de elementos visibles, y preferencias de avisos. La bandeja municipal y de cuadrillas filtra las páginas por municipio.
 - **Comunidad**. Los detalles consultan el resumen de Community por UUID y habilitan la confirmación según el resultado del servicio. El dashboard consulta el ranking del municipio autorizado.
+- **Crear reporte**. Selecciona un punto en MapLibre, usa la ubicación del dispositivo o introduce coordenadas. Incident valida el punto y devuelve posibles coincidencias. El ciudadano decide si vincula el reporte o registra un incidente nuevo. El folio se muestra tras guardar el reporte. Las fotografías se envían como archivos multipart a Incident y sus reintentos reutilizan el reporte ya guardado.
+- **Seguimiento ciudadano**. Actividad reciente, Mis reportes paginado, filtro de folio en la página visible, detalle propio y fotografías privadas. El seguimiento muestra la fecha de alta y el estado actual.
+- **Municipio**. Bandeja con filtros de estado, categoría, folio y fecha, reportes asociados, evidencias e historial. La revisión permite asignar a trabajadores habilitados en Identity, rechazar o cancelar con motivo y resolver una vez que la orden figure finalizada.
+- **Cuadrillas**. Órdenes asignadas e historial, bitácora, fotos autorizadas, inicio, avance y finalización. Completar el trabajo deja el incidente pendiente de resolución municipal.
 
 ## Funciones pendientes
 
-Incident todavía debe publicar sus eventos y exponer la creación, el listado y el detalle de reportes. La ficha pública, Mis reportes, el asistente de creación, la revisión y deduplicación municipal, las estadísticas de reportes, las órdenes y su evidencia, la gestión de cuadrillas y la configuración operativa conservan sus pantallas. Presentan su disponibilidad sin ejecutar operaciones pendientes. Un resultado vacío de una API tiene su propio mensaje.
+El historial de transiciones está disponible en la API municipal. El detalle privado ciudadano devuelve el estado actual y carece de un endpoint de historial. La carga de evidencias operativas de reparación y la gestión de integrantes de cuadrillas siguen pendientes de sus respectivos endpoints. El portal de cuadrillas puede consultar las fotografías ciudadanas autorizadas de sus órdenes. La ficha pública conserva la información comunitaria que permite la API.
 
 ## Compilación
 
-Desde `frontend`, ejecuta `npm exec tsc -- --noEmit` y `npm run build`. El build queda en `frontend/dist`. El servidor debe servir `index.html` en las rutas de React Router y encaminar `/api` al Gateway. El fondo del mapa usa WebGL2 y el proveedor [OpenFreeMap](https://openfreemap.org/quick_start/).
+Desde `frontend`, ejecuta `npm exec tsc -- -b`, `npm run build` y `npm test`. Las pruebas de contratos usan respuestas controladas en el proceso de prueba y verifican rutas, sesión, claves idempotentes, multipart, binarios y errores. Pueden ejecutarse sin Docker ni secretos. El build queda en `frontend/dist`. El servidor debe servir `index.html` en las rutas de React Router y encaminar `/api` al Gateway. El fondo del mapa usa WebGL2 y OpenFreeMap. [Documentación de OpenFreeMap](https://openfreemap.org/quick_start/)
+
+### Integración pendiente de ejecutar con el entorno coordinado
+
+- En un navegador con el Gateway actualizado, verificar registro, correo de verificación, inicio de sesión y restauración tras recargar. Este flujo depende de la configuración vigente de Identity, SMTP y `MAIL_PROTECTION_KEY`.
+- Con una cuenta ciudadana verificada, crear un reporte en un municipio activo, comprobar una ubicación fuera de cobertura, vincular una coincidencia elegida explícitamente y comprobar un reintento con la misma clave. Verificar folio, listado, detalle, fotografías y rechazo de lectura con otra cuenta. Requiere Incident, PostgreSQL, Geospatial y MinIO.
+- Con cuentas de municipio y cuadrilla, verificar filtros, aislamiento entre municipios, asignación, inicio, actualización de avance, finalización y resolución. Verificar la recuperación de errores y los conflictos de revisión. Requiere el Gateway, Identity e Incident actualizados.
+- Comprobar la proyección y los avisos tras las operaciones reales, con RabbitMQ, Geospatial, Community y Notification operativos. Revisar también navegación por teclado, foco del asistente, diálogos y mapa en escritorio y móvil, con tema claro y oscuro.

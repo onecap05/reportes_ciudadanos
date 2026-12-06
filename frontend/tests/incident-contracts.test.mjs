@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { createServer } from 'vite'
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+const report = '4ac62204-75ff-47aa-91da-ca78d1c5b662'
+const incident = '6bdd34cc-0071-4a56-a000-6dc3a5397c71'
+const municipality = 'df8e7669-8af0-4546-a9e9-a5b4bdc7764d'
+const order = '61b6417e-78ae-485c-a929-e31630e7274d'
+const photo = 'fe98353d-432e-462c-ae3c-b14e11d7188f'
+const user = '1846e37a-2ee3-4778-92ff-44601d34b1f9'
+const key = '2a1eeb67-5da8-475d-99d5-665a780e4819'
+const point = { categoryCode: 'pothole', latitude: 19.53, longitude: -96.92 }
+const signal = new AbortController().signal
+
+test('El cliente de Incident respeta el transporte y las rutas del Gateway', async (t) => {
+  const server = await createServer({
+    root,
+    configFile: false,
+    envFile: false,
+    optimizeDeps: { noDiscovery: true, include: [] },
+    define: { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('/api') },
+    server: { middlewareMode: true, ws: false },
+  })
+  const originals = Object.getOwnPropertyDescriptors(globalThis)
+  const requests = []
+  const responses = []
+  const json = (content, status = 200) => new Response(JSON.stringify(content), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  })
+
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+    locks: { request: async (_name, action) => action() },
+  } })
+  Object.defineProperty(globalThis, 'BroadcastChannel', { configurable: true, value: undefined })
+  globalThis.fetch = async (path, init) => {
+    requests.push({ path, ...init })
+    const reply = responses.shift()
+    if (!reply) throw new TypeError('Sin conexión en la prueba.')
+    return reply
+  }
+  t.after(async () => {
+    for (const name of ['fetch', 'navigator', 'BroadcastChannel']) Object.defineProperty(globalThis, name, originals[name])
+    await server.close()
+  })
+
+  const account = await server.ssrLoadModule('/src/services/connectedAccount.ts')
+  const { citizenIncidents, municipalIncidents, workerIncidents } = await server.ssrLoadModule('/src/services/incidents.ts')
+  const last = () => requests.at(-1)
+  const assertRequest = (path, method = 'GET') => {
+    assert.equal(last().path, '/api' + path)
+    assert.equal(last().method, method)
+    assert.equal(last().headers.Authorization, 'Bearer test-access')
+    assert.equal(last().credentials, 'same-origin')
+  }
+
+  await t.test('Restauración desde cookie HttpOnly mediante Identity', async () => {
+    responses.push(json({ accessToken: 'test-access', expiresIn: 300, userId: user, sessionId: key }),
+      json({ id: user, emailVerified: true, municipalRoles: [] }))
+    await account.restoreSession()
+    assert.equal(requests[0].path, '/api/identity/browser/refresh')
+    assert.equal(requests[0].credentials, 'same-origin')
+    assert.equal(requests[0].headers['X-UrbanGo-Browser'], '1')
+    assert.equal(requests[0].headers.Authorization, undefined)
+    assertRequest('/identity/me')
+  })
+
+  await t.test('Candidatos y alta con clave idempotente y selección explícita', async () => {
+    responses.push(json({ candidates: [] }))
+    assert.deepEqual(await citizenIncidents.duplicates(point, signal), { candidates: [] })
+    assertRequest('/incidents/reports/duplicate-candidates', 'POST')
+    assert.deepEqual(JSON.parse(last().body), point)
+    responses.push(json({ id: report, folio: 'RPT-2026-00000001' }, 201))
+    const input = { ...point, title: 'Bache', description: 'Afecta la avenida', existingIncidentId: incident }
+    assert.equal((await citizenIncidents.create(input, key)).folio, 'RPT-2026-00000001')
+    assertRequest('/incidents/reports', 'POST')
+    assert.equal(last().headers['Idempotency-Key'], key)
+    assert.deepEqual(JSON.parse(last().body), input)
+  })
+
+  await t.test('Carga multipart, lecturas por UUID y descarga autenticada', async () => {
+    responses.push(json({ id: photo }, 201))
+    await citizenIncidents.upload(report, new File(['contenido de prueba'], 'foto.png', { type: 'image/png' }))
+    assertRequest('/incidents/reports/' + report + '/evidence', 'POST')
+    assert.equal(last().headers['Content-Type'], undefined)
+    assert.equal(last().body.get('file').name, 'foto.png')
+    responses.push(json({ items: [], nextOffset: null }))
+    await citizenIncidents.list(20, signal)
+    assertRequest('/incidents/reports?offset=20&limit=20')
+    responses.push(json({ id: report }))
+    await citizenIncidents.detail(report, signal)
+    assertRequest('/incidents/reports/' + report)
+    responses.push(new Response('foto binaria', { headers: { 'content-type': 'image/png' } }))
+    assert.equal((await citizenIncidents.photo(report, photo, signal)).type, 'image/png')
+    assertRequest('/incidents/reports/' + report + '/evidence/' + photo)
+  })
+
+  await t.test('Ámbitos municipal y de cuadrilla, avance y revisión', async () => {
+    const municipal = '/incidents/municipalities/' + municipality
+    const worker = '/incidents/worker/municipalities/' + municipality + '/orders'
+    responses.push(json([]))
+    await municipalIncidents.staff(municipality, signal)
+    assertRequest('/identity/municipalities/' + municipality + '/staff')
+    responses.push(json({ items: [], nextOffset: null }))
+    await municipalIncidents.list(municipality, new URLSearchParams({ status: 'InReview', folio: 'RPT-1' }), signal)
+    assertRequest(municipal + '/incidents?status=InReview&folio=RPT-1')
+    responses.push(json({ id: order }, 201))
+    await municipalIncidents.assign(municipality, incident, { revision: 2, workerId: user })
+    assertRequest(municipal + '/incidents/' + incident + '/orders', 'POST')
+    assert.deepEqual(JSON.parse(last().body), { revision: 2, workerId: user })
+    responses.push(json({ status: 'Resolved' }))
+    await municipalIncidents.status(municipality, incident, { revision: 3, status: 'Resolved' })
+    assertRequest(municipal + '/incidents/' + incident + '/status', 'POST')
+    responses.push(json({ items: [], nextOffset: null }))
+    await workerIncidents.list(municipality, true, 0, signal)
+    assertRequest(worker + '/history?offset=0&limit=20')
+    responses.push(json({ id: order }))
+    await workerIncidents.update(municipality, order, { action: 'progress', revision: 4, progress: 40, observation: 'Avance' })
+    assertRequest(worker + '/' + order + '/progress', 'POST')
+    assert.deepEqual(JSON.parse(last().body), { revision: 4, progress: 40, observation: 'Avance' })
+  })
+
+  await t.test('Los errores HTTP y de red no devuelven un éxito', async () => {
+    responses.push(json({ title: 'El recurso cambió.' }, 409), json({ title: 'Privado' }, 403))
+    await assert.rejects(workerIncidents.update(municipality, order, { action: 'complete', revision: 3 }),
+      (error) => error instanceof account.ApiError && error.status === 409 && error.message === 'El recurso cambió.')
+    await assert.rejects(citizenIncidents.photo(report, photo, signal),
+      (error) => error instanceof account.ApiError && error.status === 403)
+    await assert.rejects(citizenIncidents.list(0, signal), /No se pudo conectar/)
+  })
+  assert.equal(responses.length, 0)
+})

@@ -44,7 +44,9 @@ export function PhotoList({ items, download }: {
   items: Evidence[]; download: (id: string, signal: AbortSignal) => Promise<Blob>
 }) {
   if (!items.length) return <Empty>Este reporte no tiene fotografías.</Empty>
-  return <ul className="evidence-grid">{items.map((item) => <Photo key={item.id} item={item} download={download} />)}</ul>
+  return <ul className="evidence-grid incident-evidence-list" aria-label="Fotografías adjuntas">
+    {items.map((item) => <Photo key={item.id} item={item} download={download} />)}
+  </ul>
 }
 
 function Photo({ item, download }: { item: Evidence; download: (id: string, signal: AbortSignal) => Promise<Blob> }) {
@@ -64,20 +66,25 @@ function PhotoRequest({ item, download }: { item: Evidence; download: (id: strin
     return blob
   })
   return <QueryContent query={query} loading="Cargando fotografía…">
-    {(blob) => <PhotoPreview file={blob} name={item.originalName} />}
+    {(blob) => <PhotoPreview file={blob} name={item.originalName} retry={query.retry} />}
   </QueryContent>
 }
 
-function PhotoPreview({ file, name }: { file: Blob; name: string }) {
+function PhotoPreview({ file, name, retry }: { file: Blob; name: string; retry: () => void }) {
   const [preview, setPreview] = useState<{ file: Blob; url: string }>()
+  const [invalid, setInvalid] = useState<Blob>()
   useEffect(() => {
     const url = URL.createObjectURL(file)
     setPreview({ file, url })
     return () => URL.revokeObjectURL(url)
   }, [file])
   if (preview?.file !== file) return <Empty>Preparando fotografía…</Empty>
+  if (invalid === file) return <>
+    <ErrorMessage error="No se pudo mostrar la fotografía." />
+    <Button variant="secondary" onClick={retry}>Volver a descargar</Button>
+  </>
   return <>
-    <img src={preview.url} alt={'Evidencia: ' + name} />
+    <img src={preview.url} alt={'Evidencia: ' + name} onError={() => setInvalid(file)} />
     <a className="text-action" href={preview.url} download={(name.replace(/\.[^.]*$/, '') || 'foto') + '.' + extensions[file.type]}
       aria-label={'Descargar fotografía ' + name}>Descargar</a>
   </>
