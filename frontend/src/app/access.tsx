@@ -1,7 +1,7 @@
 import { createContext, useContext, useState } from 'react'
 import { Link, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { Button, Empty, ErrorMessage, errorText } from '../components/ui'
-import { ApiError, authed, useAccount, type MunicipalRole, type RoleAssignment } from '../services/connectedAccount'
+import { ApiError, authed, useAccount, useSessionExit, type MunicipalRole, type RoleAssignment } from '../services/connectedAccount'
 import { geospatial } from '../services/geospatial'
 import { paths } from './routes'
 import { useApiQuery } from './useApiQuery'
@@ -69,8 +69,11 @@ function MunicipalAuthorization({ role, scope }: { role: MunicipalRole; scope: S
 
 export function RequireRole({ role }: { role: 'citizen' | MunicipalRole }) {
   const user = useAccount()
+  const exit = useSessionExit()
   const location = useLocation()
-  if (!user) return <Navigate replace to={paths.login} state={{ returnTo: location.pathname + location.search }} />
+  if (!user) return <Navigate replace to={paths.login} state={exit === 'password-changed'
+    ? { message: 'Contraseña actualizada. Inicia sesión nuevamente.' }
+    : { returnTo: location.pathname + location.search, expired: role === 'citizen' && exit === 'expired' }} />
   if (!user.emailVerified) return <RestrictedAccess />
   if (role === 'citizen') return <Outlet />
   const ids = user.municipalRoles.filter((assignment) => assignment.role === role).map((assignment) => assignment.municipalityId)

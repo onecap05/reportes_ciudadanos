@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { paths } from '../../app/routes'
 import { useApiQuery } from '../../app/useApiQuery'
 import { Button, Empty, ErrorMessage, errorText } from '../../components/ui'
 import { community, communityPriorityLabel } from '../../services/community'
 import { ApiError, useAccount } from '../../services/connectedAccount'
+import { citizenError } from './citizenFeedback'
 
 export function IncidentDetail() {
   const { folio = '' } = useParams()
@@ -37,7 +38,9 @@ export function IncidentDetail() {
 export function CommunityPanel({ id, reportAuthor = false }: { id: string; reportAuthor?: boolean }) {
   const query = useApiQuery(id, (signal) => community.summary(id, signal))
   const [busy, setBusy] = useState(false)
+  const pending = useRef(false)
   const [error, setError] = useState('')
+  const [confirmed, setConfirmed] = useState(false)
   if (query.state.status === 'loading') return <Empty>Cargando confirmaciones…</Empty>
   if (query.state.status === 'error') {
     if (query.state.error instanceof ApiError && query.state.error.status === 404) {
@@ -54,14 +57,17 @@ export function CommunityPanel({ id, reportAuthor = false }: { id: string; repor
     {!value.isOpen && <p>Este incidente ya no admite confirmaciones.</p>}
     <Button variant="secondary" disabled={busy} onClick={query.retry}>Actualizar confirmaciones</Button>
     <ErrorMessage error={error} />
+    {confirmed && <p className="account-success" role="status">Confirmación registrada.</p>}
     {!reportAuthor && <Button disabled={busy || value.confirmedByMe || isAuthor || !value.isOpen} onClick={async () => {
+      if (pending.current) return
+      pending.current = true
       setBusy(true)
       setError('')
-      try { await community.confirm(id); query.retry() }
-      catch (failure) { setError(errorText(failure)) }
-      finally { setBusy(false) }
+      try { await community.confirm(id); setConfirmed(true); query.retry() }
+      catch (failure) { setError(citizenError(failure, 'No pudimos guardar tu confirmación. Intenta nuevamente.')) }
+      finally { pending.current = false; setBusy(false) }
     }}>
-      {!value.isOpen ? 'Incidente cerrado' : isAuthor ? 'Tu reporte' : value.confirmedByMe ? 'Confirmado' : 'Confirmar incidente'}
+      {busy ? 'Guardando confirmación…' : !value.isOpen ? 'Incidente cerrado' : isAuthor ? 'Tu reporte' : value.confirmedByMe ? 'Confirmado' : 'Confirmar incidente'}
     </Button>}
   </>
 }

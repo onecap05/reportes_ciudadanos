@@ -1,4 +1,4 @@
-import { errorText } from '../../components/ui'
+import { citizenError } from './citizenFeedback'
 import type { UploadProgress } from '../../services/connectedAccount'
 import type { LocalEvidence } from './evidenceFiles'
 
@@ -26,7 +26,8 @@ export async function uploadPendingEvidence(
       }, signal)
       if (!signal.aborted) update(id, { state: 'saved' })
     } catch (failure) {
-      if (!signal.aborted) update(id, { state: 'error', error: errorText(failure) })
+      if (!signal.aborted) update(id, { state: 'error',
+        error: citizenError(failure, 'No pudimos guardar este archivo. Puedes reintentar sin crear otro reporte.') })
     }
   }
 }

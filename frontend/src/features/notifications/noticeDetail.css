@@ -12,3 +12,6 @@
 .notification-list article.notice-row > .notice-actions { justify-content: flex-end; max-width: 24rem; }
 .notice-actions .btn { white-space: normal; text-align: center; }
 @media (max-width: 760px) { .notification-list article.notice-row { grid-template-columns: 38px minmax(0,1fr); padding: 14px; } .notification-list article.notice-row > .notice-actions { grid-column: 1 / -1; justify-content: flex-start; } .notice-detail .section-row { flex-wrap: wrap; } }
+.citizen-notifications > .section-row { flex-wrap: wrap; gap: .75rem; }
+.citizen-notifications > .notification-tabs { margin-block: .75rem; }
+.citizen-notifications > .section-row > .btn { white-space: normal; }

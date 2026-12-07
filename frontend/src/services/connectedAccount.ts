@@ -1,5 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import { apiBase } from './http'
+import { ApiConnectionError, ApiError } from './apiErrors'
+
+export { ApiError } from './apiErrors'
 
 type Grant = { accessToken: string; expiresIn: number; userId: string; sessionId: string }
 type Session = Grant & { expiresAt: number }
@@ -32,6 +35,8 @@ export type Staff = { userId: string; name: string; surname: string; email: stri
 let session: Session | null = null
 let profile: Profile | null = null
 let sessionRevision = 0
+type SessionExit = 'expired' | 'password-changed'
+let sessionExit: SessionExit | undefined
 let refreshing: { previous: Session; promise: Promise<Session> } | null = null
 const listeners = new Set<() => void>()
 type BootstrapStatus = 'loading' | 'ready' | 'error'
@@ -59,16 +64,15 @@ sessionChannel?.addEventListener('message', (event) => {
   if (event.data === 'login') void restoreSession()
 })
 
-export class ApiError extends Error {
-  constructor(public status: number, message: string, public reason?: string) { super(message) }
-}
-
 function subscribe(listener: () => void) {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
 }
 export function useAccount() {
   return useSyncExternalStore(subscribe, () => profile)
+}
+export function useSessionExit() {
+  return useSyncExternalStore(subscribe, () => sessionExit)
 }
 
 function publishAccount(value: Profile | null) {
@@ -80,15 +84,16 @@ export function updateAccount(value: Profile) {
   if (profile?.id === value.id) publishAccount(value)
 }
 
-function clearLocal() {
+function clearLocal(reason?: SessionExit) {
   sessionRevision++
   session = null
+  sessionExit = reason
   publishAccount(null)
   setBootstrapStatus('ready')
 }
 
-export function clearSession() {
-  clearLocal()
+export function clearSession(reason?: 'password-changed') {
+  clearLocal(reason)
   sessionChannel?.postMessage('logout')
 }
 
@@ -148,7 +153,7 @@ async function send<T>(
     })
   } catch (error) {
     if (signal?.aborted) throw error
-    throw new Error('No se pudo conectar con UrbanGo.')
+    throw new ApiConnectionError('No se pudo conectar con UrbanGo.')
   }
   if (response.ok && options?.response === 'blob') return await response.blob() as T
   const content = await response.text()
@@ -158,15 +163,16 @@ async function send<T>(
   }
   if (!response.ok) {
     const problem = parsed as { title?: string; message?: string; reason?: string; errors?: Record<string, string[]> } | null
+    const fields = problem?.errors ? Object.keys(problem.errors) : []
     const details = problem?.errors ? Object.values(problem.errors).flat().join(' ') : ''
     const messages: Record<number, string> = {
-      401: 'La sesión ya no es válida. Inicia sesión nuevamente.',
+      401: 'Tu sesión ha expirado. Inicia sesión nuevamente.',
       403: 'No tienes autorización para esta operación.',
       429: 'Demasiadas solicitudes. Intenta más tarde.',
     }
     throw new ApiError(response.status, details || problem?.message || messages[response.status]
       || (path.startsWith('/incidents/') ? problem?.title : undefined)
-      || `El servicio respondió con un error (${response.status}).`, problem?.reason)
+      || `El servicio respondió con un error (${response.status}).`, problem?.reason, fields)
   }
   if (parsed === null && response.status !== 204) throw new Error('Respuesta inesperada del servicio.')
   return parsed as T
@@ -181,7 +187,7 @@ function grant(value: Grant): Session {
 
 async function active(): Promise<Session> {
   const previous = session
-  if (!previous) throw new ApiError(401, 'Inicia sesión nuevamente.')
+  if (!previous) throw new ApiError(401, 'Tu sesión ha expirado. Inicia sesión nuevamente.')
   if (previous.expiresAt > Date.now() + 30000) return previous
   if (refreshing?.previous === previous) return refreshing.promise
 
@@ -199,7 +205,7 @@ async function active(): Promise<Session> {
         return value
       })
     } catch (error) {
-      if (session === previous && error instanceof ApiError && error.status === 401) clearLocal()
+      if (session === previous && error instanceof ApiError && error.status === 401) clearLocal('expired')
       throw error
     } finally {
       if (refreshing?.previous === previous) refreshing = null
@@ -220,7 +226,7 @@ export async function authed<T>(path: string, method = 'GET', data?: unknown, si
     return value
   } catch (error) {
     if (sessionRevision === revision && session === current && error instanceof ApiError && error.status === 401 && path.startsWith('/identity/')) {
-      clearLocal()
+      clearLocal('expired')
     }
     throw error
   }
@@ -244,6 +250,7 @@ export function restoreSession(): Promise<void> {
     const user = await readProfile(next)
     if (sessionRevision !== revision) return
     session = next
+    sessionExit = undefined
     publishAccount(user)
     setBootstrapStatus('ready')
   }).catch((failure: unknown) => {
@@ -266,6 +273,7 @@ export async function login(email: string, password: string) {
     if (sessionRevision !== revision) throw new ApiError(401, 'La sesión cambió.')
     sessionRevision++
     session = next
+    sessionExit = undefined
     publishAccount(user)
     setBootstrapStatus('ready')
     sessionChannel?.postMessage('login')

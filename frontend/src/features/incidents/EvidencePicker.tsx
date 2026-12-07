@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { Camera, Images, Maximize2, Trash2, Upload, Video } from 'lucide-react'
-import { Button, ErrorMessage, Modal } from '../../components/ui'
+import { Button, Modal } from '../../components/ui'
 import { EvidenceCapture, useEvidenceCapture, useMediaUrl } from './EvidenceCapture'
 import { mediaAccept, mediaSize, mediaTime, readVideoDuration, selectEvidence, videoSeconds,
   type LocalEvidence, type MediaKind } from './evidenceFiles'
@@ -85,7 +85,10 @@ export function EvidencePicker({ items, setItems, processing, setProcessing }: {
       <Button variant="secondary" icon={Video} disabled={processing || videos >= 2} onClick={() => void camera.open('video')}>Grabar video</Button>
     </div>
     <p role="status">{processing ? 'Comprobando archivos…' : `${images} de 3 fotografías · ${videos} de 2 videos`}</p>
-    {errors.length > 0 && <ErrorMessage error={errors.join(' ')} />}
+    {errors.length > 0 && <div className="form-error" role="alert">
+      <strong>Revisa estos archivos</strong>
+      <ul>{errors.map((message, index) => <li key={index}>{message}</li>)}</ul>
+    </div>}
     {items.length > 0 && <ul className="media-card-grid" aria-label="Evidencias seleccionadas">
       {items.map((item) => <MediaCard key={item.id} item={item} disabled={processing}
         remove={() => remove(item.id)} onTooLong={() => {

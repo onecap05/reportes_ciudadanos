@@ -47,7 +47,10 @@ test('El cliente de Incident respeta el transporte y las rutas del Gateway', asy
   })
 
   const account = await server.ssrLoadModule('/src/services/connectedAccount.ts')
+  const { ApiConnectionError } = await server.ssrLoadModule('/src/services/apiErrors.ts')
   const { citizenIncidents, municipalIncidents, workerIncidents } = await server.ssrLoadModule('/src/services/incidents.ts')
+  const { accountError, codeIssue, emailIssue, nameIssue, recoveryAccepted } = await server.ssrLoadModule('/src/features/auth/authFeedback.ts')
+  const { citizenError, territoryMessage } = await server.ssrLoadModule('/src/features/incidents/citizenFeedback.ts')
   const { descriptionErrors, evidenceError, reportLimits } = await server.ssrLoadModule('/src/features/incidents/reportWizardValidation.ts')
   const last = () => requests.at(-1)
   const assertRequest = (path, method = 'GET') => {
@@ -216,6 +219,47 @@ test('El cliente de Incident respeta el transporte y las rutas del Gateway', asy
     await assert.rejects(citizenIncidents.photo(report, photo, signal),
       (error) => error instanceof account.ApiError && error.status === 403)
     await assert.rejects(citizenIncidents.list(0, signal), /No se pudo conectar/)
+  })
+
+  await t.test('Acceso distingue red, límite de intentos y credenciales sin revelar la cuenta', async () => {
+    for (const unsafe of ['El correo no existe', 'Cuenta desactivada', 'Confirma tu correo']) {
+      responses.push(json({ message: unsafe }, 401))
+      await assert.rejects(account.login('cuenta@example.test', 'credencial'), (error) =>
+        accountError(error, 'login') === 'Correo o contraseña incorrectos.')
+    }
+    responses.push(json({ message: 'Dato interno' }, 429), json({ message: 'Trace interno' }, 503))
+    await assert.rejects(account.login('cuenta@example.test', 'credencial'), (error) =>
+      /demasiados intentos/i.test(accountError(error, 'login')))
+    for (const operation of [() => account.login('cuenta@example.test', 'credencial'), () => account.login('cuenta@example.test', 'credencial')]) {
+      await assert.rejects(operation, (error) => /No pudimos conectarnos/.test(accountError(error, 'login')))
+    }
+    const session = new account.ApiError(401, 'No autorizado')
+    assert.equal(accountError(session, 'profile'), 'Tu sesión ha expirado. Inicia sesión nuevamente.')
+  })
+
+  await t.test('Recuperación neutral, errores de código y límites por campo', async () => {
+    assert.match(recoveryAccepted, /^Si existe una cuenta/)
+    assert.equal(emailIssue('  '), 'Escribe tu correo electrónico.')
+    assert.equal(emailIssue('sin-arroba'), 'Introduce un correo electrónico válido.')
+    assert.equal(emailIssue(' vecina@example.test '), '')
+    assert.equal(nameIssue('surname', '  '), 'Escribe tus apellidos.')
+    assert.equal(codeIssue('012345'), '')
+    assert.match(codeIssue('12345'), /seis dígitos/)
+    responses.push(json({ message: 'Causa interna' }, 400), json({ errors: { newPassword: ['Detalle de prueba'] } }, 400))
+    await assert.rejects(account.publicPost('verify-email', { email: 'vecina@example.test', code: '000000' }), (error) =>
+      accountError(error, 'verify') === 'El código es incorrecto o ha expirado. Solicita uno nuevo.')
+    await assert.rejects(account.publicPost('reset-password', { email: 'vecina@example.test', code: '000000' }), (error) =>
+      accountError(error, 'reset') === 'La contraseña debe cumplir los requisitos indicados.')
+  })
+
+  await t.test('El formulario distingue rechazos territoriales, errores recuperables y errores del servidor', () => {
+    const rejected = new account.ApiError(422, 'Detalle técnico', 'outside_coverage')
+    assert.match(territoryMessage(rejected), /fuera de los municipios disponibles/)
+    const offline = new account.ApiError(503, 'Detalle técnico', 'geospatial_unavailable')
+    assert.equal(territoryMessage(offline), undefined)
+    assert.match(citizenError(offline, 'Alternativa'), /Reintenta la consulta/)
+    assert.equal(citizenError(new account.ApiError(500, 'Trace interno'), 'Reintenta el envío'), 'Reintenta el envío')
+    assert.match(citizenError(new ApiConnectionError('Socket cerrado'), 'Alternativa'), /perdió la conexión/)
   })
   assert.equal(responses.length, 0)
 })

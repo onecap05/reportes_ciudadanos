@@ -71,7 +71,7 @@ test('Conserva los archivos confirmados y reintenta solo el archivo fallido sin 
   }, update, signal)
   assert.deepEqual(changes.map(([, state]) => state), [
     { state: 'uploading' }, { state: 'uploading', percent: 25 }, { state: 'saved' },
-    { state: 'uploading' }, { state: 'error', error: 'Fallo temporal' },
+    { state: 'uploading' }, { state: 'error', error: 'No pudimos guardar este archivo. Puedes reintentar sin crear otro reporte.' },
   ])
   await uploadPendingEvidence(accepted, status, async (selected) => { calls.push(selected.name) }, update, signal)
   assert.deepEqual(calls, ['foto.png', 'clip.webm', 'clip.webm'])

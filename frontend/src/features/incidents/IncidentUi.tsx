@@ -20,12 +20,13 @@ export function IncidentDate({ value }: { value: string }) {
   return <time dateTime={value}>{format.format(new Date(value))}</time>
 }
 
-export function QueryContent<T>({ query, loading, children }: {
+export function QueryContent<T>({ query, loading, children, failureMessage }: {
   query: ReturnType<typeof useApiQuery<T>>; loading: string; children: (data: T) => ReactNode
+  failureMessage?: (error: unknown) => string
 }) {
   if (query.state.status === 'loading') return <Empty>{loading}</Empty>
   if (query.state.status === 'error') return <>
-    <ErrorMessage error={errorText(query.state.error)} />
+    <ErrorMessage error={(failureMessage ?? errorText)(query.state.error)} />
     <Button variant="secondary" onClick={query.retry}>Reintentar</Button>
   </>
   return <>{children(query.state.data)}</>

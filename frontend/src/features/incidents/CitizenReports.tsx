@@ -12,6 +12,7 @@ import { CivicMap } from '../geospatial/Map'
 import { IncidentDate, PageControls, QueryContent, StatusBadge } from './IncidentUi'
 import { ReportGallery, ReportThumbnail } from './CitizenReportEvidence'
 import { CommunityPanel } from './IncidentDetail'
+import { citizenError } from './citizenFeedback'
 import './CitizenReports.css'
 
 export function CitizenHome() {
@@ -40,7 +41,8 @@ export function CitizenHome() {
       </div>
       <div className="section-row"><h2>Actividad reciente</h2><Link to={paths.reports}>Ver todos</Link></div>
       <section className="card incident-list-panel">
-        <QueryContent query={recent} loading="Cargando actividad reciente…">
+        <QueryContent query={recent} loading="Cargando actividad reciente…"
+          failureMessage={(error) => citizenError(error, 'No pudimos cargar tu actividad reciente. Intenta nuevamente.')}>
           {(page) => <ReportTable reports={page.items} empty="Todavía no tienes reportes." />}
         </QueryContent>
       </section>
@@ -64,7 +66,8 @@ export function MyReports() {
             placeholder="Ej. RPT-2026" aria-describedby="citizen-folio-hint" /></span>
           <small id="citizen-folio-hint">Busca en la página actual.</small>
         </label>
-        <QueryContent query={query} loading="Cargando tus reportes…">
+        <QueryContent query={query} loading="Cargando tus reportes…"
+          failureMessage={(error) => citizenError(error, 'No pudimos cargar tus reportes. Intenta nuevamente.')}>
           {(page) => {
             const results = page.items.filter((report) => report.folio.toUpperCase().includes(folio.trim().toUpperCase()))
             return <>
@@ -110,7 +113,10 @@ export function CitizenReportDetail() {
   const query = useApiQuery(user && id ? user.id + ':' + id : '', (signal) => citizenIncidents.detail(id, signal))
   return <main className="page-shell citizen-report-detail">
     <Link className="text-action citizen-report-back" to={paths.reports}><ArrowLeft size={17} /> Volver a Mis reportes</Link>
-    <QueryContent query={query} loading="Cargando reporte…">{(report) => <ReportSheet key={report.id} report={report} />}</QueryContent>
+    <QueryContent query={query} loading="Cargando reporte…"
+      failureMessage={(error) => citizenError(error, 'No pudimos cargar el reporte. Intenta nuevamente.')}>
+      {(report) => <ReportSheet key={report.id} report={report} />}
+    </QueryContent>
   </main>
 }
 

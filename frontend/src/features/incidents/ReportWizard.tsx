@@ -3,8 +3,7 @@ import { ArrowLeft, Check, FileText, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { paths } from '../../app/routes'
 import { useApiQuery } from '../../app/useApiQuery'
-import { Button, Empty, ErrorMessage, ThemeButton, errorText } from '../../components/ui'
-import { ApiError } from '../../services/connectedAccount'
+import { Button, Empty, ErrorMessage, ThemeButton } from '../../components/ui'
 import { geospatial } from '../../services/geospatial'
 import { citizenIncidents, type CitizenReport, type ReportAddress, type ReportInput } from '../../services/incidents'
 import { categories, type Category } from '../../types/civic'
@@ -18,16 +17,12 @@ import { ReportReview, type EditableReportStep } from './ReportReview'
 import { ReportConfirmation } from './ReportConfirmation'
 import { descriptionErrors, evidenceError, reportLimits } from './reportWizardValidation'
 import { useReportDictation, VoiceDictationField, VoiceDictationNotice } from './VoiceDictation'
+import { citizenError, territoryMessage } from './citizenFeedback'
 import './ReportWizard.css'
 
 const steps = { description: 'Descripción', location: 'Ubicación', evidence: 'Evidencias', review: 'Revisión' }
 type Step = keyof typeof steps
 const stepOrder: Step[] = ['description', 'location', 'evidence', 'review']
-
-function rejectedLocation(error: unknown) {
-  return error instanceof ApiError && ['outside_coverage', 'inactive_municipality', 'ambiguous_territory', 'invalid_coordinates']
-    .includes(error.reason ?? '')
-}
 
 export function ReportWizard({ preview = false }: { preview?: boolean }) {
   const [description, setDescription] = useState('')
@@ -175,8 +170,8 @@ function CitizenWizard() {
       await upload(created.id, controller.signal)
     } catch (failure) {
       if (!controller.signal.aborted) {
-        setError(errorText(failure))
-        if (rejectedLocation(failure)) {
+        setError(citizenError(failure, 'No pudimos confirmar el envío. Reintenta desde esta pantalla para comprobar si tu reporte quedó guardado.'))
+        if (territoryMessage(failure)) {
           setFailureStep('location')
           lookup.retry()
         }
@@ -210,7 +205,7 @@ function CitizenWizard() {
       }
     }
     if (step === 'location' && !lookupData?.municipalityId) {
-      setError(point ? 'Confirma la cobertura de la ubicación antes de continuar.' : 'Selecciona un punto en el mapa.')
+      setError(point ? 'Reintenta la validación antes de continuar.' : 'Selecciona una ubicación en el mapa.')
       return
     }
     if (step === 'review') {
@@ -260,7 +255,7 @@ function CitizenWizard() {
             validation={validateDescription ? fieldErrors : { description: '', category: '' }} />
         </div>}
         {step === 'location' && <ReportLocationStep selection={selection} select={select} loading={locating}
-          result={lookupData} failure={lookupError} retry={lookup.retry} edits={addressEdits}
+          result={lookupData} failure={lookupError} fieldError={error} retry={() => { setError(''); lookup.retry() }} edits={addressEdits}
           edit={(key, value) => setAddressEdits((current) => ({ ...current, [key]: value }))}
           replaceEdits={() => setAddressEdits((current) => {
             const next = { ...current }
@@ -280,7 +275,7 @@ function CitizenWizard() {
             {!searchKey && <p>Confirma la ubicación para consultar las coincidencias.</p>}
             {searchKey && duplicates.state.status === 'loading' && <p role="status">Buscando posibles coincidencias…</p>}
             {searchKey && duplicates.state.status === 'error' && <>
-              <ErrorMessage error={errorText(duplicates.state.error)} />
+              <ErrorMessage error={citizenError(duplicates.state.error, 'No pudimos buscar coincidencias con otros reportes.')} />
               <Button variant="secondary" disabled={busy} onClick={() => { setChoice(''); duplicates.retry() }}>Reintentar búsqueda</Button>
               <p>Puedes continuar como un incidente nuevo.</p>
             </>}
@@ -295,12 +290,12 @@ function CitizenWizard() {
               </fieldset>)}
           </section>
         </ReportReview>}
-        <ErrorMessage error={error} />
+        {step !== 'location' && <ErrorMessage error={error} />}
         <div className="button-row report-wizard-actions">
           {failureStep && <Button variant="secondary" onClick={() => edit(failureStep)}>Corregir {steps[failureStep].toLowerCase()}</Button>}
           {stepIndex > 0 && !returnToReview && <Button variant="secondary" disabled={busy || checkingEvidence}
             onClick={() => move(stepOrder[stepIndex - 1])}>Anterior</Button>}
-          <Button type="submit" disabled={busy || checkingEvidence || (step === 'location' && (locating || rejectedLocation(lookupError)))
+          <Button type="submit" disabled={busy || checkingEvidence || (step === 'location' && (locating || Boolean(territoryMessage(lookupError))))
             || (step === 'review' && Boolean(searchKey) && duplicates.state.status === 'loading')}>
             {step === 'review' ? busy ? 'Registrando…' : 'Enviar reporte' : returnToReview ? 'Volver a revisión' : 'Continuar'}
           </Button>

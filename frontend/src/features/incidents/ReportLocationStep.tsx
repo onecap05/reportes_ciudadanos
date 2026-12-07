@@ -5,12 +5,13 @@ import type { GeoPosition } from '../../services/geospatial'
 import type { Point, ReportAddress, ReportLocationCheck } from '../../services/incidents'
 import { CivicMap } from '../geospatial/Map'
 import { addressFields, locateDevice, parseCoordinates, type ReportPosition } from './reportLocation'
+import { citizenError, territoryMessage } from './citizenFeedback'
 import './ReportLocationStep.css'
 
 const statusMessage: Record<ReportLocationCheck['addressStatus'], string> = {
   suggested: 'Revisa la dirección sugerida y corrige los datos que hagan falta.',
   no_address: 'El proveedor no encontró una dirección. Puedes escribirla manualmente.',
-  not_configured: 'La búsqueda de direcciones no está disponible en este entorno. Puedes escribir la dirección.',
+  not_configured: 'Puedes escribir la dirección en los campos de abajo.',
   unavailable: 'No se pudo consultar la dirección. Puedes reintentar o escribirla manualmente.',
   busy: 'El servicio de direcciones está ocupado. Puedes reintentar o escribir la dirección.',
 }
@@ -19,9 +20,10 @@ function positionOf(point?: Point): GeoPosition | undefined {
   return point && [point.longitude, point.latitude]
 }
 
-export function ReportLocationStep({ selection, select, loading, result, failure, retry, edits, edit, replaceEdits }: {
+export function ReportLocationStep({ selection, select, loading, result, failure, fieldError, retry, edits, edit, replaceEdits }: {
   selection?: ReportPosition; select: (selection: ReportPosition) => void; loading: boolean
   result?: ReportLocationCheck; failure?: unknown; retry: () => void
+  fieldError: string
   edits: ReportAddress; edit: (key: keyof ReportAddress, value: string) => void; replaceEdits: () => void
 }) {
   const point = selection?.point
@@ -77,10 +79,11 @@ export function ReportLocationStep({ selection, select, loading, result, failure
       {selection?.accuracy !== undefined && <span>Precisión aproximada de {Math.ceil(selection.accuracy)} m.
         {selection.accuracy > 100 && ' Ajusta el marcador si el punto no coincide con el problema.'}</span>}
     </p>
-    {failure !== undefined && <ErrorMessage error={errorText(failure)} />}
+    <ErrorMessage error={failure !== undefined
+      ? citizenError(failure, 'No se pudo validar la cobertura de la ubicación. Reintenta la consulta.') : fieldError} />
     {loading && <p role="status">Validando la ubicación y consultando la dirección…</p>}
     {result && <p role="status">{statusMessage[result.addressStatus]}</p>}
-    {(failure !== undefined || result?.addressStatus === 'unavailable' || result?.addressStatus === 'busy') &&
+    {((failure !== undefined && !territoryMessage(failure)) || result?.addressStatus === 'unavailable' || result?.addressStatus === 'busy') &&
       <Button variant="secondary" onClick={retry}>Reintentar consulta</Button>}
     <fieldset className="report-location-address">
       <legend>Dirección del problema</legend>

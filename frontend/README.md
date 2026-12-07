@@ -49,6 +49,8 @@ La cámara necesita HTTPS o localhost y permiso explícito. La grabación tambi�
 
 La ficha ciudadana reproduce los videos guardados con los controles nativos y solicitudes HTTP Range. React solicita primero una cookie temporal para la evidencia, y cada lectura vuelve a comprobar la sesión y la propiedad. El frontend y el Gateway necesitan compartir el mismo origen. Las galerías municipales y de cuadrillas siguen identificando los videos pendientes de integrar.
 
+El buscador por folio filtra únicamente los reportes de la página cargada. El detalle ciudadano muestra el estado actual y la fecha de alta. El historial completo de transiciones requiere una ampliación futura de la API ciudadana.
+
 ### Ubicación del reporte
 
 En **Ubicación del problema** puedes usar tu ubicación en HTTPS o localhost, tocar el mapa o arrastrar el marcador. La aplicación solo solicita permiso al pulsar el botón y muestra la precisión informada por el navegador. La sección **Coordenadas** permite aplicar un punto manualmente.

@@ -5,6 +5,7 @@ import { gateway } from '../../services/gateway'
 import { categories, type Category, type Suggestion } from '../../types/civic'
 import { reportLimits } from './reportWizardValidation'
 import { VoiceDictationField, type ReportDictation } from './VoiceDictation'
+import { citizenError } from './citizenFeedback'
 
 export function isCategory(value: string): value is Category {
   return Object.hasOwn(categories, value)
@@ -31,6 +32,7 @@ export function CategoryFields({
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
+  const citizen = Boolean(validation)
   useEffect(() => {
     const search = description.trim()
     setResults([])
@@ -54,7 +56,8 @@ export function CategoryFields({
         }
       } catch (failure) {
         if (!controller.signal.aborted) {
-          setError(errorText(failure))
+          setError(citizen ? citizenError(failure, 'No pudimos consultar las sugerencias. Puedes elegir una categoría.')
+            : errorText(failure))
           setStatus('')
         }
       }
@@ -63,7 +66,7 @@ export function CategoryFields({
       clearTimeout(timer)
       controller.abort()
     }
-  }, [description, retry, suggestionsPaused])
+  }, [citizen, description, retry, suggestionsPaused])
 
   return (
     <>

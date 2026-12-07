@@ -5,6 +5,7 @@ import { Button, ErrorMessage } from '../../components/ui'
 import { citizenIncidents, type Evidence } from '../../services/incidents'
 import { useMediaUrl } from './EvidenceCapture'
 import { QueryContent } from './IncidentUi'
+import { citizenError } from './citizenFeedback'
 
 const photoExtensions: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
 
@@ -36,7 +37,8 @@ export function ReportThumbnail({ id }: { id: string }) {
 export function ReportGallery({ id }: { id: string }) {
   const query = useApiQuery(id, (signal) => citizenIncidents.evidence(id, signal))
   return <section className="citizen-report-gallery" aria-label="Evidencias">
-    <QueryContent query={query} loading="Cargando evidencias…">
+    <QueryContent query={query} loading="Cargando evidencias…"
+      failureMessage={(error) => citizenError(error, 'No pudimos cargar las evidencias de este reporte.')}>
       {({ items }) => items.length ? <GalleryContents id={id} items={items} /> : <div className="citizen-evidence-empty">
         <Images size={35} aria-hidden="true" /><p>Este reporte no tiene evidencias adjuntas.</p>
       </div>}
@@ -110,7 +112,8 @@ function PrivateVideo({ id, item }: { id: string; item: Evidence }) {
     <ErrorMessage error="El video se interrumpió o ya no está disponible." />
     <Button variant="secondary" onClick={() => { setFailed(false); query.retry() }}>Reintentar video</Button>
   </div>
-  return <QueryContent query={query} loading="Preparando reproducción privada…">
+  return <QueryContent query={query} loading="Preparando reproducción privada…"
+    failureMessage={(error) => citizenError(error, 'No pudimos preparar el video. Intenta nuevamente.')}>
     {(url) => <video src={url} controls playsInline preload="metadata" aria-label={item.originalName}
       onTimeUpdate={(event) => { if (!event.currentTarget.error) time.current = event.currentTarget.currentTime }}
       onLoadedMetadata={(event) => {
