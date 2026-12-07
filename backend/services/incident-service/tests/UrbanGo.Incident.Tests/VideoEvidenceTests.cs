@@ -74,14 +74,17 @@ public sealed class VideoEvidenceTests
             var incident = IncidentDomainTests.CreateIncident();
             var report = incident.AddReport(Guid.NewGuid(), "TEST-FOTO", Guid.NewGuid(), "Foto", "Foto anterior",
                 IncidentDomainTests.CreatedAt);
-            db.Incidents.Add(incident);
-            await db.SaveChangesAsync();
-
             var id = Guid.NewGuid();
             var key = $"reports/{report.Id:N}/{id:N}";
             var date = IncidentDomainTests.CreatedAt.ToUniversalTime();
             const string hash = "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF";
             await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO incidents ("Id", "MunicipalityId", "CategoryCode", "Latitude", "Longitude", "Status",
+                    "CreatedAt", "UpdatedAt", "Revision")
+                VALUES ({incident.Id}, {incident.MunicipalityId}, {incident.CategoryCode}, {incident.Latitude},
+                    {incident.Longitude}, 'Pending', {date}, {date}, 1);
+                INSERT INTO reports ("Id", "Folio", "CitizenId", "IncidentId", "Title", "Description", "CreatedAt")
+                VALUES ({report.Id}, {report.Folio}, {report.CitizenId}, {incident.Id}, {report.Title}, {report.Description}, {date});
                 INSERT INTO report_evidence ("Id", "ReportId", "ObjectKey", "OriginalName", "MimeType",
                     "Size", "ContentHash", "CreatedAt", "TouchedAt", "Ready")
                 VALUES ({id}, {report.Id}, {key}, 'original.png', 'image/png', 120, {hash}, {date}, {date}, TRUE)

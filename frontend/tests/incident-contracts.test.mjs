@@ -80,6 +80,23 @@ test('El cliente de Incident respeta el transporte y las rutas del Gateway', asy
     assert.deepEqual(JSON.parse(last().body), input)
   })
 
+  await t.test('Valida el punto con Incident y conserva la dirección corregida en el alta', async () => {
+    const location = { latitude: 19.53, longitude: -96.92 }
+    const address = { street: 'Avenida Xalapa', neighborhood: 'Progreso Macuiltépetl' }
+    responses.push(json({ municipalityId: municipality, addressStatus: 'suggested', address }))
+    assert.equal((await citizenIncidents.checkLocation(location, signal)).address.street, address.street)
+    assertRequest('/incidents/reports/location', 'POST')
+    assert.deepEqual(JSON.parse(last().body), location)
+    assert.equal(last().signal, signal)
+    responses.push(json({ title: 'La ubicación está fuera de la cobertura municipal.', reason: 'outside_coverage' }, 422))
+    await assert.rejects(citizenIncidents.checkLocation(location, signal), { status: 422, reason: 'outside_coverage' })
+    responses.push(json({ id: report, address }, 201))
+    const corrected = { ...address, reference: 'Frente a una farmacia' }
+    await citizenIncidents.create({ ...point, title: 'Bache', description: 'Daño vial', address: corrected }, key)
+    assert.deepEqual(JSON.parse(last().body).address, corrected)
+    assert.equal(JSON.parse(last().body).municipalityId, undefined)
+  })
+
   await t.test('Carga multipart, lecturas por UUID y descarga autenticada', async () => {
     responses.push(json({ id: photo }, 201))
     await citizenIncidents.upload(report, new File(['contenido de prueba'], 'foto.png', { type: 'image/png' }))

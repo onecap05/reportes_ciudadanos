@@ -10,6 +10,8 @@ const server = await createServer({
 after(() => server.close())
 const { selectEvidence, mediaLimits, recorderMime } = await server.ssrLoadModule('/src/features/incidents/evidenceFiles.ts')
 const { uploadPendingEvidence } = await server.ssrLoadModule('/src/features/incidents/evidenceUploads.ts')
+const { locateDevice, reportAddress, parseCoordinates, waitForPoint } =
+  await server.ssrLoadModule('/src/features/incidents/reportLocation.ts')
 const file = (name, type, contents = name) => ({ file: new File([contents], name, { type }) })
 const unknownDuration = async () => undefined
 
@@ -85,4 +87,43 @@ test('Cancelar una transferencia evita iniciar las restantes', async () => {
     controller.abort()
   }, () => {}, controller.signal)
   assert.deepEqual(calls, ['foto.png'])
+})
+
+test('Solicita alta precisión solo al activarse y conserva la precisión aproximada informada', async () => {
+  const options = []
+  const geolocation = { getCurrentPosition(success, _error, config) {
+    options.push(config)
+    success({ coords: { latitude: 19.53, longitude: -96.92, accuracy: 450 } })
+  } }
+  assert.equal(options.length, 0)
+  assert.deepEqual(await locateDevice(geolocation), { point: { latitude: 19.53, longitude: -96.92 }, accuracy: 450 })
+  assert.equal(options[0].enableHighAccuracy, true)
+})
+
+test('Permite seleccionar manualmente tras denegación, indisponibilidad o tiempo agotado', async () => {
+  await assert.rejects(locateDevice(), /no está disponible/)
+  for (const [code, message] of [[1, /no concedió/], [2, /no pudo determinar/], [3, /agotó el tiempo/]]) {
+    await assert.rejects(locateDevice({ getCurrentPosition(_success, error) { error({ code }) } }), message)
+  }
+  assert.deepEqual(parseCoordinates('19.53', '-96.92'), { latitude: 19.53, longitude: -96.92 })
+  assert.equal(parseCoordinates('19.53', '-196.92'), undefined)
+})
+
+test('Una nueva sugerencia conserva correcciones y campos borrados, pero actualiza valores no editados', () => {
+  const old = { street: 'Calle anterior', neighborhood: 'Colonia anterior', exteriorNumber: '12' }
+  const next = { street: 'Calle nueva', neighborhood: 'Colonia nueva' }
+  const edits = { street: ' Calle corregida ', reference: ' Frente a la farmacia ' }
+  assert.deepEqual(reportAddress(old, edits), { street: 'Calle corregida', exteriorNumber: '12',
+    neighborhood: 'Colonia anterior', reference: 'Frente a la farmacia' })
+  assert.deepEqual(reportAddress(next, edits), { street: 'Calle corregida', neighborhood: 'Colonia nueva', reference: 'Frente a la farmacia' })
+  assert.deepEqual(reportAddress(old, { exteriorNumber: '' }), { street: 'Calle anterior', neighborhood: 'Colonia anterior' })
+  assert.equal(reportAddress(null, {}), undefined)
+})
+
+test('Cancelar un punto anterior interrumpe la espera antes de su consulta', async () => {
+  const old = new AbortController()
+  const request = waitForPoint(old.signal)
+  old.abort()
+  await assert.rejects(request, { name: 'AbortError' })
+  await waitForPoint(new AbortController().signal, 1)
 })

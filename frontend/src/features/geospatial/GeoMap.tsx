@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Map as LibreMap, AttributionControl, NavigationControl, GeolocateControl, LngLatBounds, setWorkerUrl,
+import { Map as LibreMap, AttributionControl, NavigationControl, GeolocateControl, LngLatBounds, Marker, setWorkerUrl,
   type ExpressionSpecification, type GeoJSONSource, type StyleSpecification } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
@@ -24,6 +24,8 @@ type Props = {
   incidents?: GeoIncidentPage
   analysis?: GeoAnalysis
   selected?: GeoPosition
+  draggableSelection?: boolean
+  showGeolocate?: boolean
   focus?: { center: GeoPosition; zoom: number }
   onSelect?: (id: string) => void
   onPointSelect?: (position: GeoPosition) => void
@@ -44,11 +46,12 @@ function baseFallback(dark: boolean): StyleSpecification {
 }
 
 export default function GeoMap(props: Props) {
-  const { interactive = false, boundary, incidents, analysis, selected, focus } = props
+  const { interactive = false, draggableSelection = false, showGeolocate = true, boundary, incidents, analysis, selected, focus } = props
   const { dark } = useCivic()
   const container = useRef<HTMLDivElement>(null)
   const map = useRef<LibreMap | null>(null)
-  const camera = useRef<{ center: GeoPosition; zoom: number }>({ center: [-96.927, 19.495], zoom: 11.5 })
+  const marker = useRef<Marker | null>(null)
+  const camera = useRef<{ center: GeoPosition; zoom: number }>(focus ?? { center: [-96.927, 19.495], zoom: 11.5 })
   const latest = useRef(props)
   latest.current = props
   const [error, setError] = useState('')
@@ -85,8 +88,9 @@ export default function GeoMap(props: Props) {
     map.current = view
     view.on('moveend', () => reportViewport(view))
     view.addControl(new AttributionControl({ compact: true }))
-    if (interactive) {
+    if (interactive)
       view.addControl(new NavigationControl({ showCompass: false }), 'top-right')
+    if (interactive && showGeolocate) {
       const gps = new GeolocateControl({ positionOptions: { enableHighAccuracy: true, timeout: 10000 },
         fitBoundsOptions: { maxZoom: 16 }, trackUserLocation: false })
       view.addControl(gps, 'top-right')
@@ -115,7 +119,7 @@ export default function GeoMap(props: Props) {
       view.addSource('municipality-boundary', { type: 'geojson', data: data.boundary ?? emptyData })
       view.addSource('analysis', { type: 'geojson', data: data.analysis ?? emptyData })
       view.addSource('incidents', { type: 'geojson', data: data.incidents ?? emptyData })
-      view.addSource('selection', { type: 'geojson', data: selectionData(data.selected) })
+      view.addSource('selection', { type: 'geojson', data: selectionData(draggableSelection ? undefined : data.selected) })
       view.addLayer({ id: 'municipality-fill', type: 'fill', source: 'municipality-boundary',
         paint: { 'fill-color': '#526cca', 'fill-opacity': 0.12 } })
       view.addLayer({ id: 'municipality-outline', type: 'line', source: 'municipality-boundary',
@@ -148,14 +152,37 @@ export default function GeoMap(props: Props) {
       camera.current = { center: view.getCenter().toArray(), zoom: view.getZoom() }
       clearTimeout(timer)
       observer.disconnect()
+      marker.current?.remove()
+      marker.current = null
       map.current = null
       view.remove()
     }
-  }, [dark, interactive])
+  }, [dark, interactive, draggableSelection, showGeolocate])
 
   useEffect(() => { map.current?.getSource<GeoJSONSource>('incidents')?.setData(incidents ?? emptyData) }, [incidents])
   useEffect(() => { map.current?.getSource<GeoJSONSource>('analysis')?.setData(analysis ?? emptyData) }, [analysis])
-  useEffect(() => { map.current?.getSource<GeoJSONSource>('selection')?.setData(selectionData(selected)) }, [selected])
+  useEffect(() => {
+    const view = map.current
+    if (!view) return
+    if (!draggableSelection) {
+      view.getSource<GeoJSONSource>('selection')?.setData(selectionData(selected))
+      return
+    }
+    if (!selected) {
+      marker.current?.remove()
+      marker.current = null
+      return
+    }
+    if (!marker.current) {
+      const pin = new Marker({ draggable: true, color: '#6254ee' }).setLngLat(selected).addTo(view)
+      pin.getElement().classList.add('report-location-pin')
+      pin.getElement().setAttribute('aria-label', 'Marcador de la ubicación seleccionada')
+      pin.on('dragend', () => latest.current.onPointSelect?.(pin.getLngLat().wrap().toArray()))
+      marker.current = pin
+    } else {
+      marker.current.setLngLat(selected)
+    }
+  }, [selected, draggableSelection, dark, interactive, showGeolocate])
   useEffect(() => {
     const view = map.current
     if (!loaded || !view) return

@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using UrbanGo.Incident.Api.Integrations;
 using UrbanGo.Incident.Application.Reports;
 
 namespace UrbanGo.Incident.Api.Reports;
@@ -13,8 +15,39 @@ internal static class ReportEndpoints
         reports.MapGet("", ListAsync);
         reports.MapGet("/{id:guid}", FindAsync);
         reports.MapPost("/duplicate-candidates", DuplicateCandidatesAsync);
+        reports.MapPost("/location", LocateAsync);
         reports.MapEvidence();
     }
+
+    private sealed record LocationInput(
+        [property: JsonNumberHandling(JsonNumberHandling.Strict)] double? Latitude,
+        [property: JsonNumberHandling(JsonNumberHandling.Strict)] double? Longitude);
+
+    private static async Task<IResult> LocateAsync(HttpContext context, ITerritoryValidator territory,
+        NominatimReverseGeocoder geocoder, CancellationToken cancellationToken)
+    {
+        if (!context.Request.HasJsonContentType())
+            return Results.Problem(statusCode: 415, title: "Envía la ubicación como application/json.");
+        LocationInput? input;
+        try { input = await context.Request.ReadFromJsonAsync<LocationInput>(cancellationToken); }
+        catch (JsonException) { return LocationError(); }
+        catch (BadHttpRequestException error) when (error.StatusCode == 400) { return LocationError(); }
+        if (input is null) return LocationError();
+        var errors = new Dictionary<string, string[]>();
+        ReportInput.ValidateCoordinates(input.Latitude, input.Longitude, errors);
+        if (errors.Count > 0) return Results.ValidationProblem(errors);
+        var latitude = input.Latitude!.Value;
+        var longitude = input.Longitude!.Value;
+        var validation = await territory.ValidateAsync(latitude, longitude, cancellationToken);
+        if (!validation.IsAccepted) return TerritorialProblem(validation);
+        var suggestion = await geocoder.FindAsync(latitude, longitude, cancellationToken);
+        return Results.Ok(new { validation.MunicipalityId, addressStatus = suggestion.Status, suggestion.Address });
+    }
+
+    private static IResult LocationError() => Results.ValidationProblem(new Dictionary<string, string[]>
+    {
+        ["body"] = ["Envía latitude y longitude como números JSON."]
+    });
 
     private static async Task<IResult> CreateAsync(HttpContext context, CitizenReports reports, CancellationToken cancellationToken)
     {
@@ -103,7 +136,7 @@ internal static class ReportEndpoints
 
     private static IResult InvalidBody() => Results.ValidationProblem(new Dictionary<string, string[]>
     {
-        ["body"] = ["Envía title, description, categoryCode, latitude, longitude y, si aplica, existingIncidentId. Las coordenadas deben ser números JSON."]
+        ["body"] = ["Envía title, description, categoryCode, latitude y longitude; existingIncidentId y address son opcionales. Las coordenadas deben ser números JSON."]
     });
 
     private static IResult InvalidLocationBody() => Results.ValidationProblem(new Dictionary<string, string[]>

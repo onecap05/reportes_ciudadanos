@@ -26,6 +26,14 @@ builder.Services.AddIncidentMessaging(builder.Configuration);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<CitizenReports>();
 builder.Services.AddScoped<DuplicateReports>();
+builder.Services.AddSingleton<NominatimReverseGeocoder>();
+builder.Services.AddHttpClient(NominatimReverseGeocoder.ClientName, http =>
+{
+    http.Timeout = TimeSpan.FromSeconds(4);
+    http.MaxResponseContentBufferSize = 64 * 1024;
+    http.DefaultRequestHeaders.UserAgent.ParseAdd("UrbanGo/1.0");
+    http.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+}).ConfigurePrimaryHttpMessageHandler(CreateServiceHandler).RemoveAllLoggers();
 builder.Services.AddScoped<MunicipalWorkflow>();
 var evidenceLimits = new EvidenceLimits(builder.Configuration.GetValue("Evidence:MaxBytes", 10 * 1024 * 1024),
     builder.Configuration.GetValue("Evidence:MaxPerReport", 3),

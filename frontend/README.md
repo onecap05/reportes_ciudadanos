@@ -49,6 +49,12 @@ La cámara necesita HTTPS o localhost y permiso explícito. La grabación tambi�
 
 La reproducción de videos guardados queda pendiente en el detalle de los reportes. Las rutas privadas de Incident admiten Range y exigen Bearer. El elemento de video nativo no adjunta ese encabezado. La siguiente integración necesitará un reproductor con peticiones Range autenticadas o una ruta del mismo origen que autorice cada petición. Los videos se mantienen en MinIO privado.
 
+### Ubicación del reporte
+
+En **Ubicación del problema** puedes usar tu ubicación en HTTPS o localhost, tocar el mapa o arrastrar el marcador. La aplicación solo solicita permiso al pulsar el botón y muestra la precisión informada por el navegador. La sección **Coordenadas** permite aplicar un punto manualmente.
+
+Incident valida el punto y, si tiene una instancia privada de Nominatim configurada, sugiere una dirección. Los campos ausentes se pueden completar a mano. Al cambiar de punto, las correcciones se conservan y los demás campos se actualizan con la nueva sugerencia. Si la consulta falla, se puede escribir la dirección. El municipio que recibe el reporte se determina por las coordenadas.
+
 ## Compilación
 
 Desde `frontend`, ejecuta `npm exec tsc -- -b`, `npm run build` y `npm test`. Las pruebas de contratos usan respuestas controladas en el proceso de prueba y verifican rutas, sesión, claves idempotentes, multipart, binarios y errores. Pueden ejecutarse sin Docker ni secretos. El build queda en `frontend/dist`. El servidor debe servir `index.html` en las rutas de React Router y encaminar `/api` al Gateway. El fondo del mapa usa WebGL2 y OpenFreeMap. [Documentación de OpenFreeMap](https://openfreemap.org/quick_start/)

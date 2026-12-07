@@ -4,24 +4,21 @@ import { Link } from 'react-router-dom'
 import { paths } from '../../app/routes'
 import { useApiQuery } from '../../app/useApiQuery'
 import { Button, Empty, ErrorMessage, ThemeButton, errorText } from '../../components/ui'
-import { useAccount } from '../../services/connectedAccount'
-import type { GeoPosition } from '../../services/geospatial'
-import { citizenIncidents, type CitizenReport, type Point, type ReportInput } from '../../services/incidents'
+import { ApiError, useAccount } from '../../services/connectedAccount'
+import { citizenIncidents, type CitizenReport, type ReportAddress, type ReportInput } from '../../services/incidents'
 import { categories, type Category } from '../../types/civic'
-import { CivicMap } from '../geospatial/Map'
 import { CategoryFields } from './CategoryFields'
 import { EvidencePicker } from './EvidencePicker'
 import type { LocalEvidence } from './evidenceFiles'
 import { uploadPendingEvidence, type UploadState } from './evidenceUploads'
+import { ReportLocationStep } from './ReportLocationStep'
+import { addressFields, reportAddress, waitForPoint, type ReportPosition } from './reportLocation'
 
 const steps = ['Descripción', 'Ubicación', 'Evidencia', 'Contacto', 'Revisión']
 
-function coordinates(latitude: string, longitude: string): Point | null {
-  if (!latitude.trim() || !longitude.trim()) return null
-  const lat = Number(latitude)
-  const lon = Number(longitude)
-  return Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lon) && Math.abs(lon) <= 180
-    ? { latitude: lat, longitude: lon } : null
+function rejectedLocation(error: unknown) {
+  return error instanceof ApiError && ['outside_coverage', 'inactive_municipality', 'ambiguous_territory', 'invalid_coordinates']
+    .includes(error.reason ?? '')
 }
 
 export function ReportWizard({ preview = false }: { preview?: boolean }) {
@@ -51,8 +48,8 @@ function CitizenWizard() {
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [category, setCategory] = useState<Category | ''>('')
-  const [latitude, setLatitude] = useState('')
-  const [longitude, setLongitude] = useState('')
+  const [selection, setSelection] = useState<ReportPosition>()
+  const [addressEdits, setAddressEdits] = useState<ReportAddress>({})
   const [evidence, setEvidence] = useState<LocalEvidence[]>([])
   const [checkingEvidence, setCheckingEvidence] = useState(false)
   const [uploads, setUploads] = useState<Partial<Record<number, UploadState>>>({})
@@ -60,12 +57,22 @@ function CitizenWizard() {
   const [report, setReport] = useState<CitizenReport>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [changeLocation, setChangeLocation] = useState(false)
   const inFlight = useRef(false)
   const uploadController = useRef<AbortController | undefined>(undefined)
   const submission = useRef<{ body: string; key: string } | undefined>(undefined)
   const heading = useRef<HTMLHeadingElement>(null)
   const shouldFocus = useRef(false)
-  const point = coordinates(latitude, longitude)
+  const point = selection?.point
+  const pointKey = point && !report ? JSON.stringify(point) : ''
+  const lookup = useApiQuery(pointKey, async (signal) => {
+    await waitForPoint(signal)
+    return citizenIncidents.checkLocation(point!, signal)
+  })
+  const lookupData = lookup.state.status === 'success' ? lookup.state.data : undefined
+  const lookupError = lookup.state.status === 'error' ? lookup.state.error : undefined
+  const locating = Boolean(pointKey) && lookup.state.status === 'loading'
+  const address = reportAddress(lookupData?.address ?? null, addressEdits)
   const location = point && category ? { ...point, categoryCode: category } : null
   const searchKey = location && step === 4 && !report ? JSON.stringify(location) : ''
   const duplicates = useApiQuery(searchKey, (signal) => citizenIncidents.duplicates(location!, signal))
@@ -79,13 +86,14 @@ function CitizenWizard() {
   function move(next: number) {
     shouldFocus.current = true
     setError('')
+    setChangeLocation(false)
     setStep(next)
   }
 
-  function setPoint([lon, lat]: GeoPosition) {
-    setLongitude(lon.toFixed(6))
-    setLatitude(lat.toFixed(6))
+  function select(position: ReportPosition) {
+    setSelection(position)
     setChoice('')
+    setError('')
   }
 
   function upload(reportId: string, signal: AbortSignal) {
@@ -101,13 +109,14 @@ function CitizenWizard() {
       setError('Actualiza las coincidencias y vuelve a seleccionar el incidente.')
       return
     }
-    const input: ReportInput = { ...location, title: title.trim(), description, ...(choice ? { existingIncidentId: choice } : {}) }
+    const input: ReportInput = { ...location, title: title.trim(), description, address, ...(choice ? { existingIncidentId: choice } : {}) }
     const body = JSON.stringify(input)
     const controller = new AbortController()
     uploadController.current = controller
     inFlight.current = true
     setBusy(true)
     setError('')
+    setChangeLocation(false)
     try {
       if (submission.current?.body !== body) submission.current = { body, key: crypto.randomUUID() }
       const created = await citizenIncidents.create(input, submission.current.key)
@@ -115,7 +124,10 @@ function CitizenWizard() {
       setReport(created)
       await upload(created.id, controller.signal)
     } catch (failure) {
-      if (!controller.signal.aborted) setError(errorText(failure))
+      if (!controller.signal.aborted) {
+        setError(errorText(failure))
+        setChangeLocation(rejectedLocation(failure))
+      }
     } finally {
       inFlight.current = false
       setBusy(false)
@@ -139,6 +151,8 @@ function CitizenWizard() {
       setError('Escribe un título y una descripción y selecciona una categoría.')
     } else if (step === 1 && !point) {
       setError('Selecciona un punto o introduce coordenadas válidas.')
+    } else if (step === 1 && (locating || rejectedLocation(lookupError))) {
+      return
     } else if (step === 4) {
       void sendReport()
     } else {
@@ -178,29 +192,30 @@ function CitizenWizard() {
     </div>)}</div>
     <form className="wizard-body incident-report-form" onSubmit={advance}>
       <div className="form-section">
-        <h2 ref={heading} tabIndex={-1}>{steps[step]}</h2>
+        <h2 ref={heading} tabIndex={-1}>{step === 1 ? 'Ubicación del problema' : steps[step]}</h2>
         {step === 0 && <>
           <div className="section-icon"><FileText /></div>
           <label>Título<input required maxLength={160} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
           <CategoryFields description={description} category={category} onDescription={setDescription}
             onCategory={(value) => { setCategory(value); setChoice('') }} />
         </>}
-        {step === 1 && <>
-          <p>Selecciona el lugar en el mapa, usa su control de ubicación o introduce las coordenadas.</p>
-          <CivicMap interactive selected={point ? [point.longitude, point.latitude] : undefined} onPointSelect={setPoint} />
-          <div className="button-row">
-            <label>Latitud<input type="number" min="-90" max="90" step="any" value={latitude}
-              onChange={(event) => { setLatitude(event.target.value); setChoice('') }} /></label>
-            <label>Longitud<input type="number" min="-180" max="180" step="any" value={longitude}
-              onChange={(event) => { setLongitude(event.target.value); setChoice('') }} /></label>
-          </div>
-        </>}
+        {step === 1 && <ReportLocationStep selection={selection} select={select} loading={locating}
+          result={lookupData} failure={lookupError} retry={lookup.retry} edits={addressEdits}
+          edit={(key, value) => setAddressEdits((current) => ({ ...current, [key]: value }))}
+          replaceEdits={() => setAddressEdits((current) => {
+            const next = { ...current }
+            for (const [key] of addressFields) {
+              if (lookupData?.address?.[key]) delete next[key]
+            }
+            return next
+          })} />}
         {step === 2 && <EvidencePicker items={evidence} setItems={setEvidence}
           processing={checkingEvidence} setProcessing={setCheckingEvidence} />}
         {step === 3 && <p>El reporte quedará asociado a tu cuenta verificada{account ? <> ({account.email})</> : null}.</p>}
         {step === 4 && <>
           <h3>{title}</h3><p>{description}</p>
-          {location && <p>{categories[location.categoryCode]} · {location.latitude}, {location.longitude} · {imageCount} fotos · {evidence.length - imageCount} videos</p>}
+          {location && <p>{categories[location.categoryCode]} · {imageCount} fotos · {evidence.length - imageCount} videos</p>}
+          {address && <p>{addressFields.map(([key]) => address[key]).filter(Boolean).join(' · ')}</p>}
           <h3>Posibles coincidencias</h3>
           {duplicates.state.status === 'loading' && <p role="status">Buscando posibles coincidencias…</p>}
           {duplicates.state.status === 'error' && <>
@@ -220,8 +235,10 @@ function CitizenWizard() {
         </>}
         <ErrorMessage error={error} />
         <div className="button-row">
+          {changeLocation && <Button variant="secondary" onClick={() => move(1)}>Cambiar ubicación</Button>}
           {step > 0 && <Button type="button" variant="secondary" disabled={busy || checkingEvidence} onClick={() => move(step - 1)}>Anterior</Button>}
-          <Button type="submit" disabled={busy || checkingEvidence || (step === 4 && duplicates.state.status === 'loading')}>
+          <Button type="submit" disabled={busy || checkingEvidence || (step === 1 && (locating || rejectedLocation(lookupError)))
+            || (step === 4 && duplicates.state.status === 'loading')}>
             {step === 4 ? busy ? 'Registrando…' : 'Enviar reporte' : 'Continuar'}
           </Button>
         </div>

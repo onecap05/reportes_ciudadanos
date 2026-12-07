@@ -16,7 +16,7 @@ Incident conserva reportes ciudadanos e incidentes municipales en PostgreSQL. Pe
 | Tabla | Campos principales | Integridad e índices |
 | --- | --- | --- |
 | `incidents` | UUID, municipio, categoría, coordenadas WGS 84, estado, fechas UTC y revisión `bigint`. | Clave primaria UUID. Restricciones de catálogo, estado, rangos, revisión positiva y fechas. Índices por municipio, estado, categoría y fecha. |
-| `reports` | UUID, folio, ciudadano, incidente, título, descripción y fecha UTC. | Folio único. FK a `incidents`. Índices por ciudadano y fecha, e incidente y fecha. |
+| `reports` | UUID, folio, ciudadano, incidente, título, descripción, fecha UTC y ubicación postal opcional asociada al reporte. | Folio único. FK a `incidents`. Las coordenadas propias son opcionales para reportes históricos y se guardan como par válido. |
 | `report_evidence` | UUID, reporte, clave de objeto, nombre saneado, MIME, tamaño, huella, fechas UTC y disponibilidad. | FK restringida a `reports`. Clave de objeto única y huella única por reporte. Índice de reservas pendientes. |
 | `incident_status_history` | UUID, incidente, estado anterior y nuevo, actor opcional, fecha UTC y observación opcional. | FK a `incidents`. Restricción de estados válidos y distintos. Índices por incidente y fecha, y actor y fecha. |
 | `work_orders` | UUID, incidente, municipio, trabajador asignado, asignador, fechas UTC, estado operativo, avance y revisión. | Una orden por incidente en esta fase. La FK compuesta exige que el municipio de la orden coincida con el del incidente. |
@@ -30,17 +30,28 @@ El catálogo incluye `pothole`, `street-lighting`, `water-leak`, `power-outage`,
 
 ## API de reportes ciudadanos
 
-El Gateway expone `/api/incidents`. Todas las rutas de reportes requieren `Authorization: Bearer <token>`. Incident consulta `GET /me` de Identity por solicitud. Identity valida la firma, la vigencia del token, la sesión y que la cuenta esté activa y verificada. El UUID devuelto por Identity limita altas y lecturas. El alta admite los cinco campos originales y `existingIncidentId` opcional.
+El Gateway expone `/api/incidents`. Todas las rutas de reportes requieren `Authorization: Bearer <token>`. Incident consulta `GET /me` de Identity por solicitud. Identity valida la firma, la vigencia del token, la sesión y que la cuenta esté activa y verificada. El UUID devuelto por Identity limita altas y lecturas. El alta admite los cinco campos originales y los campos opcionales `existingIncidentId` y `address`.
 
 | Método y ruta | Resultado |
 | --- | --- |
 | `POST /api/incidents/reports` | `201 Created` con el reporte y `Location` al detalle. |
+| `POST /api/incidents/reports/location` | Recibe `latitude` y `longitude`. Valida cobertura con Geospatial y devuelve el UUID municipal, `addressStatus` y una sugerencia opcional. |
 | `GET /api/incidents/reports?limit=20&offset=0` | `200 OK` con `items` y `nextOffset`, que vale `null` en la última página. |
 | `GET /api/incidents/reports/{id:guid}` | `200 OK` con el reporte propio o `404` si no existe para el ciudadano autenticado. |
 
 El título debe tener hasta 160 caracteres y la descripción hasta 500. Ambos son obligatorios y conservan el texto ingresado. `categoryCode` debe pertenecer al catálogo y las coordenadas WGS 84 deben ser números JSON finitos. La lista ordena por fecha descendente y desempata por UUID en el mismo sentido. Admite `limit` de 1 a 100 y `offset` de 0 a 100 000.
 
 Incident valida la ubicación antes de reservar el folio. Envía las coordenadas a `POST /locations/validate` de Geospatial. Acepta `inside` y una frontera con municipio inequívoco (`boundary`), y persiste el UUID declarado por Geospatial. Una llamada territorial tiene tres segundos de timeout y un reintento con espera breve si la dependencia no está disponible. Identity usa cinco segundos. Las cancelaciones se propagan. En Compose los clientes usan `http://identity-service:8080` y `http://geospatial-service:8080`. Fuera de Compose las direcciones se pueden configurar con `Identity__BaseUrl` y `Geospatial__BaseUrl`.
+
+Cada reporte nuevo conserva el punto que eligió su autor, incluso si se vincula a un incidente existente. Los reportes históricos devuelven el punto del incidente y `address: null`. La migración `20261207011323_AddCitizenReportAddress` agrega las columnas opcionales y conserva los registros anteriores. El nombre de municipio en la dirección es texto y el UUID municipal proviene siempre de la validación territorial.
+
+### Dirección automática
+
+Incident envía exclusivamente las coordenadas del punto validado a una instancia privada de Nominatim compatible con `/reverse` y `jsonv2`. Configura la URL completa de ese endpoint con `ReverseGeocoding__Endpoint` o pasa `INCIDENT_REVERSE_GEOCODING_ENDPOINT` a Docker Compose desde la configuración del despliegue. Un despliegue sin proveedor conserva la selección de punto, la validación territorial y la captura manual. El servicio público de OpenStreetMap está excluido. [API de geocodificación inversa](https://nominatim.org/release-docs/latest/api/Reverse/) · [Política del servidor público](https://operations.osmfoundation.org/policies/nominatim/).
+
+La respuesta indica `suggested`, `no_address`, `not_configured`, `busy` o `unavailable`. Cualquier dato ausente queda vacío. Nominatim busca un objeto cercano y su dirección puede corresponder a otro inmueble. La consulta tiene cuatro segundos de timeout, una petición simultánea y un máximo de una nueva petición por segundo por instancia de Incident. Reutiliza hasta 4096 respuestas durante 24 horas. Los despliegues con réplicas deben aplicar el límite agregado que corresponda en el proveedor o en un proxy compartido.
+
+El alta y las lecturas propias admiten un objeto `address` con `street`, `exteriorNumber`, `neighborhood`, `postalCode`, `municipality`, `state` y `reference`. La referencia se captura manualmente. Calle, colonia, municipio y estado admiten hasta 160 caracteres; número exterior hasta 32, código postal hasta 16 y referencia hasta 300. Los valores en blanco se guardan como nulos. Una dirección válida se puede guardar aunque el geocodificador falle.
 
 El folio tiene el formato `RPT-AAAA-NNNNNNNN`. Usa el año UTC y un número de la secuencia global de PostgreSQL, con relleno mínimo de ocho dígitos. La secuencia no se reinicia cada año. La concurrencia no duplica folios. Una operación fallida puede consumir un número. EF Core inserta el incidente y el reporte en una sola transacción. El incidente arranca en `Pending`, queda en revisión 2 tras asociar el reporte inicial y todavía no tiene cambios de estado que registrar.
 
@@ -57,6 +68,7 @@ $body = @{
     categoryCode = 'pothole'
     latitude = 19.53
     longitude = -96.92
+    address = @{ street = 'Avenida Xalapa'; reference = 'Frente a una farmacia' }
 } | ConvertTo-Json
 
 $created = Invoke-RestMethod "$base/api/incidents/reports" -Method Post -Headers $headers -ContentType 'application/json' -Body $body

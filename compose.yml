@@ -114,6 +114,7 @@ services:
       ObjectStorage__AccessKey: ${MINIO_ROOT_USER}
       ObjectStorage__SecretKey: ${MINIO_ROOT_PASSWORD}
       Geospatial__InternalToken: ${GEOSPATIAL_INTERNAL_TOKEN:-}
+      ReverseGeocoding__Endpoint: ${INCIDENT_REVERSE_GEOCODING_ENDPOINT:-}
     expose: ["8080"]
     depends_on:
       postgres:

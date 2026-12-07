@@ -60,7 +60,7 @@ sessionChannel?.addEventListener('message', (event) => {
 })
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message) }
+  constructor(public status: number, message: string, public reason?: string) { super(message) }
 }
 
 function subscribe(listener: () => void) {
@@ -157,7 +157,7 @@ async function send<T>(
     try { parsed = JSON.parse(content) } catch { /* Handle invalid response below. */ }
   }
   if (!response.ok) {
-    const problem = parsed as { title?: string; message?: string; errors?: Record<string, string[]> } | null
+    const problem = parsed as { title?: string; message?: string; reason?: string; errors?: Record<string, string[]> } | null
     const details = problem?.errors ? Object.values(problem.errors).flat().join(' ') : ''
     const messages: Record<number, string> = {
       401: 'La sesión ya no es válida. Inicia sesión nuevamente.',
@@ -166,7 +166,7 @@ async function send<T>(
     }
     throw new ApiError(response.status, details || problem?.message || messages[response.status]
       || (path.startsWith('/incidents/') ? problem?.title : undefined)
-      || `El servicio respondió con un error (${response.status}).`)
+      || `El servicio respondió con un error (${response.status}).`, problem?.reason)
   }
   if (parsed === null && response.status !== 204) throw new Error('Respuesta inesperada del servicio.')
   return parsed as T

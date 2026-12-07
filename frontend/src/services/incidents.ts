@@ -8,11 +8,18 @@ export const incidentStatuses = {
 
 export type IncidentStatus = keyof typeof incidentStatuses
 export type Point = { latitude: number; longitude: number }
+export type ReportAddress = Partial<Record<'street' | 'exteriorNumber' | 'neighborhood' | 'postalCode' | 'municipality' | 'state' | 'reference', string | null>>
+export type ReportLocationCheck = {
+  municipalityId: string
+  addressStatus: 'suggested' | 'no_address' | 'not_configured' | 'busy' | 'unavailable'
+  address: ReportAddress | null
+}
 type ReportLocation = Point & { categoryCode: Category }
-export type ReportInput = ReportLocation & { title: string; description: string; existingIncidentId?: string }
+export type ReportInput = ReportLocation & { title: string; description: string; existingIncidentId?: string; address?: ReportAddress }
 export type CitizenReport = ReportLocation & {
   id: string; incidentId: string; municipalityId: string; folio: string
   title: string; description: string; createdAt: string; status: IncidentStatus
+  address?: ReportAddress | null
 }
 export type DuplicateCandidate = {
   incidentId: string; categoryCode: Category; distanceMeters: number; score: number; confidence: string
@@ -64,6 +71,8 @@ const orderPage = (offset: number, status?: OrderStatus, limit = 20) =>
   new URLSearchParams({ offset: String(offset), limit: String(limit), ...(status ? { status } : {}) })
 
 export const citizenIncidents = {
+  checkLocation: (point: Point, signal: AbortSignal) =>
+    authed<ReportLocationCheck>(reports + '/location', 'POST', point, signal),
   duplicates: (location: ReportLocation, signal: AbortSignal) =>
     authed<{ candidates: DuplicateCandidate[] }>(reports + '/duplicate-candidates', 'POST', location, signal),
   create: (input: ReportInput, key: string) =>
