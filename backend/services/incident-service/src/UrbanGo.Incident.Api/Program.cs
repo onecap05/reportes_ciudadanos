@@ -14,6 +14,8 @@ using UrbanGo.Incident.Infrastructure.Persistence;
 var migrate = args is ["migrate"];
 var builder = WebApplication.CreateBuilder(migrate ? [] : args);
 builder.Services.AddProblemDetails();
+builder.Services.AddDataProtection();
+builder.Services.AddSingleton<EvidencePlaybackGrant>();
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter<IncidentStatus>());
@@ -88,6 +90,7 @@ app.MapGet("/info", () => Results.Ok(new { service = "incident-service", descrip
 app.MapGet("/categories/suggestions", (string? text) =>
     Results.Ok(new { suggestions = CategorySuggester.Suggest(text) }));
 app.MapCitizenReports();
+app.MapEvidencePlayback();
 app.MapMunicipalWorkflow();
 
 await app.RunAsync();

@@ -11,6 +11,39 @@ internal static class EvidenceEndpoints
         evidence.MapPost("", UploadAsync);
         evidence.MapGet("", ListAsync);
         evidence.MapMethods("/{evidenceId:guid}", ["GET", "HEAD"], DownloadAsync);
+        evidence.MapPost("/{evidenceId:guid}/playback", AuthorizePlaybackAsync);
+    }
+
+    private static async Task<IResult> AuthorizePlaybackAsync(Guid id, Guid evidenceId, HttpContext context,
+        IReportEvidenceAccess evidence, EvidencePlaybackGrant grant, IWebHostEnvironment environment, CancellationToken ct)
+    {
+        if (!EvidencePlaybackGrant.SameOrigin(context.Request)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        var item = await evidence.DownloadAsync(ReportEndpoints.CitizenId(context), id, evidenceId, ct);
+        if (item?.Metadata.Kind != "video") return NotFound();
+        grant.Issue(context, id, evidenceId, environment.IsDevelopment());
+        return Results.NoContent();
+    }
+
+    public static void MapEvidencePlayback(this WebApplication app)
+    {
+        app.MapMethods("/reports/{id:guid}/evidence/{evidenceId:guid}/playback", ["GET", "HEAD"], DownloadAsync)
+            .AddEndpointFilter(async (call, next) =>
+            {
+                var http = call.HttpContext;
+                http.Response.Headers.CacheControl = "no-store";
+                http.Response.Headers["Cross-Origin-Resource-Policy"] = "same-origin";
+                if (!EvidencePlaybackGrant.SameOrigin(http.Request))
+                    return Results.StatusCode(StatusCodes.Status403Forbidden);
+                if (!Guid.TryParse(http.Request.RouteValues["id"]?.ToString(), out var report)
+                    || !Guid.TryParse(http.Request.RouteValues["evidenceId"]?.ToString(), out var evidence))
+                    return NotFound();
+                var grant = http.RequestServices.GetRequiredService<EvidencePlaybackGrant>();
+                var authorization = grant.Read(report, evidence, http.Request.Cookies[EvidencePlaybackGrant.Cookie]);
+                if (authorization is null) return Results.Unauthorized();
+                http.Request.Headers.Authorization = authorization;
+                return await next(call);
+            })
+            .AddEndpointFilter<VerifiedCitizenFilter>();
     }
 
     private static async Task<IResult> UploadAsync(Guid id, HttpContext context, IReportEvidenceAccess evidence,

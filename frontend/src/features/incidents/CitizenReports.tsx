@@ -1,14 +1,18 @@
 import { useState } from 'react'
-import { ArrowRight, ChevronRight, Construction, Plus, Sparkles } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ChevronRight, Construction, Plus, Search, Sparkles } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import { paths } from '../../app/routes'
 import { useApiQuery } from '../../app/useApiQuery'
-import { Empty } from '../../components/ui'
+import { Badge, Empty } from '../../components/ui'
 import { useAccount } from '../../services/connectedAccount'
 import { citizenIncidents, type CitizenReport } from '../../services/incidents'
+import { geospatial } from '../../services/geospatial'
 import { categories } from '../../types/civic'
 import { CivicMap } from '../geospatial/Map'
-import { IncidentDate, PageControls, EvidenceList, QueryContent, StatusBadge } from './IncidentUi'
+import { IncidentDate, PageControls, QueryContent, StatusBadge } from './IncidentUi'
+import { ReportGallery, ReportThumbnail } from './CitizenReportEvidence'
+import { CommunityPanel } from './IncidentDetail'
+import './CitizenReports.css'
 
 export function CitizenHome() {
   const user = useAccount()
@@ -50,24 +54,43 @@ export function MyReports() {
   const [folio, setFolio] = useState('')
   const query = useApiQuery(user ? user.id + ':' + offset : '', (signal) => citizenIncidents.list(offset, signal))
   return (
-    <main className="page-shell">
-      <div className="section-row"><div><h1>Mis reportes</h1><p>Consulta el estado y el historial de tus reportes.</p></div>
+    <main className="page-shell citizen-reports">
+      <header className="citizen-reports-header"><div><h1>Mis reportes</h1><p>Consulta el estado de los problemas que has reportado.</p></div>
         <Link className="btn primary" to={paths.report}><Plus size={17} /> Crear reporte</Link>
-      </div>
-      <section className="card incident-list-panel">
-        <div className="admin-filters civic-filters"><label>Filtrar esta página
-          <input value={folio} onChange={(event) => setFolio(event.target.value)} placeholder="Buscar por folio" />
-        </label></div>
+      </header>
+      <section className="citizen-reports-list" aria-label="Reportes registrados">
+        <label className="citizen-report-search">Buscar por folio
+          <span><Search size={18} aria-hidden="true" /><input type="search" value={folio} onChange={(event) => setFolio(event.target.value)}
+            placeholder="Ej. RPT-2026" aria-describedby="citizen-folio-hint" /></span>
+          <small id="citizen-folio-hint">Busca en la página actual.</small>
+        </label>
         <QueryContent query={query} loading="Cargando tus reportes…">
-          {(page) => <>
-            <ReportTable reports={page.items.filter((report) => report.folio.includes(folio.trim().toUpperCase()))}
-              empty={folio.trim() ? 'No hay coincidencias en esta página.' : 'Todavía no tienes reportes.'} />
+          {(page) => {
+            const results = page.items.filter((report) => report.folio.toUpperCase().includes(folio.trim().toUpperCase()))
+            return <>
+            {results.length ? <ul className="citizen-report-cards">
+              {results.map((report) => <ReportCard key={report.id} report={report} />)}
+            </ul> : <Empty>{folio.trim() ? 'No hay coincidencias en esta página.' : 'Todavía no tienes reportes.'}</Empty>}
             <PageControls offset={offset} next={page.nextOffset} move={setOffset} />
-          </>}
+          </>}}
         </QueryContent>
       </section>
     </main>
   )
+}
+
+function ReportCard({ report }: { report: CitizenReport }) {
+  return <li className="card citizen-report-card">
+    <ReportThumbnail id={report.id} />
+    <div className="citizen-report-card-body">
+      <div className="citizen-report-meta"><span>{report.folio}</span><StatusBadge status={report.status} /></div>
+      <h2>{report.title}</h2>
+      <div className="citizen-report-meta"><span>{categories[report.categoryCode]}</span><IncidentDate value={report.createdAt} /></div>
+      <Link className="text-action" to={paths.citizenReport(report.id)} aria-label={`Ver detalle de ${report.folio}`}>
+        Ver detalle <ArrowRight size={16} aria-hidden="true" />
+      </Link>
+    </div>
+  </li>
 }
 
 function ReportTable({ reports, empty }: { reports: CitizenReport[]; empty: string }) {
@@ -85,34 +108,56 @@ export function CitizenReportDetail() {
   const { id = '' } = useParams()
   const user = useAccount()
   const query = useApiQuery(user && id ? user.id + ':' + id : '', (signal) => citizenIncidents.detail(id, signal))
-  return <main className="page-shell">
-    <Link className="btn secondary" to={paths.reports}>Volver a mis reportes</Link>
-    <h1>Detalle del reporte</h1>
-    <QueryContent query={query} loading="Cargando reporte…">{(report) => <>
-      <section className="card profile-form">
-        <h2>{report.title}</h2>
-        <p><strong>{report.folio}</strong> · <StatusBadge status={report.status} /></p>
-        <p>{report.description}</p>
-        <p>{categories[report.categoryCode]} · {report.latitude}, {report.longitude}</p>
-        <Link to={paths.incident(report.incidentId)}>Ver información comunitaria del incidente</Link>
-      </section>
-      <section className="card profile-form">
-        <h2>Seguimiento</h2>
-        <p>Reportado el <IncidentDate value={report.createdAt} />.</p>
-        <p>Estado actual: <strong><StatusBadge status={report.status} /></strong></p>
-        <p>El historial de cambios aún no está disponible en el portal ciudadano.</p>
-      </section>
-      <CitizenPhotos key={report.id} id={report.id} />
-    </>}</QueryContent>
+  return <main className="page-shell citizen-report-detail">
+    <Link className="text-action citizen-report-back" to={paths.reports}><ArrowLeft size={17} /> Volver a Mis reportes</Link>
+    <QueryContent query={query} loading="Cargando reporte…">{(report) => <ReportSheet key={report.id} report={report} />}</QueryContent>
   </main>
 }
 
-function CitizenPhotos({ id }: { id: string }) {
-  const query = useApiQuery(id, (signal) => citizenIncidents.evidence(id, signal))
-  return <section className="card profile-form">
-    <h2>Evidencias</h2>
-    <QueryContent query={query} loading="Cargando evidencias…">
-      {({ items }) => <EvidenceList items={items} download={(evidence, signal) => citizenIncidents.photo(id, evidence, signal)} />}
-    </QueryContent>
-  </section>
+function ReportSheet({ report }: { report: CitizenReport }) {
+  const catalog = useApiQuery('citizen-report-municipalities', geospatial.municipalities)
+  const municipality = catalog.state.status === 'success'
+    ? catalog.state.data.find(({ id }) => id === report.municipalityId)?.name : undefined
+  const { address } = report
+  const street = [address?.street, address?.exteriorNumber].filter(Boolean).join(' ')
+  const postalAddress = [street, address?.neighborhood, address?.postalCode, address?.municipality, address?.state]
+    .filter(Boolean).join(', ')
+  const center: [number, number] = [report.longitude, report.latitude]
+  return <article className="citizen-report-sheet">
+    <header className="citizen-report-heading">
+      <h1>{report.title}</h1>
+      <p className="citizen-report-folio">{report.folio}</p>
+      <div className="citizen-report-meta"><StatusBadge status={report.status} /><IncidentDate value={report.createdAt} /></div>
+    </header>
+    <ReportGallery id={report.id} />
+    <section className="citizen-sheet-section">
+      <h2>Descripción</h2>
+      <p className="citizen-report-description">{report.description}</p>
+    </section>
+    <section className="citizen-sheet-section">
+      <h2>Información del reporte</h2>
+      <dl className="citizen-report-facts">
+        <div><dt>Categoría</dt><dd><Badge tone="violet">{categories[report.categoryCode]}</Badge></dd></div>
+        <div><dt>Municipio validado</dt><dd>{municipality ?? (catalog.state.status === 'loading' ? 'Consultando municipio…' : 'Nombre no disponible')}</dd></div>
+        <div><dt>Dirección registrada</dt><dd>{postalAddress || 'Sin dirección registrada'}</dd></div>
+        <div><dt>Fecha de creación</dt><dd><IncidentDate value={report.createdAt} /></dd></div>
+        {address?.reference && <div><dt>Referencia</dt><dd>{address.reference}</dd></div>}
+      </dl>
+      <CivicMap selected={center} focus={{ center, zoom: 16 }} />
+    </section>
+    <section className="citizen-sheet-section">
+      <h2>Seguimiento</h2>
+      <ol className="citizen-report-timeline">
+        <li><strong>Reporte registrado</strong><IncidentDate value={report.createdAt} /></li>
+        <li className="current"><strong>Estado actual</strong><StatusBadge status={report.status} /></li>
+      </ol>
+      <p className="citizen-report-note">El historial de cambios aún no está disponible en el portal ciudadano.</p>
+    </section>
+    <aside className="citizen-sheet-section citizen-report-community">
+      <h2>Participación comunitaria</h2>
+      <p>Las confirmaciones indican cuántos vecinos reportan haber observado el mismo problema.</p>
+      <CommunityPanel id={report.incidentId} reportAuthor />
+      <Link className="text-action" to={paths.incident(report.incidentId)}>Ver incidente en la comunidad <ArrowRight size={16} /></Link>
+    </aside>
+  </article>
 }

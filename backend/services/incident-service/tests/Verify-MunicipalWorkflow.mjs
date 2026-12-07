@@ -23,7 +23,7 @@ const workerOrders = root + '/worker/municipalities/' + xalapa.id + '/orders'
 const testMedia = process.argv.includes('--media')
 
 async function call(path, expected, token, data, options = {}) {
-  const headers = token ? { Authorization: 'Bearer ' + token } : {}
+  const headers = { ...options.headers, ...(token ? { Authorization: 'Bearer ' + token } : {}) }
   if (options.range) headers.Range = options.range
   const file = data instanceof FormData
   if (data && !file) headers['Content-Type'] = 'application/json'
@@ -180,6 +180,43 @@ try {
     assert.equal((await call(url, 200, citizenToken, null, { method: 'HEAD' })).headers.get('content-length'), String(uploadedVideo.size))
     await call(url, 401, null, null, { range: 'bytes=0-3' })
     await call(url, 404, peerToken, null, { range: 'bytes=0-3' })
+
+    const playback = url + '/playback'
+    const post = { method: 'POST', headers: { 'Sec-Fetch-Site': 'same-origin', Origin: 'http://localhost:5173' } }
+    await call(playback, 401, null, null, post)
+    await call(playback, 404, peerToken, null, post)
+    await call(evidence + '/' + uploaded.id + '/playback', 404, citizenToken, null, post)
+    await call(playback, 403, citizenToken, null, { ...post, headers: { 'Sec-Fetch-Site': 'cross-site' } })
+    const secure = await call(playback, 204, citizenToken, null, { ...post, headers: { Origin: 'https://urbango.example' } })
+    assert.match(secure.headers.get('set-cookie'), /; secure(?:;|$)/i)
+    const granted = await call(playback, 204, citizenToken, null, post)
+    const setCookie = granted.headers.get('set-cookie')
+    assert.ok(setCookie)
+    assert.match(setCookie, /httponly/i)
+    assert.match(setCookie, /samesite=strict/i)
+    assert.match(setCookie, /max-age=600/i)
+    assert.ok(setCookie.includes('path=' + playback))
+    const cookie = setCookie.split(';')[0]
+    assert.ok(!cookie.includes(citizenToken))
+    const ranged = { range: 'bytes=3-14', headers: { Cookie: cookie, 'Sec-Fetch-Site': 'same-origin' } }
+    const streamed = await call(playback, 206, null, null, ranged)
+    assert.deepEqual(streamed.body, part.body)
+    assert.equal(streamed.headers.get('content-range'), part.headers.get('content-range'))
+    assert.equal(streamed.headers.get('cross-origin-resource-policy'), 'same-origin')
+    await call(playback, 416, null, null, { ...ranged, range: 'bytes=' + uploadedVideo.size + '-' })
+    assert.equal((await call(playback, 200, null, null, { method: 'HEAD', headers: ranged.headers }))
+      .headers.get('content-length'), String(uploadedVideo.size))
+    await call(playback, 401, null)
+    await call(playback, 403, null, null, { headers: { Cookie: cookie, 'Sec-Fetch-Site': 'same-site' } })
+    await call(evidence + '/' + captures[1].body.id + '/playback', 401, null, null, ranged)
+
+    const temporarySession = (await call('/api/identity/login', 200, null, { email: emails[4], password })).body
+    const revokeCookie = (await call(playback, 204, temporarySession.accessToken, null, post)).headers.get('set-cookie').split(';')[0]
+    const { sid } = JSON.parse(Buffer.from(temporarySession.accessToken.split('.')[1], 'base64url').toString())
+    assert.match(sid, /^[0-9a-f-]{36}$/i)
+    db('identity_db', 'UPDATE refresh_sessions SET "ExpiresAt"=now() WHERE "SessionId"=\'' +
+      sid + '\' AND "UserId"=\'' + author + '\'')
+    await call(playback, 401, null, null, { headers: { Cookie: revokeCookie } })
   }
   const photos = incident + '/reports/' + report.id + '/evidence'
   assert.ok((await detail(photos)).items.some(row => row.id === uploaded.id))
@@ -295,7 +332,7 @@ try {
   await call(work + '/evidence', 403, ownerToken)
   assert.equal(db('incident_db', 'SELECT count(*) FROM work_orders WHERE "IncidentId"=\'' + report.incidentId + '\''), '1')
   console.log('Compose: gestión municipal, MinIO, proyección Geospatial, prioridad Community y avisos Notification verificados.')
-  if (testMedia) console.log('Compose: MP4, WebM, MOV HEVC, límites, rangos, reintentos y autorización multimedia verificados.')
+  if (testMedia) console.log('Compose: MP4, WebM, MOV HEVC, límites, rangos, reintentos, cookie acotada y revocación multimedia verificados.')
 } finally {
   try {
     await cleanupIncidentFixtures(authorFilter, fixtures)

@@ -169,6 +169,21 @@ test('El cliente de Incident respeta el transporte y las rutas del Gateway', asy
     }
   })
 
+  await t.test('El reproductor obtiene una cookie en el mismo origen y usa una URL sin tokens', async () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'window')
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: { location: { origin: 'https://urbango.example' } } })
+    try {
+      responses.push(new Response(null, { status: 204 }))
+      const path = '/incidents/reports/' + report + '/evidence/' + photo + '/playback'
+      assert.equal(await citizenIncidents.playback(report, photo, signal), 'https://urbango.example/api' + path)
+      assertRequest(path, 'POST')
+      assert.equal(last().body, undefined)
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'window', original)
+      else delete globalThis.window
+    }
+  })
+
   await t.test('Ámbitos municipal y de cuadrilla, avance y revisión', async () => {
     const municipal = '/incidents/municipalities/' + municipality
     const worker = '/incidents/worker/municipalities/' + municipality + '/orders'

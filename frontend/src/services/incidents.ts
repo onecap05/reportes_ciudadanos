@@ -1,5 +1,6 @@
 import type { Category } from '../types/civic'
 import { authed, type Staff } from './connectedAccount'
+import { apiBase } from './http'
 
 export const incidentStatuses = {
   Pending: 'Pendiente', InReview: 'En revisión', Assigned: 'Asignado', InProgress: 'En atención',
@@ -88,6 +89,14 @@ export const citizenIncidents = {
   evidence: (id: string, signal: AbortSignal) => read<{ items: Evidence[] }>(report(id) + '/evidence', signal),
   photo: (id: string, evidenceId: string, signal: AbortSignal) =>
     binary(`${report(id)}/evidence/${segment(evidenceId)}`, signal),
+  playback: async (id: string, evidenceId: string, signal: AbortSignal) => {
+    const path = `${report(id)}/evidence/${segment(evidenceId)}/playback`
+    const url = new URL(apiBase + path, window.location.origin)
+    if (url.origin !== window.location.origin)
+      throw new Error('La reproducción privada requiere que UrbanGo y su API compartan el origen.')
+    await authed<null>(path, 'POST', undefined, signal)
+    return url.href
+  },
 }
 
 export const municipalIncidents = {

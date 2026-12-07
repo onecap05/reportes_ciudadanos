@@ -33,7 +33,7 @@ Identity guarda la sesión persistente en una cookie HttpOnly. El frontend resta
 - **Notificaciones**. Bandeja paginada, filtro de no leídas, marcado individual y colectivo de elementos visibles, y preferencias de avisos. La bandeja municipal y de cuadrillas filtra las páginas por municipio.
 - **Comunidad**. Los detalles consultan el resumen de Community por UUID y habilitan la confirmación según el resultado del servicio. El dashboard consulta el ranking del municipio autorizado.
 - **Crear reporte**. El asistente tiene cuatro pasos: Descripción, Ubicación, Evidencias y Revisión. Revisión muestra el punto, el municipio validado y los archivos adjuntos, con acceso para editar cada sección. El ciudadano decide si vincula el reporte a una coincidencia o registra un incidente nuevo. Incident devuelve el folio al guardar el reporte. Las evidencias se envían por multipart y solo se reintentan las pendientes en el mismo reporte. La confirmación completa aparece cuando también se han guardado todas las evidencias.
-- **Seguimiento ciudadano**. Actividad reciente, Mis reportes paginado, filtro de folio en la página visible, detalle propio y fotografías privadas. El seguimiento muestra la fecha de alta y el estado actual.
+- **Seguimiento ciudadano**. Actividad reciente, Mis reportes paginado con filtro de folio y ficha privada con galería, mapa y dirección. El seguimiento reúne la fecha de alta y el estado actual. La participación se consulta por el UUID del incidente asociado.
 - **Municipio**. Bandeja con filtros de estado, categoría, folio y fecha, reportes asociados, evidencias e historial. La revisión permite asignar a trabajadores habilitados en Identity, rechazar o cancelar con motivo y resolver una vez que la orden figure finalizada.
 - **Cuadrillas**. Órdenes asignadas e historial, bitácora, fotos autorizadas, inicio, avance y finalización. Completar el trabajo deja el incidente pendiente de resolución municipal.
 
@@ -47,7 +47,7 @@ El formulario acepta hasta 3 fotos JPEG, PNG o WebP de 10 MiB y 2 videos MP4, We
 
 La cámara necesita HTTPS o localhost y permiso explícito. La grabación también necesita micrófono y un formato de MediaRecorder compatible con Incident. Cuando la captura directa no está disponible, se puede elegir un archivo previamente grabado. El progreso refleja los bytes enviados cuando el navegador los informa. El almacenamiento se confirma únicamente tras la respuesta de Incident.
 
-La reproducción de videos guardados queda pendiente en el detalle de los reportes. Las rutas privadas de Incident admiten Range y exigen Bearer. El elemento de video nativo no adjunta ese encabezado. La siguiente integración necesitará un reproductor con peticiones Range autenticadas o una ruta del mismo origen que autorice cada petición. Los videos se mantienen en MinIO privado.
+La ficha ciudadana reproduce los videos guardados con los controles nativos y solicitudes HTTP Range. React solicita primero una cookie temporal para la evidencia, y cada lectura vuelve a comprobar la sesión y la propiedad. El frontend y el Gateway necesitan compartir el mismo origen. Las galerías municipales y de cuadrillas siguen identificando los videos pendientes de integrar.
 
 ### Ubicación del reporte
 
