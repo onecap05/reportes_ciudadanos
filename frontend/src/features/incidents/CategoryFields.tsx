@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Check, Construction, Plus, Sparkles } from 'lucide-react'
 import { ErrorMessage, errorText } from '../../components/ui'
 import { gateway } from '../../services/gateway'
 import { categories, type Category, type Suggestion } from '../../types/civic'
+import { reportLimits } from './reportWizardValidation'
 
 export function isCategory(value: string): value is Category {
   return Object.hasOwn(categories, value)
@@ -12,12 +13,15 @@ export function CategoryFields({
   category,
   onDescription,
   onCategory,
+  validation,
 }: {
   description: string
   category: Category | ''
   onDescription: (value: string) => void
   onCategory: (value: Category | '') => void
+  validation?: { description: string; category: string }
 }) {
+  const id = useId()
   const [results, setResults] = useState<Suggestion[]>([])
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
@@ -58,16 +62,22 @@ export function CategoryFields({
 
   return (
     <>
-      <label>
-        Descripción del problema
+      <label className={validation ? 'report-text-field' : undefined}>
+        <span id={id + '-description'}>Descripción del problema {validation && <span className="report-required" aria-hidden="true">Obligatorio</span>}</span>
         <textarea
+          name="description"
+          required={Boolean(validation)}
+          aria-labelledby={id + '-description'}
+          aria-invalid={validation?.description ? true : undefined}
+          aria-describedby={id + '-count' + (validation?.description ? ' ' + id + '-description-error' : '')}
           value={description}
           onChange={(e) => onDescription(e.target.value)}
-          maxLength={500}
+          maxLength={reportLimits.description}
           placeholder="Ej. Hay un bache profundo que pone en riesgo a quienes pasan por la avenida."
         />
-        <small>{description.length}/500 caracteres</small>
+        <small id={id + '-count'}>{description.length}/{reportLimits.description} caracteres</small>
       </label>
+      {validation?.description && <p id={id + '-description-error'} className="form-error" role="alert">{validation.description}</p>}
       {status && (
         <p role="status" className="field-status">
           {status}
@@ -108,8 +118,14 @@ export function CategoryFields({
       <label className="category-select">
         <Construction size={19} />
         <span>
-          Categoría
+          {validation
+            ? <span className="report-category-label">Categoría <span className="report-required" aria-hidden="true">Obligatorio</span></span>
+            : 'Categoría'}
           <select
+            name="category"
+            required={Boolean(validation)}
+            aria-invalid={validation?.category ? true : undefined}
+            aria-describedby={validation?.category ? id + '-category-error' : undefined}
             value={category}
             onChange={(event) =>
               onCategory(
@@ -126,6 +142,7 @@ export function CategoryFields({
           </select>
         </span>
       </label>
+      {validation?.category && <p id={id + '-category-error'} className="form-error" role="alert">{validation.category}</p>}
     </>
   )
 }

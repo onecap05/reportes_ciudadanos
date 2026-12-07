@@ -1,0 +1,99 @@
+.report-wizard-progress > [role="listitem"] { flex: 1 1 0; min-width: 0; }
+.report-wizard-progress::before { left: 12.5%; right: 12.5%; }
+.report-wizard-progress small { display: block; font-size: .75rem; }
+.report-wizard-progress .completed span {
+  background: var(--success-soft);
+  border-color: var(--success-soft);
+  color: var(--success);
+}
+.report-description-fields, .report-review {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+.report-description-fields > :is(.category-select, .suggestion, .form-error, .field-status) { margin: 0; }
+.report-description-fields .suggestion button { background: var(--surface); }
+.report-required {
+  margin-inline-start: .35rem;
+  color: var(--muted);
+  font-size: .7rem;
+  font-weight: 500;
+}
+.form-section .report-text-field, .report-description-fields .report-category-label { font-size: .875rem; }
+.report-description-fields .category-select { border: 0; padding: 0; justify-content: stretch; }
+.report-description-fields .category-select > svg { display: none; }
+.report-description-fields .category-select > span { display: grid; gap: 7px; }
+.report-text-field :is(input, textarea), .report-description-fields .category-select select {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 400;
+}
+.report-text-field input, .report-description-fields .category-select select { min-height: 46px; padding: 0 13px; }
+.report-text-field :is(input, textarea):focus-visible, .report-wizard-actions :is(button, a):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.report-description-fields [aria-invalid="true"] { border-color: var(--danger); }
+.report-description-fields > .form-error { margin-block-start: -.5rem; }
+.report-review-card {
+  display: grid;
+  gap: .75rem;
+  justify-items: start;
+  min-width: 0;
+  width: 100%;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  overflow-wrap: anywhere;
+}
+.report-review-card > header, .report-review-card > .media-card-grid { width: 100%; }
+.report-review-card > header { display: flex; gap: .75rem; justify-content: space-between; align-items: center; }
+.report-review-card h3 { display: flex; gap: .5rem; align-items: center; font-size: 1rem; }
+.report-review-card h3 svg { color: var(--accent); }
+.report-review-card h4 { font-size: 1.125rem; }
+.report-original-description { white-space: pre-wrap; }
+.report-review-card .geographic-map { width: 100%; height: clamp(13rem, 36dvh, 19rem); margin: 0; }
+.report-review-card .incident-candidate-options { width: 100%; margin-bottom: 0; }
+.report-review-details { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; margin: 0; }
+.report-review-details dt { color: var(--muted); font-size: .8rem; line-height: 1.4; }
+.report-review-details dd { margin: .15rem 0 0; }
+.report-wizard-actions { margin-top: 1.5rem; }
+.report-wizard-actions .btn { min-height: 2.75rem; }
+.report-confirmation { margin-block: clamp(1rem, 5vw, 2rem); }
+.report-confirmation .form-section { display: grid; gap: .9rem; }
+.report-confirmation-heading { display: grid; gap: .65rem; text-align: center; }
+.report-confirmation-heading p, .report-confirmation-summary p { color: var(--muted); }
+.report-confirmation-icon {
+  display: grid;
+  place-items: center;
+  width: 4.25rem;
+  height: 4.25rem;
+  margin: 0 auto .4rem;
+  border-radius: 50%;
+  color: var(--accent);
+  background: var(--accent-subtle);
+}
+.report-confirmation-icon.complete { color: var(--success); background: var(--success-soft); }
+.report-confirmation-icon.pending { color: var(--text); background: var(--soft); }
+.report-confirmation .folio-box {
+  margin: 0;
+  text-align: center;
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+}
+.report-confirmation .folio-box small { font-size: .8rem; }
+.report-confirmation .folio-box b { overflow-wrap: anywhere; }
+.report-confirmation-summary { text-align: center; overflow-wrap: anywhere; }
+.report-confirmation .form-section > p { margin: 0; }
+.report-confirmation .button-row { flex-wrap: wrap; justify-content: center; }
+@media (max-width: 500px) {
+  .report-wizard-progress small { font-size: .68rem; }
+  .report-review-card { padding: .75rem; }
+  .report-wizard-actions .btn { flex: 1 1 auto; justify-content: center; }
+}

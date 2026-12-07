@@ -48,6 +48,7 @@ test('El cliente de Incident respeta el transporte y las rutas del Gateway', asy
 
   const account = await server.ssrLoadModule('/src/services/connectedAccount.ts')
   const { citizenIncidents, municipalIncidents, workerIncidents } = await server.ssrLoadModule('/src/services/incidents.ts')
+  const { descriptionErrors, evidenceError, reportLimits } = await server.ssrLoadModule('/src/features/incidents/reportWizardValidation.ts')
   const last = () => requests.at(-1)
   const assertRequest = (path, method = 'GET') => {
     assert.equal(last().path, '/api' + path)
@@ -55,6 +56,21 @@ test('El cliente de Incident respeta el transporte y las rutas del Gateway', asy
     assert.equal(last().headers.Authorization, 'Bearer test-access')
     assert.equal(last().credentials, 'same-origin')
   }
+
+  await t.test('La revisión exige descripción y categoría y vuelve a comprobar límites de evidencias', () => {
+    assert.deepEqual(descriptionErrors(' ', '  ', ''), {
+      title: 'Escribe un título para el reporte.', description: 'Describe el problema.', category: 'Selecciona una categoría.',
+    })
+    assert.equal(descriptionErrors('a'.repeat(reportLimits.title), 'Hay un bache', 'pothole').title, '')
+    assert.match(descriptionErrors('a'.repeat(reportLimits.title + 1), 'Hay un bache', 'pothole').title, /160/)
+    const photo = (id) => ({ id, kind: 'image', file: new File(['prueba'], 'foto.png', { type: 'image/png' }) })
+    const video = { id: 5, kind: 'video', file: new File(['prueba'], 'video.mp4', { type: 'video/mp4' }), duration: 300 }
+    assert.equal(evidenceError([]), '')
+    assert.equal(evidenceError([photo(1), video]), '')
+    assert.match(evidenceError([photo(1), photo(2), photo(3), photo(4)]), /3 fotografías/)
+    assert.match(evidenceError([{ ...video, duration: 301 }]), /cinco minutos/)
+    assert.match(evidenceError([{ ...video, file: { type: 'video/mp4', name: 'video.mp4', size: 100 * 1024 * 1024 + 1 } }]), /100 MiB/)
+  })
 
   await t.test('Restauración desde cookie HttpOnly mediante Identity', async () => {
     responses.push(json({ accessToken: 'test-access', expiresIn: 300, userId: user, sessionId: key }),

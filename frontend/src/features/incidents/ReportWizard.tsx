@@ -1,10 +1,11 @@
 ﻿import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, FileText, X } from 'lucide-react'
+import { ArrowLeft, Check, FileText, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { paths } from '../../app/routes'
 import { useApiQuery } from '../../app/useApiQuery'
 import { Button, Empty, ErrorMessage, ThemeButton, errorText } from '../../components/ui'
-import { ApiError, useAccount } from '../../services/connectedAccount'
+import { ApiError } from '../../services/connectedAccount'
+import { geospatial } from '../../services/geospatial'
 import { citizenIncidents, type CitizenReport, type ReportAddress, type ReportInput } from '../../services/incidents'
 import { categories, type Category } from '../../types/civic'
 import { CategoryFields } from './CategoryFields'
@@ -13,8 +14,14 @@ import type { LocalEvidence } from './evidenceFiles'
 import { uploadPendingEvidence, type UploadState } from './evidenceUploads'
 import { ReportLocationStep } from './ReportLocationStep'
 import { addressFields, reportAddress, waitForPoint, type ReportPosition } from './reportLocation'
+import { ReportReview, type EditableReportStep } from './ReportReview'
+import { ReportConfirmation } from './ReportConfirmation'
+import { descriptionErrors, evidenceError, reportLimits } from './reportWizardValidation'
+import './ReportWizard.css'
 
-const steps = ['Descripción', 'Ubicación', 'Evidencia', 'Contacto', 'Revisión']
+const steps = { description: 'Descripción', location: 'Ubicación', evidence: 'Evidencias', review: 'Revisión' }
+type Step = keyof typeof steps
+const stepOrder: Step[] = ['description', 'location', 'evidence', 'review']
 
 function rejectedLocation(error: unknown) {
   return error instanceof ApiError && ['outside_coverage', 'inactive_municipality', 'ambiguous_territory', 'invalid_coordinates']
@@ -43,8 +50,9 @@ export function ReportWizard({ preview = false }: { preview?: boolean }) {
 }
 
 function CitizenWizard() {
-  const account = useAccount()
-  const [step, setStep] = useState(0)
+  const [step, setStep] = useState<Step>('description')
+  const [returnToReview, setReturnToReview] = useState(false)
+  const [validateDescription, setValidateDescription] = useState(false)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [category, setCategory] = useState<Category | ''>('')
@@ -57,7 +65,7 @@ function CitizenWizard() {
   const [report, setReport] = useState<CitizenReport>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [changeLocation, setChangeLocation] = useState(false)
+  const [failureStep, setFailureStep] = useState<EditableReportStep>()
   const inFlight = useRef(false)
   const uploadController = useRef<AbortController | undefined>(undefined)
   const submission = useRef<{ body: string; key: string } | undefined>(undefined)
@@ -74,20 +82,32 @@ function CitizenWizard() {
   const locating = Boolean(pointKey) && lookup.state.status === 'loading'
   const address = reportAddress(lookupData?.address ?? null, addressEdits)
   const location = point && category ? { ...point, categoryCode: category } : null
-  const searchKey = location && step === 4 && !report ? JSON.stringify(location) : ''
+  const municipalityId = lookupData?.municipalityId
+  const catalog = useApiQuery(municipalityId && !report ? 'report-municipalities' : '', geospatial.municipalities)
+  const municipalityName = catalog.state.status === 'success'
+    ? catalog.state.data.find(({ id }) => id === municipalityId)?.name : undefined
+  const municipalityLabel = municipalityId ? municipalityName ?? (catalog.state.status === 'loading'
+    ? 'Validado · consultando nombre…' : 'Validado · nombre no disponible') : 'Validación pendiente'
+  const searchKey = location && municipalityId && !report ? JSON.stringify(location) : ''
   const duplicates = useApiQuery(searchKey, (signal) => citizenIncidents.duplicates(location!, signal))
-  const imageCount = evidence.filter((item) => item.kind === 'image').length
+  const stepIndex = stepOrder.indexOf(step)
+  const fieldErrors = descriptionErrors(title, description, category)
 
   useEffect(() => {
     if (shouldFocus.current) heading.current?.focus()
   }, [step, report])
   useEffect(() => () => uploadController.current?.abort(), [])
 
-  function move(next: number) {
+  function move(next: Step) {
     shouldFocus.current = true
     setError('')
-    setChangeLocation(false)
+    setFailureStep(undefined)
     setStep(next)
+  }
+
+  function edit(next: EditableReportStep) {
+    setReturnToReview(true)
+    move(next)
   }
 
   function select(position: ReportPosition) {
@@ -103,7 +123,25 @@ function CitizenWizard() {
   }
 
   async function sendReport() {
-    if (!location || inFlight.current) return
+    if (inFlight.current) return
+    if (Object.values(fieldErrors).some(Boolean)) {
+      setError('Revisa los campos obligatorios de la descripción.')
+      setFailureStep('description')
+      setValidateDescription(true)
+      return
+    }
+    if (!location || !lookupData?.municipalityId) {
+      setError('Selecciona una ubicación validada por Geospatial antes de enviar.')
+      setFailureStep('location')
+      return
+    }
+    const attachmentError = evidenceError(evidence)
+    if (checkingEvidence || attachmentError) {
+      setError(attachmentError || 'Espera a que termine la comprobación de tus evidencias.')
+      setFailureStep('evidence')
+      return
+    }
+    if (duplicates.state.status === 'loading') return
     if (choice && (duplicates.state.status !== 'success' ||
         !duplicates.state.data.candidates.some((candidate) => candidate.incidentId === choice))) {
       setError('Actualiza las coincidencias y vuelve a seleccionar el incidente.')
@@ -116,17 +154,22 @@ function CitizenWizard() {
     inFlight.current = true
     setBusy(true)
     setError('')
-    setChangeLocation(false)
+    setFailureStep(undefined)
     try {
       if (submission.current?.body !== body) submission.current = { body, key: crypto.randomUUID() }
       const created = await citizenIncidents.create(input, submission.current.key)
       if (controller.signal.aborted) return
+      if (typeof created.id !== 'string' || !created.id.trim() || typeof created.folio !== 'string' || !created.folio.trim())
+        throw new Error('Incident no confirmó el folio. Reintenta el envío para comprobar si el reporte quedó registrado.')
       setReport(created)
       await upload(created.id, controller.signal)
     } catch (failure) {
       if (!controller.signal.aborted) {
         setError(errorText(failure))
-        setChangeLocation(rejectedLocation(failure))
+        if (rejectedLocation(failure)) {
+          setFailureStep('location')
+          lookup.retry()
+        }
       }
     } finally {
       inFlight.current = false
@@ -144,62 +187,59 @@ function CitizenWizard() {
     finally { inFlight.current = false; setBusy(false) }
   }
 
-  function advance(event: FormEvent) {
+  function advance(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (checkingEvidence) return
-    if (step === 0 && (!title.trim() || !description.trim() || !category)) {
-      setError('Escribe un título y una descripción y selecciona una categoría.')
-    } else if (step === 1 && !point) {
-      setError('Selecciona un punto o introduce coordenadas válidas.')
-    } else if (step === 1 && (locating || rejectedLocation(lookupError))) {
+    if (checkingEvidence || busy) return
+    if (step === 'description') {
+      const firstInvalid = Object.entries(fieldErrors).find(([, message]) => message)
+      if (firstInvalid) {
+        setValidateDescription(true)
+        const field = event.currentTarget.elements.namedItem(firstInvalid[0])
+        if (field instanceof HTMLElement) field.focus()
+        return
+      }
+    }
+    if (step === 'location' && !lookupData?.municipalityId) {
+      setError(point ? 'Confirma la cobertura de la ubicación antes de continuar.' : 'Selecciona un punto en el mapa.')
       return
-    } else if (step === 4) {
+    }
+    if (step === 'review') {
       void sendReport()
     } else {
-      move(step + 1)
+      move(returnToReview ? 'review' : stepOrder[stepIndex + 1])
+      setReturnToReview(false)
     }
   }
 
-  if (report) return <div className="wizard-body">
-    <section className="form-section">
-      <h2 ref={heading} tabIndex={-1}>Reporte registrado</h2>
-      <p role="status">Tu folio es <strong>{report.folio}</strong>.</p>
-      {busy && <p role="status">Enviando evidencias…</p>}
-      {evidence.length > 0 && <ul className="media-upload-results">{evidence.map(({ id, file }) => {
-        const status = uploads[id]
-        return <li key={id}>
-          <strong>{file.name}</strong>
-          {status?.state === 'uploading' ? <>
-            <progress max={100} value={status.percent} aria-label={'Envío de ' + file.name} />
-            <span>{status.percent === 100 ? 'Validando y guardando…' : status.percent === undefined ? 'Enviando…' : status.percent + ' %'}</span>
-          </> : <span role="status">{status?.state === 'saved' ? 'Guardada' : status?.state === 'error' ? 'No se pudo guardar' : 'Pendiente'}</span>}
-          {status?.state === 'error' && <ErrorMessage error={status.error} />}
-        </li>
-      })}</ul>}
-      {!busy && evidence.some(({ id }) => uploads[id]?.state === 'error') &&
-        <Button variant="secondary" onClick={() => void retryEvidence(report.id)}>Reintentar evidencias pendientes</Button>}
-      <div className="button-row">
-        <Link className="btn secondary" to={paths.citizenReport(report.id)}>Ver reporte</Link>
-        <Link className="btn primary" to={paths.reports}>Mis reportes</Link>
-      </div>
-    </section>
-  </div>
+  if (report) return <ReportConfirmation report={report} evidence={evidence} uploads={uploads}
+    busy={busy} retry={() => void retryEvidence(report.id)} heading={heading} />
 
   return <>
-    <div className="progress">{steps.map((label, index) => <div className={index === step ? 'active' : ''}
-      aria-current={index === step ? 'step' : undefined} key={label}>
-      <span>{index + 1}</span><small>{label}</small>
-    </div>)}</div>
-    <form className="wizard-body incident-report-form" onSubmit={advance}>
+    <div className="progress report-wizard-progress" role="list" aria-label="Pasos del reporte">{stepOrder.map((key, index) =>
+      <div role="listitem" className={step === key ? 'active' : index < stepIndex ? 'completed' : ''}
+        aria-current={step === key ? 'step' : undefined} key={key}>
+        <span aria-hidden="true">{index < stepIndex ? <Check /> : index + 1}</span><small>{steps[key]}</small>
+      </div>)}</div>
+    <form className="wizard-body incident-report-form" noValidate onSubmit={advance}>
       <div className="form-section">
-        <h2 ref={heading} tabIndex={-1}>{step === 1 ? 'Ubicación del problema' : steps[step]}</h2>
-        {step === 0 && <>
-          <div className="section-icon"><FileText /></div>
-          <label>Título<input required maxLength={160} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
+        <h2 ref={heading} tabIndex={-1}>{step === 'location' ? 'Ubicación del problema' : step === 'review' ? 'Revisa tu reporte' : steps[step]}</h2>
+        {step === 'description' && <div className="report-description-fields">
+          <label className="report-text-field">
+            <span id="report-title-label">Título <span className="report-required" aria-hidden="true">Obligatorio</span></span>
+            <input name="title" type="text" required maxLength={reportLimits.title} value={title}
+              placeholder="Ej. Bache en la avenida"
+              aria-labelledby="report-title-label"
+              aria-invalid={validateDescription && Boolean(fieldErrors.title) || undefined}
+              aria-describedby={`report-title-count${validateDescription && fieldErrors.title ? ' report-title-error' : ''}`}
+              onChange={(event) => setTitle(event.target.value)} />
+            <small id="report-title-count">{title.length}/{reportLimits.title} caracteres</small>
+          </label>
+          {validateDescription && fieldErrors.title && <p className="form-error" id="report-title-error" role="alert">{fieldErrors.title}</p>}
           <CategoryFields description={description} category={category} onDescription={setDescription}
-            onCategory={(value) => { setCategory(value); setChoice('') }} />
-        </>}
-        {step === 1 && <ReportLocationStep selection={selection} select={select} loading={locating}
+            onCategory={(value) => { setCategory(value); setChoice('') }}
+            validation={validateDescription ? fieldErrors : { description: '', category: '' }} />
+        </div>}
+        {step === 'location' && <ReportLocationStep selection={selection} select={select} loading={locating}
           result={lookupData} failure={lookupError} retry={lookup.retry} edits={addressEdits}
           edit={(key, value) => setAddressEdits((current) => ({ ...current, [key]: value }))}
           replaceEdits={() => setAddressEdits((current) => {
@@ -209,37 +249,40 @@ function CitizenWizard() {
             }
             return next
           })} />}
-        {step === 2 && <EvidencePicker items={evidence} setItems={setEvidence}
+        {step === 'evidence' && <EvidencePicker items={evidence} setItems={setEvidence}
           processing={checkingEvidence} setProcessing={setCheckingEvidence} />}
-        {step === 3 && <p>El reporte quedará asociado a tu cuenta verificada{account ? <> ({account.email})</> : null}.</p>}
-        {step === 4 && <>
-          <h3>{title}</h3><p>{description}</p>
-          {location && <p>{categories[location.categoryCode]} · {imageCount} fotos · {evidence.length - imageCount} videos</p>}
-          {address && <p>{addressFields.map(([key]) => address[key]).filter(Boolean).join(' · ')}</p>}
-          <h3>Posibles coincidencias</h3>
-          {duplicates.state.status === 'loading' && <p role="status">Buscando posibles coincidencias…</p>}
-          {duplicates.state.status === 'error' && <>
-            <ErrorMessage error={errorText(duplicates.state.error)} />
-            <Button type="button" variant="secondary" onClick={() => { setChoice(''); duplicates.retry() }}>Reintentar búsqueda</Button>
-            <p>Puedes enviar un incidente nuevo. Incident validará la ubicación al recibirlo.</p>
-          </>}
-          {duplicates.state.status === 'success' && (duplicates.state.data.candidates.length === 0
-            ? <Empty>No hay coincidencias en esta ubicación.</Empty> : <fieldset className="incident-candidate-options">
-              <legend>¿Qué problema quieres reportar?</legend>
-              <label><input type="radio" name="candidate" checked={!choice} onChange={() => setChoice('')} /> Un incidente nuevo</label>
-              {duplicates.state.data.candidates.map((candidate) => <label key={candidate.incidentId}>
-                <input type="radio" name="candidate" checked={choice === candidate.incidentId} onChange={() => setChoice(candidate.incidentId)} />
-                {categories[candidate.categoryCode]} · {Math.round(candidate.distanceMeters)} m · {candidate.score} puntos ({candidate.confidence})
-              </label>)}
-            </fieldset>)}
-        </>}
+        {step === 'review' && <ReportReview title={title} description={description} category={category} point={point}
+          address={address} municipality={municipalityLabel} evidence={evidence} busy={busy} edit={edit}
+          onVideoDuration={(id, duration) => setEvidence((current) => current.map((item) =>
+            item.id === id ? { ...item, duration } : item))}>
+          <section className="report-review-card" aria-label="Posibles coincidencias">
+            <h3>Posibles coincidencias</h3>
+            {!searchKey && <p>Confirma la ubicación para consultar las coincidencias.</p>}
+            {searchKey && duplicates.state.status === 'loading' && <p role="status">Buscando posibles coincidencias…</p>}
+            {searchKey && duplicates.state.status === 'error' && <>
+              <ErrorMessage error={errorText(duplicates.state.error)} />
+              <Button variant="secondary" disabled={busy} onClick={() => { setChoice(''); duplicates.retry() }}>Reintentar búsqueda</Button>
+              <p>Puedes continuar como un incidente nuevo.</p>
+            </>}
+            {searchKey && duplicates.state.status === 'success' && (duplicates.state.data.candidates.length === 0
+              ? <Empty>No hay coincidencias en esta ubicación.</Empty> : <fieldset className="incident-candidate-options" disabled={busy}>
+                <legend>¿Qué problema quieres reportar?</legend>
+                <label><input type="radio" name="candidate" checked={!choice} onChange={() => setChoice('')} /> Un incidente nuevo</label>
+                {duplicates.state.data.candidates.map((candidate) => <label key={candidate.incidentId}>
+                  <input type="radio" name="candidate" checked={choice === candidate.incidentId} onChange={() => setChoice(candidate.incidentId)} />
+                  {categories[candidate.categoryCode]} · {Math.round(candidate.distanceMeters)} m · {candidate.score} puntos ({candidate.confidence})
+                </label>)}
+              </fieldset>)}
+          </section>
+        </ReportReview>}
         <ErrorMessage error={error} />
-        <div className="button-row">
-          {changeLocation && <Button variant="secondary" onClick={() => move(1)}>Cambiar ubicación</Button>}
-          {step > 0 && <Button type="button" variant="secondary" disabled={busy || checkingEvidence} onClick={() => move(step - 1)}>Anterior</Button>}
-          <Button type="submit" disabled={busy || checkingEvidence || (step === 1 && (locating || rejectedLocation(lookupError)))
-            || (step === 4 && duplicates.state.status === 'loading')}>
-            {step === 4 ? busy ? 'Registrando…' : 'Enviar reporte' : 'Continuar'}
+        <div className="button-row report-wizard-actions">
+          {failureStep && <Button variant="secondary" onClick={() => edit(failureStep)}>Corregir {steps[failureStep].toLowerCase()}</Button>}
+          {stepIndex > 0 && !returnToReview && <Button variant="secondary" disabled={busy || checkingEvidence}
+            onClick={() => move(stepOrder[stepIndex - 1])}>Anterior</Button>}
+          <Button type="submit" disabled={busy || checkingEvidence || (step === 'location' && (locating || rejectedLocation(lookupError)))
+            || (step === 'review' && Boolean(searchKey) && duplicates.state.status === 'loading')}>
+            {step === 'review' ? busy ? 'Registrando…' : 'Enviar reporte' : returnToReview ? 'Volver a revisión' : 'Continuar'}
           </Button>
         </div>
       </div>
