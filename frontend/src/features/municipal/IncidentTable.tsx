@@ -7,7 +7,7 @@ import { Button, Empty, ErrorMessage, Modal, errorText } from '../../components/
 import { ApiError } from '../../services/connectedAccount'
 import { incidentStatuses, municipalIncidents, type IncidentSummary, type MunicipalDecision } from '../../services/incidents'
 import { categories } from '../../types/civic'
-import { IncidentDate, PageControls, PhotoList, QueryContent, StatusBadge } from '../incidents/IncidentUi'
+import { IncidentDate, PageControls, EvidenceList, QueryContent, StatusBadge } from '../incidents/IncidentUi'
 
 const decisions: Record<MunicipalDecision, string> = {
   InReview: 'Iniciar revisión', Rejected: 'Rechazar', Cancelled: 'Cancelar atención', Resolved: 'Resolver',
@@ -145,8 +145,8 @@ function MunicipalPhotos({ municipality, incident, report }: { municipality: str
   const [open, setOpen] = useState(false)
   const query = useApiQuery(open ? report : '', (signal) => municipalIncidents.evidence(municipality, incident, report, signal))
   return open ? <QueryContent query={query} loading="Cargando evidencias…">
-    {(page) => <PhotoList items={page.items} download={(id, signal) => municipalIncidents.photo(municipality, incident, report, id, signal)} />}
-  </QueryContent> : <Button variant="secondary" onClick={() => setOpen(true)}>Consultar fotografías</Button>
+    {(page) => <EvidenceList items={page.items} download={(id, signal) => municipalIncidents.photo(municipality, incident, report, id, signal)} />}
+  </QueryContent> : <Button variant="secondary" onClick={() => setOpen(true)}>Consultar evidencias</Button>
 }
 
 function IncidentActions({ incident, refresh }: { incident: IncidentSummary; refresh: () => void }) {

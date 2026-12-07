@@ -9,7 +9,7 @@ import { ApiError, useAccount } from '../../services/connectedAccount'
 import { workerIncidents, type OrderStatus, type WorkOrder, type WorkUpdate } from '../../services/incidents'
 import { ScopeSelect } from '../../layouts/PortalLayouts'
 import { categories } from '../../types/civic'
-import { IncidentDate, PageControls, PhotoList, QueryContent, StatusBadge } from '../incidents/IncidentUi'
+import { IncidentDate, PageControls, EvidenceList, QueryContent, StatusBadge } from '../incidents/IncidentUi'
 import { ActivityList, OrderBadge, OrderFacts } from '../incidents/OrderUi'
 
 const metrics = [
@@ -156,9 +156,9 @@ function WorkerPhotos({ municipality, id }: { municipality: string; id: string }
   const [offset, setOffset] = useState(0)
   const query = useApiQuery(id + ':' + offset, (signal) => workerIncidents.evidence(municipality, id, offset, signal))
   return <section className="card profile-form">
-    <h2>Fotografías ciudadanas</h2>
-    <QueryContent query={query} loading="Cargando fotografías asociadas…">{(page) => <>
-      <PhotoList items={page.items} download={(evidence, signal) => workerIncidents.photo(municipality, id, evidence, signal)} />
+    <h2>Evidencias ciudadanas</h2>
+    <QueryContent query={query} loading="Cargando evidencias asociadas…">{(page) => <>
+      <EvidenceList items={page.items} download={(evidence, signal) => workerIncidents.photo(municipality, id, evidence, signal)} />
       <PageControls offset={offset} next={page.nextOffset} move={setOffset} />
     </>}</QueryContent>
   </section>

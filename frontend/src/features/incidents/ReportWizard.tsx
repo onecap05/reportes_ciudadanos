@@ -10,12 +10,11 @@ import { citizenIncidents, type CitizenReport, type Point, type ReportInput } fr
 import { categories, type Category } from '../../types/civic'
 import { CivicMap } from '../geospatial/Map'
 import { CategoryFields } from './CategoryFields'
+import { EvidencePicker } from './EvidencePicker'
+import type { LocalEvidence } from './evidenceFiles'
+import { uploadPendingEvidence, type UploadState } from './evidenceUploads'
 
 const steps = ['Descripción', 'Ubicación', 'Evidencia', 'Contacto', 'Revisión']
-const photoTypes = ['image/jpeg', 'image/png', 'image/webp']
-const photoLimit = 3
-const photoBytes = 10 * 1024 * 1024
-type Photo = { file: File; state: 'pending' | 'saved' | 'error'; error?: string }
 
 function coordinates(latitude: string, longitude: string): Point | null {
   if (!latitude.trim() || !longitude.trim()) return null
@@ -54,12 +53,15 @@ function CitizenWizard() {
   const [category, setCategory] = useState<Category | ''>('')
   const [latitude, setLatitude] = useState('')
   const [longitude, setLongitude] = useState('')
-  const [photos, setPhotos] = useState<Photo[]>([])
+  const [evidence, setEvidence] = useState<LocalEvidence[]>([])
+  const [checkingEvidence, setCheckingEvidence] = useState(false)
+  const [uploads, setUploads] = useState<Partial<Record<number, UploadState>>>({})
   const [choice, setChoice] = useState('')
   const [report, setReport] = useState<CitizenReport>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const inFlight = useRef(false)
+  const uploadController = useRef<AbortController | undefined>(undefined)
   const submission = useRef<{ body: string; key: string } | undefined>(undefined)
   const heading = useRef<HTMLHeadingElement>(null)
   const shouldFocus = useRef(false)
@@ -67,10 +69,12 @@ function CitizenWizard() {
   const location = point && category ? { ...point, categoryCode: category } : null
   const searchKey = location && step === 4 && !report ? JSON.stringify(location) : ''
   const duplicates = useApiQuery(searchKey, (signal) => citizenIncidents.duplicates(location!, signal))
+  const imageCount = evidence.filter((item) => item.kind === 'image').length
 
   useEffect(() => {
     if (shouldFocus.current) heading.current?.focus()
   }, [step, report])
+  useEffect(() => () => uploadController.current?.abort(), [])
 
   function move(next: number) {
     shouldFocus.current = true
@@ -84,33 +88,10 @@ function CitizenWizard() {
     setChoice('')
   }
 
-  function addFiles(files: FileList | null) {
-    if (!files?.length) return
-    const selected = Array.from(files)
-    if (photos.length + selected.length > photoLimit) {
-      setError('Puedes adjuntar hasta tres fotografías.')
-      return
-    }
-    if (selected.some((file) => !photoTypes.includes(file.type) || file.size === 0 || file.size > photoBytes)) {
-      setError('Elige fotografías JPEG, PNG o WebP de hasta 10 MiB.')
-      return
-    }
-    setError('')
-    setPhotos((current) => [...current, ...selected.map((file): Photo => ({ file, state: 'pending' }))])
-  }
-
-  async function upload(reportId: string) {
-    for (const [index, photo] of photos.entries()) {
-      if (photo.state === 'saved') continue
-      let result: Photo
-      try {
-        await citizenIncidents.upload(reportId, photo.file)
-        result = { file: photo.file, state: 'saved' }
-      } catch (failure) {
-        result = { file: photo.file, state: 'error', error: errorText(failure) }
-      }
-      setPhotos((current) => current.map((item, position) => position === index ? result : item))
-    }
+  function upload(reportId: string, signal: AbortSignal) {
+    return uploadPendingEvidence(evidence, uploads,
+      (file, progress, uploadSignal) => citizenIncidents.upload(reportId, file, progress, uploadSignal),
+      (id, status) => setUploads((current) => ({ ...current, [id]: status })), signal)
   }
 
   async function sendReport() {
@@ -122,32 +103,38 @@ function CitizenWizard() {
     }
     const input: ReportInput = { ...location, title: title.trim(), description, ...(choice ? { existingIncidentId: choice } : {}) }
     const body = JSON.stringify(input)
+    const controller = new AbortController()
+    uploadController.current = controller
     inFlight.current = true
     setBusy(true)
     setError('')
     try {
       if (submission.current?.body !== body) submission.current = { body, key: crypto.randomUUID() }
       const created = await citizenIncidents.create(input, submission.current.key)
+      if (controller.signal.aborted) return
       setReport(created)
-      await upload(created.id)
+      await upload(created.id, controller.signal)
     } catch (failure) {
-      setError(errorText(failure))
+      if (!controller.signal.aborted) setError(errorText(failure))
     } finally {
       inFlight.current = false
       setBusy(false)
     }
   }
 
-  async function retryPhotos(id: string) {
+  async function retryEvidence(id: string) {
     if (inFlight.current) return
+    const controller = new AbortController()
+    uploadController.current = controller
     inFlight.current = true
     setBusy(true)
-    try { await upload(id) }
+    try { await upload(id, controller.signal) }
     finally { inFlight.current = false; setBusy(false) }
   }
 
   function advance(event: FormEvent) {
     event.preventDefault()
+    if (checkingEvidence) return
     if (step === 0 && (!title.trim() || !description.trim() || !category)) {
       setError('Escribe un título y una descripción y selecciona una categoría.')
     } else if (step === 1 && !point) {
@@ -160,15 +147,23 @@ function CitizenWizard() {
   }
 
   if (report) return <div className="wizard-body">
-    <section className="form-section" aria-busy={busy}>
+    <section className="form-section">
       <h2 ref={heading} tabIndex={-1}>Reporte registrado</h2>
       <p role="status">Tu folio es <strong>{report.folio}</strong>.</p>
-      {busy && <p role="status">Enviando fotografías…</p>}
-      {photos.length > 0 && <ul>{photos.map((photo, index) => <li key={index}>
-        {photo.file.name} · {photo.state === 'saved' ? 'Guardada' : photo.state === 'pending' ? 'Pendiente' : 'No se pudo guardar'}
-        <ErrorMessage error={photo.error ?? ''} />
-      </li>)}</ul>}
-      {!busy && photos.some((item) => item.state === 'error') && <Button variant="secondary" onClick={() => void retryPhotos(report.id)}>Reintentar fotografías</Button>}
+      {busy && <p role="status">Enviando evidencias…</p>}
+      {evidence.length > 0 && <ul className="media-upload-results">{evidence.map(({ id, file }) => {
+        const status = uploads[id]
+        return <li key={id}>
+          <strong>{file.name}</strong>
+          {status?.state === 'uploading' ? <>
+            <progress max={100} value={status.percent} aria-label={'Envío de ' + file.name} />
+            <span>{status.percent === 100 ? 'Validando y guardando…' : status.percent === undefined ? 'Enviando…' : status.percent + ' %'}</span>
+          </> : <span role="status">{status?.state === 'saved' ? 'Guardada' : status?.state === 'error' ? 'No se pudo guardar' : 'Pendiente'}</span>}
+          {status?.state === 'error' && <ErrorMessage error={status.error} />}
+        </li>
+      })}</ul>}
+      {!busy && evidence.some(({ id }) => uploads[id]?.state === 'error') &&
+        <Button variant="secondary" onClick={() => void retryEvidence(report.id)}>Reintentar evidencias pendientes</Button>}
       <div className="button-row">
         <Link className="btn secondary" to={paths.citizenReport(report.id)}>Ver reporte</Link>
         <Link className="btn primary" to={paths.reports}>Mis reportes</Link>
@@ -200,24 +195,12 @@ function CitizenWizard() {
               onChange={(event) => { setLongitude(event.target.value); setChoice('') }} /></label>
           </div>
         </>}
-        {step === 2 && <>
-          <label>Fotografías opcionales
-            <input type="file" multiple accept={photoTypes.join(',')} onChange={(event) => {
-              addFiles(event.target.files)
-              event.target.value = ''
-            }} />
-          </label>
-          <p>Hasta tres fotografías JPEG, PNG o WebP de 10 MiB cada una.</p>
-          {photos.length > 0 && <ul>{photos.map((photo, index) => <li key={index}>
-            {photo.file.name}{' '}
-            <Button type="button" variant="secondary" aria-label={'Quitar ' + photo.file.name}
-              onClick={() => setPhotos((current) => current.filter((_, position) => position !== index))}>Quitar</Button>
-          </li>)}</ul>}
-        </>}
+        {step === 2 && <EvidencePicker items={evidence} setItems={setEvidence}
+          processing={checkingEvidence} setProcessing={setCheckingEvidence} />}
         {step === 3 && <p>El reporte quedará asociado a tu cuenta verificada{account ? <> ({account.email})</> : null}.</p>}
         {step === 4 && <>
           <h3>{title}</h3><p>{description}</p>
-          {location && <p>{categories[location.categoryCode]} · {location.latitude}, {location.longitude} · {photos.length} fotos</p>}
+          {location && <p>{categories[location.categoryCode]} · {location.latitude}, {location.longitude} · {imageCount} fotos · {evidence.length - imageCount} videos</p>}
           <h3>Posibles coincidencias</h3>
           {duplicates.state.status === 'loading' && <p role="status">Buscando posibles coincidencias…</p>}
           {duplicates.state.status === 'error' && <>
@@ -237,8 +220,8 @@ function CitizenWizard() {
         </>}
         <ErrorMessage error={error} />
         <div className="button-row">
-          {step > 0 && <Button type="button" variant="secondary" disabled={busy} onClick={() => move(step - 1)}>Anterior</Button>}
-          <Button type="submit" disabled={busy || (step === 4 && duplicates.state.status === 'loading')}>
+          {step > 0 && <Button type="button" variant="secondary" disabled={busy || checkingEvidence} onClick={() => move(step - 1)}>Anterior</Button>}
+          <Button type="submit" disabled={busy || checkingEvidence || (step === 4 && duplicates.state.status === 'loading')}>
             {step === 4 ? busy ? 'Registrando…' : 'Enviar reporte' : 'Continuar'}
           </Button>
         </div>

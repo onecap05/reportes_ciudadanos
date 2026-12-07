@@ -32,14 +32,22 @@ Identity guarda la sesión persistente en una cookie HttpOnly. El frontend resta
 - **Sugerencias de categorías**. Disponibles desde el portal público y el primer paso de Crear reporte.
 - **Notificaciones**. Bandeja paginada, filtro de no leídas, marcado individual y colectivo de elementos visibles, y preferencias de avisos. La bandeja municipal y de cuadrillas filtra las páginas por municipio.
 - **Comunidad**. Los detalles consultan el resumen de Community por UUID y habilitan la confirmación según el resultado del servicio. El dashboard consulta el ranking del municipio autorizado.
-- **Crear reporte**. Selecciona un punto en MapLibre, usa la ubicación del dispositivo o introduce coordenadas. Incident valida el punto y devuelve posibles coincidencias. El ciudadano decide si vincula el reporte o registra un incidente nuevo. El folio se muestra tras guardar el reporte. Las fotografías se envían como archivos multipart a Incident y sus reintentos reutilizan el reporte ya guardado.
+- **Crear reporte**. Selecciona un punto en MapLibre, usa la ubicación del dispositivo o introduce coordenadas. Incident valida el punto y devuelve posibles coincidencias. El ciudadano decide si vincula el reporte o registra un incidente nuevo. Puede adjuntar fotos y videos desde el dispositivo o capturarlos en el navegador. El folio se muestra tras guardar el reporte. Las evidencias se envían a Incident por multipart y solo se reintentan las pendientes en el mismo reporte.
 - **Seguimiento ciudadano**. Actividad reciente, Mis reportes paginado, filtro de folio en la página visible, detalle propio y fotografías privadas. El seguimiento muestra la fecha de alta y el estado actual.
 - **Municipio**. Bandeja con filtros de estado, categoría, folio y fecha, reportes asociados, evidencias e historial. La revisión permite asignar a trabajadores habilitados en Identity, rechazar o cancelar con motivo y resolver una vez que la orden figure finalizada.
 - **Cuadrillas**. Órdenes asignadas e historial, bitácora, fotos autorizadas, inicio, avance y finalización. Completar el trabajo deja el incidente pendiente de resolución municipal.
 
 ## Funciones pendientes
 
-El historial de transiciones está disponible en la API municipal. El detalle privado ciudadano devuelve el estado actual y carece de un endpoint de historial. La carga de evidencias operativas de reparación y la gestión de integrantes de cuadrillas siguen pendientes de sus respectivos endpoints. El portal de cuadrillas puede consultar las fotografías ciudadanas autorizadas de sus órdenes. La ficha pública conserva la información comunitaria que permite la API.
+El historial de transiciones está disponible en la API municipal. El detalle privado ciudadano devuelve el estado actual y carece de un endpoint de historial. La carga de evidencias operativas de reparación y la gestión de integrantes de cuadrillas siguen pendientes de sus respectivos endpoints. Los tres portales privados muestran los metadatos de videos autorizados y conservan la visualización de fotografías. La ficha pública conserva la información comunitaria que permite la API.
+
+### Evidencias multimedia
+
+El formulario acepta hasta 3 fotos JPEG, PNG o WebP de 10 MiB y 2 videos MP4, WebM o MOV compatible de 100 MiB y 5 minutos cada uno. La evidencia es opcional. Los límites del navegador ayudan a elegir archivos y el servidor valida el contenido y la duración. En dispositivos que carecen del decodificador MOV se puede adjuntar el archivo aunque su vista previa no esté disponible.
+
+La cámara necesita HTTPS o localhost y permiso explícito. La grabación también necesita micrófono y un formato de MediaRecorder compatible con Incident. Cuando la captura directa no está disponible, se puede elegir un archivo previamente grabado. El progreso refleja los bytes enviados cuando el navegador los informa. El almacenamiento se confirma únicamente tras la respuesta de Incident.
+
+La reproducción de videos guardados queda pendiente en el detalle de los reportes. Las rutas privadas de Incident admiten Range y exigen Bearer. El elemento de video nativo no adjunta ese encabezado. La siguiente integración necesitará un reproductor con peticiones Range autenticadas o una ruta del mismo origen que autorice cada petición. Los videos se mantienen en MinIO privado.
 
 ## Compilación
 

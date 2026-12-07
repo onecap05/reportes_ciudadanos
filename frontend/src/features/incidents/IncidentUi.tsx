@@ -1,7 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { Video } from 'lucide-react'
 import { useApiQuery } from '../../app/useApiQuery'
 import { Badge, Button, Empty, ErrorMessage, errorText } from '../../components/ui'
 import { incidentStatuses, type Evidence, type IncidentStatus } from '../../services/incidents'
+import { mediaSize } from './evidenceFiles'
 
 const tones: Record<IncidentStatus, string> = {
   Pending: 'gray', InReview: 'violet', Assigned: 'blue', InProgress: 'orange',
@@ -40,13 +42,20 @@ export function PageControls({ offset, next, move, limit = 20 }: {
   </nav>
 }
 
-export function PhotoList({ items, download }: {
+export function EvidenceList({ items, download }: {
   items: Evidence[]; download: (id: string, signal: AbortSignal) => Promise<Blob>
 }) {
-  const photos = items.filter((item) => item.kind === 'image' || (!item.kind && item.mimeType.startsWith('image/')))
-  if (!photos.length) return <Empty>No hay fotografías para mostrar.</Empty>
-  return <ul className="evidence-grid incident-evidence-list" aria-label="Fotografías adjuntas">
-    {photos.map((item) => <Photo key={item.id} item={item} download={download} />)}
+  if (!items.length) return <Empty>No hay evidencias adjuntas.</Empty>
+  return <ul className="evidence-grid incident-evidence-list" aria-label="Evidencias adjuntas">
+    {items.map((item) => item.kind === 'image' || (!item.kind && Object.hasOwn(extensions, item.mimeType))
+      ? <Photo key={item.id} item={item} download={download} />
+      : <li key={item.id}>
+        <p>{item.originalName}</p>
+        {item.kind === 'video' || item.mimeType.startsWith('video/') ? <>
+          <p><Video size={16} aria-hidden="true" /> Video · {mediaSize(item.size)}</p>
+          <p>La reproducción del video aún no está disponible en el portal.</p>
+        </> : <p>Formato de evidencia no disponible en el portal.</p>}
+      </li>)}
   </ul>
 }
 

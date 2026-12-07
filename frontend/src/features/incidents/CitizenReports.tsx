@@ -8,7 +8,7 @@ import { useAccount } from '../../services/connectedAccount'
 import { citizenIncidents, type CitizenReport } from '../../services/incidents'
 import { categories } from '../../types/civic'
 import { CivicMap } from '../geospatial/Map'
-import { IncidentDate, PageControls, PhotoList, QueryContent, StatusBadge } from './IncidentUi'
+import { IncidentDate, PageControls, EvidenceList, QueryContent, StatusBadge } from './IncidentUi'
 
 export function CitizenHome() {
   const user = useAccount()
@@ -110,9 +110,9 @@ export function CitizenReportDetail() {
 function CitizenPhotos({ id }: { id: string }) {
   const query = useApiQuery(id, (signal) => citizenIncidents.evidence(id, signal))
   return <section className="card profile-form">
-    <h2>Fotografías</h2>
+    <h2>Evidencias</h2>
     <QueryContent query={query} loading="Cargando evidencias…">
-      {({ items }) => <PhotoList items={items} download={(evidence, signal) => citizenIncidents.photo(id, evidence, signal)} />}
+      {({ items }) => <EvidenceList items={items} download={(evidence, signal) => citizenIncidents.photo(id, evidence, signal)} />}
     </QueryContent>
   </section>
 }

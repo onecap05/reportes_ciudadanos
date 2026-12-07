@@ -97,6 +97,45 @@ test('El cliente de Incident respeta el transporte y las rutas del Gateway', asy
     assertRequest('/incidents/reports/' + report + '/evidence/' + photo)
   })
 
+  await t.test('Carga de video autenticada con progreso medido y problemas del backend', async () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'XMLHttpRequest')
+    const transfers = []
+    let status = 201
+    class UploadRequest {
+      headers = {}
+      upload = {}
+      open(method, path) { Object.assign(this, { method, path }) }
+      setRequestHeader(name, value) { this.headers[name] = value }
+      getResponseHeader() { return 'application/problem+json' }
+      send(body) {
+        transfers.push({ path: this.path, method: this.method, headers: this.headers, file: body.get('file') })
+        this.upload.onprogress({ lengthComputable: false, loaded: 20, total: 0 })
+        this.upload.onprogress({ lengthComputable: true, loaded: 50, total: 100 })
+        this.status = status
+        this.responseText = JSON.stringify(status === 201 ? { id: photo, kind: 'video' } : { title: 'Video inválido' })
+        this.onload()
+        this.onloadend()
+      }
+    }
+    Object.defineProperty(globalThis, 'XMLHttpRequest', { configurable: true, value: UploadRequest })
+    try {
+      const video = new File(['datos de prueba'], 'clip.webm', { type: 'video/webm' })
+      const progress = []
+      assert.equal((await citizenIncidents.upload(report, video, (...counts) => progress.push(counts), signal)).kind, 'video')
+      assert.deepEqual(progress, [[50, 100]])
+      assert.equal(transfers[0].headers.Authorization, 'Bearer test-access')
+      assert.equal(transfers[0].headers['Content-Type'], undefined)
+      assert.equal(transfers[0].method, 'POST')
+      assert.equal(transfers[0].path, '/api/incidents/reports/' + report + '/evidence')
+      assert.equal(transfers[0].file, video)
+      status = 422
+      await assert.rejects(citizenIncidents.upload(report, video, () => {}, signal), { status, message: 'Video inválido' })
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'XMLHttpRequest', original)
+      else delete globalThis.XMLHttpRequest
+    }
+  })
+
   await t.test('Ámbitos municipal y de cuadrilla, avance y revisión', async () => {
     const municipal = '/incidents/municipalities/' + municipality
     const worker = '/incidents/worker/municipalities/' + municipality + '/orders'

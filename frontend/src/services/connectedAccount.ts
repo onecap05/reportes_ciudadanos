@@ -3,7 +3,8 @@ import { apiBase } from './http'
 
 type Grant = { accessToken: string; expiresIn: number; userId: string; sessionId: string }
 type Session = Grant & { expiresAt: number }
-type RequestOptions = { idempotencyKey?: string; response?: 'blob' }
+export type UploadProgress = (loaded: number, total: number) => void
+type RequestOptions = { idempotencyKey?: string; response?: 'blob'; onUploadProgress?: UploadProgress }
 export type MunicipalRole = 'municipal' | 'worker'
 export type RoleAssignment = { municipalityId: string; role: MunicipalRole }
 export type Profile = {
@@ -91,26 +92,58 @@ export function clearSession() {
   sessionChannel?.postMessage('logout')
 }
 
+function uploadMultipart(
+  url: string, method: string, body: FormData, headers: Record<string, string>,
+  progress: UploadProgress, signal?: AbortSignal,
+): Promise<Response> {
+  signal?.throwIfAborted()
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    const abort = () => request.abort()
+    request.open(method, url)
+    Object.entries(headers).forEach(([name, value]) => request.setRequestHeader(name, value))
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) progress(event.loaded, event.total)
+    }
+    request.onload = () => {
+      if (!request.status) { reject(new Error('Network error')); return }
+      resolve(new Response(request.status === 204 ? null : request.responseText, {
+        status: request.status,
+        headers: { 'content-type': request.getResponseHeader('content-type') ?? '' },
+      }))
+    }
+    request.onerror = () => reject(new Error('Network error'))
+    request.onabort = () => reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'))
+    request.onloadend = () => signal?.removeEventListener('abort', abort)
+    signal?.addEventListener('abort', abort, { once: true })
+    try { request.send(body) }
+    catch (error) { signal?.removeEventListener('abort', abort); reject(error) }
+  })
+}
+
 async function send<T>(
   path: string, method = 'GET', data?: unknown, token?: string, signal?: AbortSignal,
   options?: RequestOptions,
 ): Promise<T> {
   const multipart = data instanceof FormData
+  const headers: Record<string, string> = {
+    Accept: options?.response === 'blob' ? 'image/jpeg, image/png, image/webp, application/problem+json' : 'application/json',
+    ...(path.startsWith('/identity/browser/') ? { 'X-UrbanGo-Browser': '1' } : {}),
+    ...(data === undefined || multipart ? {} : { 'Content-Type': 'application/json' }),
+    ...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  }
   let response: Response
   try {
-    response = await fetch(apiBase + path, {
+    response = multipart && options?.onUploadProgress && typeof XMLHttpRequest !== 'undefined'
+      ? await uploadMultipart(apiBase + path, method, data, headers, options.onUploadProgress, signal)
+      : await fetch(apiBase + path, {
       method,
       cache: 'no-store',
       credentials: 'same-origin',
       ...(path.startsWith('/identity/browser/') ? { mode: 'same-origin' as const } : {}),
       signal,
-      headers: {
-        Accept: options?.response === 'blob' ? 'image/jpeg, image/png, image/webp, application/problem+json' : 'application/json',
-        ...(path.startsWith('/identity/browser/') ? { 'X-UrbanGo-Browser': '1' } : {}),
-        ...(data === undefined || multipart ? {} : { 'Content-Type': 'application/json' }),
-        ...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+      headers,
       ...(data === undefined ? {} : { body: multipart ? data : JSON.stringify(data) }),
     })
   } catch (error) {
