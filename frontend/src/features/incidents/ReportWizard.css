@@ -41,6 +41,40 @@
 }
 .report-description-fields [aria-invalid="true"] { border-color: var(--danger); }
 .report-description-fields > .form-error { margin-block-start: -.5rem; }
+.report-dictation-notice, .report-dictation-feedback { color: var(--muted); font-size: .875rem; }
+.report-dictation-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: .4rem;
+}
+.report-dictation-field > label { grid-column: 1 / -1; grid-row: 1; }
+.report-dictation-field > label > span:first-child {
+  display: block;
+  align-content: center;
+  min-height: 44px;
+  max-width: max(8rem, calc(100% - 9rem));
+}
+.report-dictation-field .report-dictation-button {
+  grid-column: 2;
+  grid-row: 1;
+  min-height: 44px;
+  max-width: 9rem;
+  padding-inline: .65rem;
+}
+.report-dictation-button[data-active="true"] { color: var(--accent-hover); background: var(--accent-subtle); border-color: var(--accent); }
+.report-dictation-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.report-dictation-feedback { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.report-dictation-feedback .form-error { margin: 0; }
+.report-dictation-status, .report-dictation-interim { display: flex; align-items: baseline; flex-wrap: wrap; gap: .35rem; }
+.report-dictation-interim { display: block; margin-top: .35rem; font-style: italic; }
+.report-dictation-indicator {
+  width: .6rem;
+  height: .6rem;
+  align-self: center;
+  border-radius: 50%;
+  background: var(--accent);
+}
 .report-review-card {
   display: grid;
   gap: .75rem;

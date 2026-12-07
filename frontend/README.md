@@ -55,6 +55,12 @@ En **Ubicación del problema** puedes usar tu ubicación en HTTPS o localhost, t
 
 Incident valida el punto y, si tiene una instancia privada de Nominatim configurada, sugiere una dirección. Los campos ausentes se pueden completar a mano. Al cambiar de punto, las correcciones se conservan y los demás campos se actualizan con la nueva sugerencia. Si la consulta falla, se puede escribir la dirección. El municipio que recibe el reporte se determina por las coordenadas.
 
+### Dictado por voz
+
+El paso Descripción permite dictar el título y la descripción en español de México si el navegador ofrece reconocimiento de voz. El micrófono se activa únicamente mediante el botón Dictar. Los resultados definitivos se añaden al texto editable y los provisionales se muestran por separado. Puedes corregir lo dictado antes de enviar el reporte.
+
+El servicio de voz del navegador puede procesar audio fuera del dispositivo. UrbanGo no captura ni conserva grabaciones de dictado. El texto dictado permanece en el borrador hasta que envías el reporte. Las sugerencias automáticas de categoría se conservan para descripciones escritas y para una nueva descripción después de vaciar el campo. Si dictas una descripción, elige su categoría directamente.
+
 ## Compilación
 
 Desde `frontend`, ejecuta `npm exec tsc -- -b`, `npm run build` y `npm test`. Las pruebas de contratos usan respuestas controladas en el proceso de prueba y verifican rutas, sesión, claves idempotentes, multipart, binarios y errores. Pueden ejecutarse sin Docker ni secretos. El build queda en `frontend/dist`. El servidor debe servir `index.html` en las rutas de React Router y encaminar `/api` al Gateway. El fondo del mapa usa WebGL2 y OpenFreeMap. [Documentación de OpenFreeMap](https://openfreemap.org/quick_start/)

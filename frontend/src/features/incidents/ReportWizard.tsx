@@ -17,6 +17,7 @@ import { addressFields, reportAddress, waitForPoint, type ReportPosition } from 
 import { ReportReview, type EditableReportStep } from './ReportReview'
 import { ReportConfirmation } from './ReportConfirmation'
 import { descriptionErrors, evidenceError, reportLimits } from './reportWizardValidation'
+import { useReportDictation, VoiceDictationField, VoiceDictationNotice } from './VoiceDictation'
 import './ReportWizard.css'
 
 const steps = { description: 'Descripción', location: 'Ubicación', evidence: 'Evidencias', review: 'Revisión' }
@@ -55,6 +56,14 @@ function CitizenWizard() {
   const [validateDescription, setValidateDescription] = useState(false)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
+  const [suggestionsPaused, setSuggestionsPaused] = useState(false)
+  const dictation = useReportDictation((field, value) => {
+    if (field === 'title') setTitle(value)
+    else {
+      setSuggestionsPaused(true)
+      setDescription(value)
+    }
+  })
   const [category, setCategory] = useState<Category | ''>('')
   const [selection, setSelection] = useState<ReportPosition>()
   const [addressEdits, setAddressEdits] = useState<ReportAddress>({})
@@ -99,6 +108,7 @@ function CitizenWizard() {
   useEffect(() => () => uploadController.current?.abort(), [])
 
   function move(next: Step) {
+    if (step === 'description') dictation.cancel()
     shouldFocus.current = true
     setError('')
     setFailureStep(undefined)
@@ -224,18 +234,28 @@ function CitizenWizard() {
       <div className="form-section">
         <h2 ref={heading} tabIndex={-1}>{step === 'location' ? 'Ubicación del problema' : step === 'review' ? 'Revisa tu reporte' : steps[step]}</h2>
         {step === 'description' && <div className="report-description-fields">
-          <label className="report-text-field">
-            <span id="report-title-label">Título <span className="report-required" aria-hidden="true">Obligatorio</span></span>
-            <input name="title" type="text" required maxLength={reportLimits.title} value={title}
-              placeholder="Ej. Bache en la avenida"
-              aria-labelledby="report-title-label"
-              aria-invalid={validateDescription && Boolean(fieldErrors.title) || undefined}
-              aria-describedby={`report-title-count${validateDescription && fieldErrors.title ? ' report-title-error' : ''}`}
-              onChange={(event) => setTitle(event.target.value)} />
-            <small id="report-title-count">{title.length}/{reportLimits.title} caracteres</small>
-          </label>
+          <VoiceDictationNotice supported={dictation.supported} />
+          <VoiceDictationField field="title" value={title} dictation={dictation}>
+            <label className="report-text-field">
+              <span id="report-title-label">Título <span className="report-required" aria-hidden="true">Obligatorio</span></span>
+              <input name="title" type="text" required maxLength={reportLimits.title} value={title}
+                placeholder="Ej. Bache en la avenida"
+                aria-labelledby="report-title-label"
+                aria-invalid={validateDescription && Boolean(fieldErrors.title) || undefined}
+                aria-describedby={`report-title-count${validateDescription && fieldErrors.title ? ' report-title-error' : ''}`}
+                onChange={(event) => {
+                  setTitle(event.target.value)
+                  dictation.updateText('title', event.target.value)
+                }} />
+              <small id="report-title-count">{title.length}/{reportLimits.title} caracteres</small>
+            </label>
+          </VoiceDictationField>
           {validateDescription && fieldErrors.title && <p className="form-error" id="report-title-error" role="alert">{fieldErrors.title}</p>}
-          <CategoryFields description={description} category={category} onDescription={setDescription}
+          <CategoryFields description={description} category={category} onDescription={(value) => {
+            setDescription(value)
+            if (!value.trim()) setSuggestionsPaused(false)
+            dictation.updateText('description', value)
+          }} dictation={dictation} suggestionsPaused={suggestionsPaused}
             onCategory={(value) => { setCategory(value); setChoice('') }}
             validation={validateDescription ? fieldErrors : { description: '', category: '' }} />
         </div>}

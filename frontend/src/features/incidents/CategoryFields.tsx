@@ -4,6 +4,7 @@ import { ErrorMessage, errorText } from '../../components/ui'
 import { gateway } from '../../services/gateway'
 import { categories, type Category, type Suggestion } from '../../types/civic'
 import { reportLimits } from './reportWizardValidation'
+import { VoiceDictationField, type ReportDictation } from './VoiceDictation'
 
 export function isCategory(value: string): value is Category {
   return Object.hasOwn(categories, value)
@@ -14,12 +15,16 @@ export function CategoryFields({
   onDescription,
   onCategory,
   validation,
+  dictation,
+  suggestionsPaused = false,
 }: {
   description: string
   category: Category | ''
   onDescription: (value: string) => void
   onCategory: (value: Category | '') => void
   validation?: { description: string; category: string }
+  dictation?: ReportDictation
+  suggestionsPaused?: boolean
 }) {
   const id = useId()
   const [results, setResults] = useState<Suggestion[]>([])
@@ -30,7 +35,7 @@ export function CategoryFields({
     const search = description.trim()
     setResults([])
     setError('')
-    if (search.length < 3) {
+    if (suggestionsPaused || search.length < 3) {
       setStatus('')
       return
     }
@@ -58,33 +63,36 @@ export function CategoryFields({
       clearTimeout(timer)
       controller.abort()
     }
-  }, [description, retry])
+  }, [description, retry, suggestionsPaused])
 
   return (
     <>
-      <label className={validation ? 'report-text-field' : undefined}>
-        <span id={id + '-description'}>Descripción del problema {validation && <span className="report-required" aria-hidden="true">Obligatorio</span>}</span>
-        <textarea
-          name="description"
-          required={Boolean(validation)}
-          aria-labelledby={id + '-description'}
-          aria-invalid={validation?.description ? true : undefined}
-          aria-describedby={id + '-count' + (validation?.description ? ' ' + id + '-description-error' : '')}
-          value={description}
-          onChange={(e) => onDescription(e.target.value)}
-          maxLength={reportLimits.description}
-          placeholder="Ej. Hay un bache profundo que pone en riesgo a quienes pasan por la avenida."
-        />
-        <small id={id + '-count'}>{description.length}/{reportLimits.description} caracteres</small>
-      </label>
+      <VoiceDictationField field="description" value={description} dictation={dictation}>
+        <label className={validation ? 'report-text-field' : undefined}>
+          <span id={id + '-description'}>Descripción del problema {validation && <span className="report-required" aria-hidden="true">Obligatorio</span>}</span>
+          <textarea
+            name="description"
+            required={Boolean(validation)}
+            aria-labelledby={id + '-description'}
+            aria-invalid={validation?.description ? true : undefined}
+            aria-describedby={id + '-count' + (validation?.description ? ' ' + id + '-description-error' : '')}
+            value={description}
+            onChange={(e) => onDescription(e.target.value)}
+            maxLength={reportLimits.description}
+            placeholder="Ej. Hay un bache profundo que pone en riesgo a quienes pasan por la avenida."
+          />
+          <small id={id + '-count'}>{description.length}/{reportLimits.description} caracteres</small>
+        </label>
+      </VoiceDictationField>
       {validation?.description && <p id={id + '-description-error'} className="form-error" role="alert">{validation.description}</p>}
-      {status && (
+      {suggestionsPaused && <p className="field-status">Selecciona la categoría de tu descripción dictada.</p>}
+      {!suggestionsPaused && status && (
         <p role="status" className="field-status">
           {status}
         </p>
       )}
-      <ErrorMessage error={error} />
-      {error && (
+      {!suggestionsPaused && <ErrorMessage error={error} />}
+      {!suggestionsPaused && error && (
         <button
           className="text-action"
           type="button"
@@ -93,7 +101,7 @@ export function CategoryFields({
           Reintentar sugerencias
         </button>
       )}
-      {results.map((item) => (
+      {!suggestionsPaused && results.map((item) => (
         <div className="suggestion" key={item.code}>
           <div>
             <Sparkles />
