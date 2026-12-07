@@ -19,6 +19,7 @@ export type DuplicateCandidate = {
 }
 export type Evidence = {
   id: string; reportId: string; originalName: string; mimeType: string; size: number; createdAt: string
+  kind?: 'image' | 'video'
 }
 export type Page<T> = { items: T[]; nextOffset: number | null }
 export type IncidentSummary = ReportLocation & {

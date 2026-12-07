@@ -43,9 +43,10 @@ export function PageControls({ offset, next, move, limit = 20 }: {
 export function PhotoList({ items, download }: {
   items: Evidence[]; download: (id: string, signal: AbortSignal) => Promise<Blob>
 }) {
-  if (!items.length) return <Empty>Este reporte no tiene fotografías.</Empty>
+  const photos = items.filter((item) => item.kind === 'image' || (!item.kind && item.mimeType.startsWith('image/')))
+  if (!photos.length) return <Empty>No hay fotografías para mostrar.</Empty>
   return <ul className="evidence-grid incident-evidence-list" aria-label="Fotografías adjuntas">
-    {items.map((item) => <Photo key={item.id} item={item} download={download} />)}
+    {photos.map((item) => <Photo key={item.id} item={item} download={download} />)}
   </ul>
 }
 

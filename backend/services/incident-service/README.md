@@ -1,6 +1,6 @@
 # Incident Service
 
-Incident conserva reportes ciudadanos e incidentes municipales en PostgreSQL. Permite registrar y consultar reportes propios, adjuntar fotografías privadas en MinIO, vincular posibles duplicados y gestionar la revisión municipal, la asignación y la reparación.
+Incident conserva reportes ciudadanos e incidentes municipales en PostgreSQL. Permite registrar y consultar reportes propios, adjuntar fotos y videos privados en MinIO, vincular posibles duplicados y gestionar la revisión municipal, la asignación y la reparación.
 
 ## Arquitectura
 
@@ -105,18 +105,32 @@ Todas las rutas nuevas requieren una sesión verificada de Identity. La API devu
 
 | Método y ruta | Resultado |
 | --- | --- |
-| `POST /api/incidents/reports/{id}/evidence` | Recibe una fotografía en el campo `file` de un formulario multipart. Devuelve 201 con `Location` o 200 con la evidencia existente si se repite el contenido. |
-| `GET /api/incidents/reports/{id}/evidence` | Devuelve `{ "items": [] }` con metadatos `id`, `reportId`, `originalName`, `mimeType`, `size` y `createdAt`. |
-| `GET /api/incidents/reports/{id}/evidence/{evidenceId}` | Descarga privada con el MIME validado y la extensión correspondiente. |
+| `POST /api/incidents/reports/{id}/evidence` | Recibe un archivo en el campo `file` de un formulario multipart. Devuelve 201 con `Location` o 200 con la evidencia existente si se repite el contenido. |
+| `GET /api/incidents/reports/{id}/evidence` | Devuelve `{ "items": [] }` con `id`, `reportId`, `originalName`, `mimeType`, `size`, `createdAt` y `kind` (`image` o `video`). |
+| `GET /api/incidents/reports/{id}/evidence/{evidenceId}` | Descarga privada de fotos. Para video sirve contenido reproducible desde MinIO, admite `Range` y ofrece `?download=1` para descargar como adjunto. |
+| `HEAD /api/incidents/reports/{id}/evidence/{evidenceId}` | Devuelve tipo y tamaño del objeto autorizado sin transferir el contenido. |
 | `POST /api/incidents/reports/duplicate-candidates` | Recibe `categoryCode`, `latitude` y `longitude`. Devuelve `{ "candidates": [] }` o candidatos con `incidentId`, `categoryCode`, `distanceMeters`, `score` y `confidence`. |
 
 ### MinIO
 
 Incident usa `ObjectStorage__Endpoint`, `ObjectStorage__AccessKey` y `ObjectStorage__SecretKey`. `ObjectStorage__EvidenceBucket` selecciona el bucket privado, `urbango-incident-evidence` por defecto. Incident lo verifica o lo crea al usarlo. El bucket dedicado debe carecer de una política de acceso. Las descargas se sirven desde Incident y las respuestas omiten las claves internas.
 
-Se aceptan JPEG, PNG y WebP hasta 16 millones de píxeles. Los límites predeterminados son 10 MiB por imagen y tres imágenes por reporte. `Evidence__MaxBytes` y `Evidence__MaxPerReport` admiten hasta 20 MiB y 20 imágenes. La API valida el contenido y recodifica un fotograma sin metadatos. Conserva el nombre original saneado y genera una clave basada en UUID. Un archivo vacío, inválido o fuera de los límites de decodificación devuelve 400. Un exceso de bytes recibidos devuelve 413, otro tipo de formulario devuelve 415 y superar el número de evidencias devuelve 409.
+| Tipo | Formatos recibidos | Valor predeterminado | Configuración y máximo permitido |
+| --- | --- | --- | --- |
+| Imagen | JPEG, PNG, WebP | 10 MiB por archivo y 3 por reporte | `Evidence__MaxBytes` hasta 20 MiB y `Evidence__MaxPerReport` hasta 20. |
+| Video | MP4, WebM, MOV compatible | 100 MiB por archivo y 2 por reporte | `Evidence__MaxVideoBytes` hasta 200 MiB y `Evidence__MaxVideosPerReport` hasta 10. |
 
-PostgreSQL reserva la clave y la huella de la imagen normalizada antes de escribir en MinIO. Las cargas paralelas toman un bloqueo por reporte y el mismo contenido reutiliza su reserva. Las lecturas muestran solo evidencias confirmadas. Si falla la carga o el guardado final, un reintento recupera la reserva. Cada cinco minutos se revisan las reservas pendientes con más de una hora. Si el borrado del objeto falla, se conserva la reserva. MinIO indisponible devuelve 503.
+Las fotos mantienen el límite de 16 millones de píxeles y la recodificación original. Para video, Incident identifica el contenedor, valida y decodifica los flujos y guarda MP4 con H.264 y AAC o WebM con VP8 y Opus. Conserva la primera pista de video y la primera de audio, si existe, y retira metadatos, subtítulos y pistas adicionales. Admite hasta cinco minutos y 8 847 360 píxeles por cuadro, con hasta 4096 píxeles por lado. El resultado conserva la proporción y reduce a 1920 píxeles por lado cuando hace falta. El tamaño normalizado también debe caber en el límite configurado. El Gateway amplía el límite solo para la ruta de carga de evidencia.
+
+La imagen Docker de Incident incluye FFmpeg y FFprobe. Fuera de Docker deben estar en `PATH` o configurarse con rutas absolutas en `Evidence__FfmpegPath` y `Evidence__FfprobePath`. El procesamiento usa archivos temporales privados, dos cupos paralelos por instancia, un plazo de diez minutos para recibir y guardar la evidencia y un máximo de tres minutos para procesar el video. El proceso multimedia recibe un entorno reducido y usa protocolos de entrada locales. Los MOV de iPhone con encabezado QuickTime compatible, incluidos los codificados en HEVC, se convierten a MP4 H.264. La conversión no conserva HDR original, datos auxiliares ni pistas múltiples. Formatos como AVI, MKV general y QuickTime sin encabezado compatible no se admiten. La reproducción de WebM depende de los códecs disponibles en el dispositivo. [Selección de códecs para navegador](https://developer.mozilla.org/en-US/docs/Web/API/WebCodecs_API/Codec_selection)
+
+La respuesta de video admite un rango de bytes por solicitud. Devuelve 206 con `Content-Range` para rangos válidos y 416 con `Content-Range: bytes */tamaño` si el rango es inválido o no puede satisfacerse. Estas respuestas también están disponibles en las rutas municipales y de cuadrillas bajo sus permisos actuales. Cada solicitud, incluso parcial, requiere un Bearer válido. El futuro reproductor web debe usar un transporte autenticado que pueda solicitar rangos. La cookie de renovación de Identity queda restringida a las rutas de sesión.
+
+Las galerías actuales de React siguen mostrando las fotografías. Los videos están disponibles a través de la API autorizada. Los controles de carga y reproducción de video en React se incorporarán en la siguiente mejora.
+
+Un cuerpo vacío o inválido devuelve 400, un exceso de tamaño 413, otro tipo de formulario 415, y un límite por tipo agotado 409. La falta de autenticación devuelve 401 y un reporte de otro ciudadano o una orden que no le corresponde devuelve 404. Una carga que agota su plazo devuelve 408. Fallos de disponibilidad de MinIO o del procesador multimedia devuelven 503.
+
+PostgreSQL reserva la clave y la huella antes de escribir en MinIO. Las fotos se identifican por su contenido normalizado y los videos por los bytes recibidos, de forma que los reintentos de un mismo archivo reutilicen su reserva. Las escrituras usan un bloqueo por reporte y comprueban el cupo por tipo. Las lecturas muestran solo evidencias confirmadas. Si falla la carga o el guardado final, un reintento recupera la reserva. Cada cinco minutos se revisan las reservas pendientes con más de una hora. Si el borrado del objeto falla, se conserva la reserva. La migración `AddVideoEvidenceKind` clasifica registros anteriores como imágenes y conserva su clave, tamaño y estado.
 
 ### Candidatos y confirmación
 
@@ -136,9 +150,10 @@ Invoke-RestMethod "$base/api/incidents/reports" -Method Post -Headers $createHea
 
 $evidence = "$base/api/incidents/reports/$($created.id)/evidence"
 curl.exe --fail-with-body -H "Authorization: Bearer $accessToken" -F "file=@foto.png" $evidence
+curl.exe --fail-with-body -H "Authorization: Bearer $accessToken" -F "file=@video.mov" $evidence
 $list = Invoke-RestMethod $evidence -Headers $headers
-if ($list.items.Count -gt 0) {
-    Invoke-WebRequest "$evidence/$($list.items[0].id)" -Headers $headers -OutFile evidencia.png
+if ($video = $list.items | Where-Object kind -eq video | Select-Object -First 1) {
+    curl.exe --dump-header - --range 0-1023 -H "Authorization: Bearer $accessToken" "$evidence/$($video.id)" --output fragmento.bin
 }
 ```
 
@@ -276,6 +291,8 @@ Para verificar Identity, el Gateway, PostgreSQL y Geospatial en Compose, ejecuta
 Para probar evidencias, MinIO y vinculación a través del Gateway, ejecuta `node backend/services/incident-service/tests/Verify-EvidenceAndDuplicates.mjs` desde la raíz con Compose activo, la migración aplicada y el bucket predeterminado. La prueba crea cuentas, proyecciones y objetos temporales que retira al terminar. xUnit comprueba la recuperación ante un fallo de PostgreSQL y la limpieza ante fallos controlados de almacenamiento.
 
 Con Xalapa y Coatepec activos, ejecuta `node backend/services/incident-service/tests/Verify-MunicipalWorkflow.mjs`. Comprueba la creación, la prioridad devuelta por Community, la concurrencia municipal, MinIO, el estado público de Geospatial tras iniciar y resolver, y la bandeja de Notification. Las tres pruebas de Compose esperan confirmación y aplicación de los eventos propios antes de limpiar sus datos. Ejecútalas en secuencia para respetar el límite de inicio de sesión de Identity.
+
+Ejecuta `node backend/services/incident-service/tests/Verify-MunicipalWorkflow.mjs --media` con la migración aplicada y el Gateway actualizado para añadir cobertura de MP4, WebM, MOV/HEVC, límites, reintentos, rangos y permisos de los tres portales. Genera los videos temporales con el FFmpeg del contenedor de Incident y retira sus archivos y registros. `INCIDENT_TEST_MEDIA_CONTAINER` permite indicar un contenedor alternativo de Incident y `INCIDENT_TEST_GATEWAY` su Gateway de prueba.
 
 xUnit cubre el rollback conjunto, la publicación concurrente ordenada, la recuperación del Inbox, los reintentos y la deduplicación. Para ejecutar también el caso de RabbitMQ, ejecuta la suite desde un entorno con acceso AMQP al broker y configura `INCIDENT_TEST_RABBIT_HOST`, `INCIDENT_TEST_RABBIT_USER` e `INCIDENT_TEST_RABBIT_PASSWORD` mediante el entorno. Ese caso usa un exchange y una cola temporales, comprueba una conexión fallida y un mensaje sin ruta, y confirma la recuperación con el mismo UUID sin detener el broker de Compose.
 

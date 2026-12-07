@@ -23,7 +23,7 @@ internal static class WorkflowEndpoints
         var photos = incidents.MapGroup("/{id:guid}/reports/{reportId:guid}/evidence");
         photos.MapGet("", (Guid id, Guid reportId, HttpContext http, IOperationalEvidence evidence, CancellationToken ct) =>
             ListEvidenceAsync(new EvidenceTarget.Municipal(Actor(http).MunicipalityId, id, reportId), http, evidence, ct));
-        photos.MapGet("/{evidenceId:guid}", (Guid id, Guid reportId, Guid evidenceId, HttpContext http, IOperationalEvidence evidence,
+        photos.MapMethods("/{evidenceId:guid}", ["GET", "HEAD"], (Guid id, Guid reportId, Guid evidenceId, HttpContext http, IOperationalEvidence evidence,
             CancellationToken ct) => EvidenceEndpoints.DownloadResultAsync(http, () =>
                 evidence.DownloadAsync(new EvidenceTarget.Municipal(Actor(http).MunicipalityId, id, reportId), evidenceId, ct)));
 
@@ -43,7 +43,7 @@ internal static class WorkflowEndpoints
         worker.MapPost("/{id:guid}/complete", CompleteAsync);
         worker.MapGet("/{id:guid}/evidence", (Guid id, HttpContext http, IOperationalEvidence evidence, CancellationToken ct) =>
             ListEvidenceAsync(new EvidenceTarget.Worker(Actor(http).MunicipalityId, id, Actor(http).Id), http, evidence, ct));
-        worker.MapGet("/{id:guid}/evidence/{evidenceId:guid}", (Guid id, Guid evidenceId, HttpContext http, IOperationalEvidence evidence,
+        worker.MapMethods("/{id:guid}/evidence/{evidenceId:guid}", ["GET", "HEAD"], (Guid id, Guid evidenceId, HttpContext http, IOperationalEvidence evidence,
             CancellationToken ct) => EvidenceEndpoints.DownloadResultAsync(http, () =>
                 evidence.DownloadAsync(new EvidenceTarget.Worker(Actor(http).MunicipalityId, id, Actor(http).Id), evidenceId, ct)));
     }

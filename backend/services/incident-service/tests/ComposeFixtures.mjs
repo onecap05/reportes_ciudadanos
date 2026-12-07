@@ -21,6 +21,21 @@ export function uuidList(ids) {
   return ids.length ? ids.map(id => "'" + id + "'::uuid").join(',') : 'NULL'
 }
 
+export function testVideo(format, color) {
+  const container = process.env.INCIDENT_TEST_MEDIA_CONTAINER
+  const command = container ? ['exec', '-i', container] : ['compose', 'exec', '-T', 'incident-service']
+  const codec = format === 'webm' ? ['-c:v', 'libvpx', '-threads', '1']
+    : format === 'mov' ? ['-c:v', 'libx265', '-x265-params', 'pools=none:frame-threads=1', '-tag:v', 'hvc1']
+      : ['-c:v', 'libx264', '-threads', '1']
+  const flags = format === 'webm' ? [] : ['-movflags', 'frag_keyframe+empty_moov']
+  const result = spawnSync('docker', [...command, 'ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i',
+    'color=c=' + color + ':s=80x60:r=12', '-t', '1', ...codec, ...flags, '-f', format, 'pipe:1'],
+  { maxBuffer: 2 * 1024 * 1024 })
+  assert.equal(result.status, 0, 'No se pudo generar el video temporal ' + format)
+  assert.ok(result.stdout.length > 32)
+  return result.stdout
+}
+
 export async function eventually(read, description, timeout = 45000) {
   const deadline = Date.now() + timeout
   do {

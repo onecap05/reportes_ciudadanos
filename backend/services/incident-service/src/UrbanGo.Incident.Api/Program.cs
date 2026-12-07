@@ -28,11 +28,16 @@ builder.Services.AddScoped<CitizenReports>();
 builder.Services.AddScoped<DuplicateReports>();
 builder.Services.AddScoped<MunicipalWorkflow>();
 var evidenceLimits = new EvidenceLimits(builder.Configuration.GetValue("Evidence:MaxBytes", 10 * 1024 * 1024),
-    builder.Configuration.GetValue("Evidence:MaxPerReport", 3));
-if (evidenceLimits.MaxBytes is < 1 or > 20 * 1024 * 1024 || evidenceLimits.MaxPerReport is < 1 or > 20)
+    builder.Configuration.GetValue("Evidence:MaxPerReport", 3),
+    builder.Configuration.GetValue("Evidence:MaxVideoBytes", 100 * 1024 * 1024),
+    builder.Configuration.GetValue("Evidence:MaxVideosPerReport", 2));
+if (evidenceLimits.MaxBytes is < 1 or > 20 * 1024 * 1024 || evidenceLimits.MaxPerReport is < 1 or > 20 ||
+    evidenceLimits.MaxVideoBytes is < 1 or > 200 * 1024 * 1024 || evidenceLimits.MaxVideosPerReport is < 1 or > 10)
     throw new InvalidOperationException("Los límites de Evidence están fuera del intervalo admitido.");
 builder.Services.AddSingleton(evidenceLimits);
-builder.Services.AddScoped<EvidenceImageReader>();
+builder.Services.AddSingleton<EvidenceImageReader>();
+builder.Services.AddSingleton<EvidenceVideoReader>();
+builder.Services.AddSingleton<MultipartEvidence>();
 builder.Services.AddScoped<ReportEvidenceAccess>();
 builder.Services.AddScoped<IReportEvidenceAccess>(services => services.GetRequiredService<ReportEvidenceAccess>());
 builder.Services.AddScoped<IOperationalEvidence>(services => services.GetRequiredService<ReportEvidenceAccess>());

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { pbkdf2Sync, randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { cleanupIncidentFixtures, db, eventually, png, settleIncidentEvents } from './ComposeFixtures.mjs'
+import { cleanupIncidentFixtures, db, eventually, png, settleIncidentEvents, testVideo } from './ComposeFixtures.mjs'
 
 const gateway = process.env.INCIDENT_TEST_GATEWAY || 'http://localhost:8080'
 const root = '/api/incidents'
@@ -20,13 +20,15 @@ const [xalapa, coatepec] = ['30087', '30038'].map(key => ({ id: points[key].id, 
 const municipal = root + '/municipalities/' + xalapa.id
 const anotherMunicipality = root + '/municipalities/' + coatepec.id
 const workerOrders = root + '/worker/municipalities/' + xalapa.id + '/orders'
+const testMedia = process.argv.includes('--media')
 
-async function call(path, expected, token, data) {
+async function call(path, expected, token, data, options = {}) {
   const headers = token ? { Authorization: 'Bearer ' + token } : {}
+  if (options.range) headers.Range = options.range
   const file = data instanceof FormData
   if (data && !file) headers['Content-Type'] = 'application/json'
   const response = await fetch(gateway + path, {
-    method: data ? 'POST' : 'GET', headers,
+    method: options.method || (data ? 'POST' : 'GET'), headers,
     body: data && (file ? data : JSON.stringify(data)),
     signal: AbortSignal.timeout(25000),
   })
@@ -35,6 +37,19 @@ async function call(path, expected, token, data) {
   assert.ok([expected].flat().includes(response.status), path + ' respondió ' + response.status +
     ' (esperado ' + expected + ')' + (body?.title ? ': ' + body.title : ''))
   return { status: response.status, headers: response.headers, body }
+}
+
+function upload(bytes, name = 'evidencia.dat', type = 'application/octet-stream') {
+  const form = new FormData()
+  form.set('file', new Blob(Array.isArray(bytes) ? bytes : [bytes], { type }), name)
+  return form
+}
+
+function padding(size) {
+  const bytes = Buffer.alloc(size)
+  bytes.writeUInt32BE(size, 0)
+  bytes.write('free', 4)
+  return bytes
 }
 
 function role(user, municipality, code) {
@@ -122,11 +137,60 @@ try {
   const form = new FormData()
   form.set('file', new Blob([png(10)], { type: 'image/png' }), 'reporte.png')
   const uploaded = (await call(root + '/reports/' + report.id + '/evidence', 201, citizenToken, form)).body
+  let uploadedVideo
+  if (testMedia) {
+    assert.equal(uploaded.kind, 'image')
+    const evidence = root + '/reports/' + report.id + '/evidence'
+    const mp4 = testVideo('mp4', 'red')
+    const webm = testVideo('webm', 'blue')
+    const padded = [mp4, padding(32 * 1024 * 1024)]
+    await call(evidence, 400, citizenToken, upload(Buffer.from('MZ no es un video'), 'falso.mp4', 'video/mp4'))
+    await call(evidence, 400, citizenToken, upload(mp4.subarray(0, 24), 'truncado.mp4'))
+    await call(evidence, 400, citizenToken, upload(Buffer.alloc(0), 'vacio.webm', 'video/webm'))
+    await call(evidence, 413, citizenToken, upload([mp4, padding(100 * 1024 * 1024)]))
+    const captures = await Promise.all([
+      call(evidence, 201, citizenToken, upload(padded, 'movil.exe')),
+      call(evidence, 201, citizenToken, upload(webm, 'captura.webm')),
+    ])
+    uploadedVideo = captures[0].body
+    assert.equal(uploadedVideo.kind, 'video')
+    assert.equal(uploadedVideo.mimeType, 'video/mp4')
+    assert.equal(captures[1].body.mimeType, 'video/webm')
+    assert.equal((await call(evidence, 200, citizenToken, upload(padded, 'reintento.mp4'))).body.id, uploadedVideo.id)
+    await call(evidence, 409, citizenToken, upload(mp4, 'otro.mp4'))
+    const mov = testVideo('mov', 'green')
+    const converted = (await call(root + '/reports/' + rejected.id + '/evidence', 201, citizenToken,
+      upload(mov, 'iPhone.mov', 'video/quicktime'))).body
+    assert.equal(converted.mimeType, 'video/mp4')
+    assert.equal(converted.originalName, 'iPhone.mov')
+    assert.equal((await call(evidence, 200, citizenToken)).body.items.length, 3)
+
+    const url = evidence + '/' + uploadedVideo.id
+    const full = await call(url, 200, citizenToken)
+    assert.match(full.headers.get('content-disposition'), /^inline.*movil\.mp4/)
+    assert.equal(full.headers.get('accept-ranges'), 'bytes')
+    assert.equal(full.body.length, uploadedVideo.size)
+    const part = await call(url, 206, citizenToken, null, { range: 'bytes=3-14' })
+    assert.equal(part.headers.get('content-range'), 'bytes 3-14/' + uploadedVideo.size)
+    assert.deepEqual(part.body, full.body.subarray(3, 15))
+    const tail = await call(url, 206, citizenToken, null, { range: 'bytes=-16' })
+    assert.deepEqual(tail.body, full.body.subarray(-16))
+    const invalid = await call(url, 416, citizenToken, null, { range: 'bytes=' + uploadedVideo.size + '-' })
+    assert.equal(invalid.headers.get('content-range'), 'bytes */' + uploadedVideo.size)
+    assert.equal((await call(url, 200, citizenToken, null, { method: 'HEAD' })).headers.get('content-length'), String(uploadedVideo.size))
+    await call(url, 401, null, null, { range: 'bytes=0-3' })
+    await call(url, 404, peerToken, null, { range: 'bytes=0-3' })
+  }
   const photos = incident + '/reports/' + report.id + '/evidence'
-  assert.deepEqual((await detail(photos)).items.map(row => row.id), [uploaded.id])
+  assert.ok((await detail(photos)).items.some(row => row.id === uploaded.id))
   await assertScopedPhoto(photos + '/' + uploaded.id, adminToken, uploaded.size)
   await call(incident + '/reports/' + outside.id + '/evidence/' + uploaded.id, 404, adminToken)
   await call(photos, 403, workerToken)
+  if (uploadedVideo) {
+    const partial = await call(photos + '/' + uploadedVideo.id, 206, adminToken, null, { range: 'bytes=0-7' })
+    assert.equal(partial.body.length, 8)
+    await call(outsideInXalapa + '/reports/' + report.id + '/evidence/' + uploadedVideo.id, 404, adminToken)
+  }
 
   await status(incident, 409, 2, 'Resolved')
   await status(incident, 409, 2, 'Assigned')
@@ -161,8 +225,14 @@ try {
   await call(work + '/evidence/' + uploaded.id, 404, otherToken)
   await call(work + '/start', 404, otherToken, { revision: order.revision })
   await call(work + '/start', 403, adminToken, { revision: order.revision })
-  assert.deepEqual((await call(work + '/evidence', 200, ownerToken)).body.items.map(row => row.id), [uploaded.id])
+  assert.ok((await call(work + '/evidence', 200, ownerToken)).body.items.some(row => row.id === uploaded.id))
   await assertScopedPhoto(work + '/evidence/' + uploaded.id, ownerToken, uploaded.size)
+  if (uploadedVideo) {
+    const url = work + '/evidence/' + uploadedVideo.id
+    const partial = await call(url, 206, ownerToken, null, { range: 'bytes=0-7' })
+    assert.equal(partial.body.length, 8)
+    await call(url, 404, otherToken, null, { range: 'bytes=0-7' })
+  }
   await call(work + '/complete', 409, ownerToken, { revision: order.revision })
   const started = (await call(work + '/start', 200, ownerToken, { revision: order.revision, observation: 'En sitio' })).body
   assert.equal(started.status, 'InProgress')
@@ -225,6 +295,7 @@ try {
   await call(work + '/evidence', 403, ownerToken)
   assert.equal(db('incident_db', 'SELECT count(*) FROM work_orders WHERE "IncidentId"=\'' + report.incidentId + '\''), '1')
   console.log('Compose: gestión municipal, MinIO, proyección Geospatial, prioridad Community y avisos Notification verificados.')
+  if (testMedia) console.log('Compose: MP4, WebM, MOV HEVC, límites, rangos, reintentos y autorización multimedia verificados.')
 } finally {
   try {
     await cleanupIncidentFixtures(authorFilter, fixtures)

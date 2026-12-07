@@ -19,20 +19,26 @@ public sealed class EvidencePersistenceTests
         await WithReportAsync(async (db, report) =>
         {
             var access = new ReportEvidenceAccess(db, store, new(), TimeProvider.System);
-            var image = new EvidenceImage("photo.png", "image/png", [1, 2, 3]);
-            await Assert.ThrowsAsync<DbUpdateException>(() => access.UploadAsync(report.CitizenId, report.Id, image, Ct));
+            byte[] bytes = [1, 2, 3];
+            await using var source = new MemoryStream(bytes);
+            var video = new EvidenceMedia("video.mp4", "video/mp4", EvidenceKind.Video, source, bytes.Length);
+            await Assert.ThrowsAsync<DbUpdateException>(() => access.UploadAsync(report.CitizenId, report.Id, video, Ct));
             db.ChangeTracker.Clear();
             var pending = await db.ReportEvidence.SingleAsync(row => row.ReportId == report.Id, Ct);
             Assert.False(pending.Ready);
             Assert.Empty((await access.ListAsync(report.CitizenId, report.Id, Ct))!);
             Assert.Null(await access.DownloadAsync(report.CitizenId, report.Id, pending.Id, Ct));
-            Assert.Equal(image.Content, store.Objects[pending.ObjectKey]);
+            Assert.Equal(bytes, store.Objects[pending.ObjectKey]);
 
-            var result = await access.UploadAsync(report.CitizenId, report.Id, image, Ct);
+            var result = await access.UploadAsync(report.CitizenId, report.Id, video, Ct);
             Assert.Equal(EvidenceUploadOutcome.Created, result.Outcome);
             Assert.Equal(pending.Id, result.Metadata!.Id);
             Assert.Single(store.Objects);
-            Assert.Equal(image.Content, (await access.DownloadAsync(report.CitizenId, report.Id, pending.Id, Ct))!.Content);
+            var download = await access.DownloadAsync(report.CitizenId, report.Id, pending.Id, Ct);
+            using var range = await download!.OpenAsync(new(1, 2), Ct);
+            Assert.Equal(2, range.Stream.ReadByte());
+            Assert.Equal(3, range.Stream.ReadByte());
+            Assert.Equal(-1, range.Stream.ReadByte());
         });
     }
 
@@ -45,8 +51,9 @@ public sealed class EvidencePersistenceTests
             // Only this test writes evidence with a timestamp before this cutoff.
             var clock = new FixedClock(new DateTimeOffset(1970, 1, 2, 0, 0, 0, TimeSpan.Zero));
             var access = new ReportEvidenceAccess(db, store, new(), clock);
-            var image = new EvidenceImage("photo.png", "image/png", [1, 2, 3]);
-            var result = await access.UploadAsync(report.CitizenId, report.Id, image, Ct);
+            await using var source = new MemoryStream([1, 2, 3]);
+            var video = new EvidenceMedia("video.webm", "video/webm", EvidenceKind.Video, source, 3);
+            var result = await access.UploadAsync(report.CitizenId, report.Id, video, Ct);
             Assert.Equal(EvidenceUploadOutcome.Unavailable, result.Outcome);
             var pending = await db.ReportEvidence.AsNoTracking().SingleAsync(row => row.ReportId == report.Id, Ct);
             Assert.False(pending.Ready);
@@ -59,6 +66,33 @@ public sealed class EvidencePersistenceTests
             await access.CleanExpiredAsync(cutoff, Ct);
             Assert.Empty(store.Objects);
             Assert.False(await db.ReportEvidence.AnyAsync(row => row.Id == pending.Id, Ct));
+        }, failPublication: false);
+    }
+
+    [PostgresFact]
+    public async Task Concurrent_videos_respect_their_own_limit_without_using_photo_slots()
+    {
+        var store = new ObjectStorage();
+        var limits = new EvidenceLimits(MaxPerReport: 1, MaxVideosPerReport: 2);
+        await WithReportAsync(async (db, report) =>
+        {
+            var connection = Environment.GetEnvironmentVariable(PostgresFactAttribute.ConnectionVariable)!;
+            var options = new DbContextOptionsBuilder<IncidentDbContext>().UseNpgsql(connection).Options;
+            var uploads = await Task.WhenAll(Enumerable.Range(1, 3).Select(async index =>
+            {
+                await using var scope = new IncidentDbContext(options);
+                await using var content = new MemoryStream([(byte)index]);
+                var access = new ReportEvidenceAccess(scope, store, limits, TimeProvider.System);
+                return await access.UploadAsync(report.CitizenId, report.Id,
+                    new("upload.webm", "video/webm", EvidenceKind.Video, content, 1), Ct);
+            }));
+            Assert.Equal(2, uploads.Count(result => result.Outcome == EvidenceUploadOutcome.Created));
+            Assert.Single(uploads, result => result.Outcome == EvidenceUploadOutcome.LimitReached);
+
+            var photoAccess = new ReportEvidenceAccess(db, store, limits, TimeProvider.System);
+            await using var photo = new MemoryStream([42]);
+            var image = new EvidenceMedia("photo.png", "image/png", EvidenceKind.Image, photo, 1);
+            Assert.Equal(EvidenceUploadOutcome.Created, (await photoAccess.UploadAsync(report.CitizenId, report.Id, image, Ct)).Outcome);
         }, failPublication: false);
     }
 
@@ -108,14 +142,22 @@ public sealed class EvidencePersistenceTests
         public bool FailUpload { get; init; }
         public bool FailDelete { get; set; }
 
-        public Task PutAsync(string key, string mimeType, byte[] content, CancellationToken cancellationToken)
+        public async Task PutAsync(string key, string mimeType, Stream content, int size, CancellationToken cancellationToken)
         {
-            Objects[key] = content;
+            var data = new byte[size];
+            await content.ReadExactlyAsync(data, cancellationToken);
+            Objects[key] = data;
             if (FailUpload) throw new EvidenceStorageException();
-            return Task.CompletedTask;
         }
 
-        public Task<byte[]> GetAsync(string key, int size, CancellationToken cancellationToken) => Task.FromResult(Objects[key]);
+        public Task<EvidenceContent> OpenAsync(string key, int size, EvidenceRange? range, CancellationToken cancellationToken)
+        {
+            var data = Objects[key];
+            var stream = range is { } part
+                ? new MemoryStream(data, (int)part.Start, (int)part.Length, writable: false)
+                : new MemoryStream(data, writable: false);
+            return Task.FromResult(new EvidenceContent(stream, stream));
+        }
 
         public Task DeleteAsync(string key, CancellationToken cancellationToken)
         {

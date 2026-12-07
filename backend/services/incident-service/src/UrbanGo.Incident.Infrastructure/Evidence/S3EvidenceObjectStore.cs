@@ -28,25 +28,35 @@ public sealed class S3EvidenceObjectStore(string? endpoint, string? accessKey, s
             }));
     private bool bucketReady;
 
-    public Task PutAsync(string key, string mimeType, byte[] content, CancellationToken cancellationToken) =>
+    public Task PutAsync(string key, string mimeType, Stream content, int size, CancellationToken cancellationToken) =>
         ExecuteAsync(async (s3, token) =>
         {
-            using var stream = new MemoryStream(content, writable: false);
-            await s3.PutObjectAsync(new PutObjectRequest
+            if (!content.CanSeek || content.Length - content.Position != size)
+                throw new EvidenceStorageException();
+            var request = new PutObjectRequest
             {
-                BucketName = bucket, Key = key, ContentType = mimeType, InputStream = stream, UseChunkEncoding = false
-            }, token);
+                BucketName = bucket, Key = key, ContentType = mimeType, InputStream = content, UseChunkEncoding = false,
+                AutoCloseStream = false
+            };
+            request.Headers.ContentLength = size;
+            await s3.PutObjectAsync(request, token);
             return true;
-        }, cancellationToken);
+        }, cancellationToken, TimeSpan.FromSeconds(90));
 
-    public Task<byte[]> GetAsync(string key, int size, CancellationToken cancellationToken) =>
+    public Task<EvidenceContent> OpenAsync(string key, int size, EvidenceRange? range, CancellationToken cancellationToken) =>
         ExecuteAsync(async (s3, token) =>
         {
-            using var result = await s3.GetObjectAsync(bucket, key, token);
-            if (result.ContentLength != size) throw new EvidenceStorageException();
-            var content = new byte[size];
-            await result.ResponseStream.ReadExactlyAsync(content, token);
-            return content;
+            var request = new GetObjectRequest { BucketName = bucket, Key = key };
+            if (range is { } part) request.ByteRange = new ByteRange(part.Start, part.End);
+            var result = await s3.GetObjectAsync(request, token);
+            var expectedStatus = range.HasValue ? HttpStatusCode.PartialContent : HttpStatusCode.OK;
+            if (result.HttpStatusCode != expectedStatus || result.ContentLength != (range?.Length ?? size) ||
+                (range is { } partial && result.ContentRange != FormattableString.Invariant($"bytes {partial.Start}-{partial.End}/{size}")))
+            {
+                result.Dispose();
+                throw new EvidenceStorageException();
+            }
+            return new EvidenceContent(result.ResponseStream, result);
         }, cancellationToken);
 
     public Task DeleteAsync(string key, CancellationToken cancellationToken) =>
@@ -56,10 +66,11 @@ public sealed class S3EvidenceObjectStore(string? endpoint, string? accessKey, s
             return true;
         }, cancellationToken);
 
-    private async Task<T> ExecuteAsync<T>(Func<AmazonS3Client, CancellationToken, Task<T>> operation, CancellationToken caller)
+    private async Task<T> ExecuteAsync<T>(Func<AmazonS3Client, CancellationToken, Task<T>> operation, CancellationToken caller,
+        TimeSpan? timeout = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(caller);
-        deadline.CancelAfter(TimeSpan.FromSeconds(15));
+        deadline.CancelAfter(timeout ?? TimeSpan.FromSeconds(15));
         try
         {
             var s3 = client.Value;
