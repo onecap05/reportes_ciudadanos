@@ -37,6 +37,10 @@ builder.Services.AddHttpClient(NominatimReverseGeocoder.ClientName, http =>
     http.DefaultRequestHeaders.Accept.ParseAdd("application/json");
 }).ConfigurePrimaryHttpMessageHandler(CreateServiceHandler).RemoveAllLoggers();
 builder.Services.AddScoped<MunicipalWorkflow>();
+var priorityPolicy = builder.Configuration.GetSection("Prioritization").Get<PriorityPolicy>() ?? new();
+if (!priorityPolicy.IsValid()) throw new InvalidOperationException("La configuración de Prioritization está fuera del rango permitido.");
+builder.Services.AddSingleton(priorityPolicy);
+builder.Services.AddScoped<IncidentPriorities>();
 var evidenceLimits = new EvidenceLimits(builder.Configuration.GetValue("Evidence:MaxBytes", 10 * 1024 * 1024),
     builder.Configuration.GetValue("Evidence:MaxPerReport", 3),
     builder.Configuration.GetValue("Evidence:MaxVideoBytes", 100 * 1024 * 1024),
@@ -71,6 +75,12 @@ builder.Services.AddHttpClient<IDuplicateLookup, GeospatialDuplicateClient>(http
 {
     http.BaseAddress = new Uri(builder.Configuration["Geospatial:BaseUrl"] ?? "http://geospatial-service:8080");
     http.Timeout = TimeSpan.FromSeconds(4);
+}).ConfigurePrimaryHttpMessageHandler(CreateServiceHandler).RedactLoggedHeaders([GeospatialDuplicateClient.CredentialHeader]);
+builder.Services.AddHttpClient<IPriorityConcentration, PriorityConcentrationClient>(http =>
+{
+    http.BaseAddress = new Uri(builder.Configuration["Geospatial:BaseUrl"] ?? "http://geospatial-service:8080");
+    http.Timeout = TimeSpan.FromSeconds(4);
+    http.MaxResponseContentBufferSize = 512 * 1024;
 }).ConfigurePrimaryHttpMessageHandler(CreateServiceHandler).RedactLoggedHeaders([GeospatialDuplicateClient.CredentialHeader]);
 await using var app = builder.Build();
 if (migrate)

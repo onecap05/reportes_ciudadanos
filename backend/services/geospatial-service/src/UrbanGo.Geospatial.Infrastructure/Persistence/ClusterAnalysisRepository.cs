@@ -12,6 +12,8 @@ internal sealed class ClusterAnalysisRepository(GeospatialDbContext db) : IClust
 {
     private static readonly string Query = LoadQuery();
     private static readonly string[] PublicStatuses = GeoIncident.PublicStatuses.Select(status => status.ToString()).ToArray();
+    private static readonly string[] OperationalStatuses =
+        [nameof(GeoIncidentStatus.Pending), nameof(GeoIncidentStatus.InReview), nameof(GeoIncidentStatus.Assigned), nameof(GeoIncidentStatus.InProgress)];
 
     public async Task<ClusterSnapshot?> AnalyzeAsync(ClusterQuery query, CancellationToken cancellationToken)
     {
@@ -20,7 +22,7 @@ internal sealed class ClusterAnalysisRepository(GeospatialDbContext db) : IClust
             Parameter("municipalityId", NpgsqlDbType.Uuid, query.MunicipalityId),
             Parameter("periodStart", NpgsqlDbType.TimestampTz, query.From),
             Parameter("periodEnd", NpgsqlDbType.TimestampTz, query.To),
-            Parameter("publicStatuses", NpgsqlDbType.Array | NpgsqlDbType.Text, PublicStatuses),
+            Parameter("publicStatuses", NpgsqlDbType.Array | NpgsqlDbType.Text, query.Operational ? OperationalStatuses : PublicStatuses),
             Parameter("category", NpgsqlDbType.Text, query.CategoryCode),
             Parameter("status", NpgsqlDbType.Text, query.Status),
             Parameter("probeLimit", NpgsqlDbType.Integer, ClusterPolicy.MaximumInput + 1),
@@ -37,7 +39,7 @@ internal sealed class ClusterAnalysisRepository(GeospatialDbContext db) : IClust
                 row.Longitude!.Value, row.Latitude!.Value, reader.Read(row.Footprint!), row.AreaSquareMeters!.Value,
                 JsonSerializer.Deserialize<Dictionary<string, int>>(row.CategoryCounts!)!,
                 JsonSerializer.Deserialize<Dictionary<string, int>>(row.StatusCounts!)!,
-                new ClusterAge(row.Youngest!.Value, row.MeanAge!.Value, row.Oldest!.Value)))
+                new ClusterAge(row.Youngest!.Value, row.MeanAge!.Value, row.Oldest!.Value), row.IncidentIds!))
             .ToArray();
         var summary = rows[0];
         return new(summary.ProjectedSrid, summary.InputCount, summary.IsolatedIncidentIds!, groups);
@@ -62,6 +64,7 @@ internal sealed class ClusterAnalysisRepository(GeospatialDbContext db) : IClust
         public Guid[]? IsolatedIncidentIds { get; set; }
         public int? ClusterId { get; set; }
         public int? IncidentCount { get; set; }
+        public Guid[]? IncidentIds { get; set; }
         public double? Longitude { get; set; }
         public double? Latitude { get; set; }
         public byte[]? Footprint { get; set; }

@@ -334,6 +334,8 @@ Ambos formatos devuelven `parameters` y `metrics` en la raíz. Las métricas inc
 
 JSON devuelve la colección `clusters` o `hotspots`, con `properties` y `footprint` por elemento. Con `format=geojson` se obtiene `application/geo+json` y una `FeatureCollection` con polígonos en WGS 84, longitud seguida de latitud. Los parámetros y las métricas se conservan como miembros adicionales. Clusters añade `isolatedIncidentIds` a ambos formatos. Una consulta sin datos devuelve una colección vacía y conteos en cero. Una consulta que solo encuentra ruido conserva el conteo de incidentes aislados.
 
+Incident obtiene la pertenencia exacta a cada grupo mediante una ruta interna protegida que reutiliza DBSCAN y la clasificación de hotspots. El análisis operativo incluye los estados abiertos y devuelve UUID para relacionar la concentración con la bandeja municipal. [Contrato interno de concentración](INCIDENT-INTEGRATION.md#concentración-para-la-priorización-municipal)
+
 ### Zonas críticas
 
 La intensidad es el número de incidentes por kilómetro cuadrado de huella. Se usa el nivel más alto que cumpla ambos umbrales. Son heurísticas operativas y no representan gravedad ni una evaluación estadística de riesgo.

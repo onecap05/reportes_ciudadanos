@@ -14,6 +14,7 @@ internal static class WorkflowEndpoints
             .AddEndpointFilter((context, next) => AuthorizeAsync(context, next, "municipal"));
         var incidents = municipal.MapGroup("/incidents");
         incidents.MapGet("", ListIncidentsAsync);
+        incidents.MapGet("/priorities", ListPrioritiesAsync);
         incidents.MapGet("/{id:guid}", IncidentAsync);
         incidents.MapGet("/{id:guid}/reports", ReportsAsync);
         incidents.MapGet("/{id:guid}/history", HistoryAsync);
@@ -46,6 +47,14 @@ internal static class WorkflowEndpoints
         worker.MapMethods("/{id:guid}/evidence/{evidenceId:guid}", ["GET", "HEAD"], (Guid id, Guid evidenceId, HttpContext http, IOperationalEvidence evidence,
             CancellationToken ct) => EvidenceEndpoints.DownloadResultAsync(http, () =>
                 evidence.DownloadAsync(new EvidenceTarget.Worker(Actor(http).MunicipalityId, id, Actor(http).Id), evidenceId, ct)));
+    }
+
+    private static async Task<IResult> ListPrioritiesAsync(HttpContext http, IncidentPriorities priorities, CancellationToken ct)
+    {
+        var parameters = new WorkflowParameters(http.Request.Query);
+        var filter = parameters.Priorities();
+        if (parameters.Errors.Count != 0) return Results.ValidationProblem(parameters.Errors);
+        return Results.Ok(await priorities.ListAsync(MunicipalAuthorization.Actor(http).MunicipalityId, filter, ct));
     }
 
     private static async Task<IResult> ListIncidentsAsync(HttpContext http, IWorkflowStore store, CancellationToken ct)

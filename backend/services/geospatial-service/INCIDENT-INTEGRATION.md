@@ -81,3 +81,11 @@ El mapa identifica los puntos por `incidentId`, muestra los estados públicos y 
 ## Verificación local
 
 Ejecuta las pruebas [desde la raíz del repositorio](README.md#fase-6--verificación-final), en secuencia. La prueba integral usa eventos sintéticos en una cola aislada, consulta el Gateway habitual y verifica la API interna desde la red de Compose. Reinicia Geospatial y limpia los datos creados al terminar.
+
+## Concentración para la priorización municipal
+
+Incident consulta `GET /internal/priority/concentration` por la red privada de servicios. La operación requiere la misma cabecera `X-UrbanGo-Geospatial-Token` que la búsqueda de duplicados. El Gateway excluye la ruta del acceso público.
+
+La consulta admite `municipalityId`, `from`, `to`, `epsMeters`, `minPoints`, `categoryCode` y `status` con los mismos formatos y límites de `/clusters`. El conjunto interno se limita a `Pending`, `InReview`, `Assigned` e `InProgress` y excluye conflictos de proyección. Usa una sola ejecución del análisis DBSCAN y clasifica la concentración con la misma política de `/hotspots`. Por grupo devuelve `clusterId`, `incidentCount`, sus `incidentIds` exactos y `level` (`none`, `low`, `medium` o `high`). Los UUID aislados se entregan por separado en `isolatedIncidentIds`.
+
+Una respuesta vacía es válida cuando no hay puntos proyectados para esa consulta. La ruta devuelve `401` sin credencial interna válida, `404` si el municipio no está disponible y `422` cuando el conjunto supera 3,000 puntos. Se aplica el período semiabierto `[from, to)`. Los contratos públicos de clusters y hotspots mantienen sus estados de visibilidad y no exponen las listas de miembros por cluster.

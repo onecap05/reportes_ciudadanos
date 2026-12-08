@@ -315,3 +315,64 @@ xUnit cubre el rollback conjunto, la publicación concurrente ordenada, la recup
 | 6 | Evidencia de reparación, integración de los portales y pruebas de flujo completo. |
 
 Las futuras integraciones seguirán los contratos ya definidos por [Geospatial](../geospatial-service/INCIDENT-INTEGRATION.md), [Community](../community-service/COMMUNITY-INTEGRATION.md) y [Notification](../notification-service/NOTIFICATION-INTEGRATION.md).
+## Prioridad operativa sugerida
+
+Incident calcula la prioridad al consultar la bandeja municipal. La recomendación ayuda a ordenar la revisión de casos y es independiente del nivel comunitario, de cualquier evaluación oficial de gravedad y del flujo de asignación. La consulta admite `Pending`, `InReview`, `Assigned` e `InProgress`. Los estados terminales quedan fuera de la clasificación.
+
+### Metodología `municipal-v1`
+
+La puntuación es la suma de los puntos de cada factor, con piso de cero y máximo posible de 100. La respuesta incluye la hora UTC del cálculo, la configuración efectiva, los puntos de cada factor, su disponibilidad y una explicación. Los valores predeterminados son los siguientes.
+
+| Factor | Puntos |
+|---|---|
+| Antigüedad | 2 por cada 24 horas completas desde la creación, hasta 35 |
+| Confirmaciones | 2 por confirmación registrada en Community, hasta 20 |
+| Concentración | 3 por pertenecer a un grupo DBSCAN, o 6, 12 o 20 si ese grupo es un hotspot bajo, medio o alto. Un incidente aislado suma 0 |
+| Categoría | 0 por defecto en todas las categorías. Cada código del catálogo admite un peso operativo de 0 a 10 |
+| Estado | 15 en `Pending`, 12 en `InReview`, 5 en `Assigned` y 3 en `InProgress` |
+| Orden | −8 si hay orden `Assigned` o `InProgress`. La recomendación indica seguir esa orden. Si terminó, indica revisar el resultado |
+
+El nivel sugerido es `low` de 0 a 29, `medium` de 30 a 54 y `high` desde 55. Configura `Prioritization:AgeDailyPoints` (1–35), `ConfirmationPoints` (1–20), `ActiveOrderPenalty` (0–25), `MediumThreshold` y `HighThreshold` (umbrales crecientes entre 1 y 100) dentro de la sección `Prioritization` de Incident. Por ejemplo, `Prioritization__CategoryWeights__pothole=4` asignaría 4 puntos operativos a esa categoría. Por defecto las categorías tienen el mismo peso. Los valores se validan al iniciar el servicio.
+
+### Datos y límites
+
+Incident lee su propia proyección de `IncidentCommunityPriorityChangedV1`. El campo `CommunityScore` del evento es el número de confirmaciones cuando Community publica el cambio. La respuesta separa `confirmations`, `communityPriority` y `communityUpdatedAt` de `score` y `level`. Si aún no se recibió un evento, el recuento y el nivel son `null` y el factor se marca como no disponible. Si llega un recuento de cero, se devuelve `0`. En una interrupción de Community, se presenta el último dato recibido y su fecha. El cálculo funciona con esa proyección, sin una consulta HTTP a Community por incidente.
+
+Geospatial ejecuta una consulta interna por página con el mismo DBSCAN y la misma clasificación de hotspots de los endpoints espaciales. Por defecto usa todos los incidentes activos proyectados del municipio dentro de los últimos 30 días, `epsMeters=150` y `minPoints=3`. La pertenencia se basa en UUID, por lo que cambiar los filtros de la bandeja no recalcula los grupos para cada subconjunto. Si el incidente está fuera de la ventana o aún no fue proyectado, su concentración es `null`. El estado de Geospatial permite identificar indisponibilidad, municipio no disponible y exceso del límite de 3,000 puntos. Ante esos casos se puntúa con los demás factores, sin imputar un nivel espacial.
+
+PostgreSQL aplica los filtros y ordena todo el conjunto filtrado antes de devolver la página. Ante empate, ordena primero por fecha de creación ascendente y luego por UUID ascendente. No se persisten puntuaciones. Cada página refleja su instante de cálculo y puede variar si cambian los incidentes o las proyecciones entre solicitudes.
+
+### API municipal
+
+`GET /api/incidents/municipalities/{municipalityId}/incidents/priorities`
+
+Requiere una sesión activa de Identity, correo verificado y rol `municipal` para el UUID de la ruta. Devuelve `401` si no hay sesión válida, `403` si falta permiso, `503` si no se puede verificar en Identity y `400` si un filtro es inválido. La consulta no crea órdenes ni altera estados.
+
+Filtros opcionales: `categoryCode`, `status`, `level=low|medium|high`, `order=asc|desc`, `offset` de 0 a 100,000 y `limit` de 1 a 100. Por defecto ordena por puntuación descendente y devuelve hasta 20 resultados. Un filtro por un estado terminal devuelve una página vacía.
+
+```http
+GET /api/incidents/municipalities/758e8050-dd8a-4d87-b831-8a690b2cbe8c/incidents/priorities?status=Pending&level=medium&limit=20
+Authorization: Bearer <sesión municipal de Identity>
+```
+
+Campos de ejemplo de un elemento, con 12 días, cuatro confirmaciones y un resultado DBSCAN aislado. El resto de factores aparece en `items[].factors`, y el siguiente desplazamiento de la página aparece en `nextOffset`.
+
+```json
+{
+  "incidentId": "a2f354ec-cbe2-4d59-a386-124a15472980",
+  "categoryCode": "pothole",
+  "status": "Pending",
+  "latitude": 19.53,
+  "longitude": -96.92,
+  "ageDays": 12,
+  "score": 47,
+  "level": "medium",
+  "confirmations": 4,
+  "communityPriority": "medium",
+  "concentration": "isolated",
+  "hasActiveOrder": false,
+  "suggestedAction": "review_for_assignment"
+}
+```
+
+Las pruebas de `IncidentPriorityTests` cubren la ruta HTTP mediante un proceso aislado y respuestas controladas de Identity, el cliente de Geospatial y la clasificación sobre PostgreSQL real. Para la prueba relacional, configura `INCIDENT_TEST_CONNECTION` con una base de prueba separada llamada `incident_db` y aplica las migraciones existentes. Ejecuta la suite con `dotnet test backend/services/incident-service/tests/UrbanGo.Incident.Tests -c Release`.
