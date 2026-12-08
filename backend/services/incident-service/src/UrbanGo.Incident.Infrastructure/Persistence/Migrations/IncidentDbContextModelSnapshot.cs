@@ -482,6 +482,58 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("UrbanGo.Incident.Infrastructure.Persistence.RouteItinerary", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Digest")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("MunicipalityId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Snapshot")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("WorkerId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MunicipalityId", "CreatedAt", "Id");
+
+                    b.HasIndex("MunicipalityId", "WorkerId", "State", "CreatedAt");
+
+                    b.ToTable("route_itineraries", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_route_itineraries_revision", " \"Revision\" > 0 ");
+
+                            t.HasCheckConstraint("CK_route_itineraries_state", "(\"State\" = 'Draft' AND \"PublishedAt\" IS NULL) OR\r\n(\"State\" = 'Published' AND \"PublishedAt\" IS NOT NULL) OR \"State\" = 'Cancelled'");
+                        });
+                });
+
             modelBuilder.Entity("UrbanGo.Incident.Domain.Incidents.IncidentStatusHistory", b =>
                 {
                     b.HasOne("UrbanGo.Incident.Domain.Incidents.Incident", null)

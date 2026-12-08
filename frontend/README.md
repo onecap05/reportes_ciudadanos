@@ -75,6 +75,18 @@ El panel usa `GET /api/incidents/municipalities/{municipalityId}/incidents/prior
 
 El mapa requiere WebGL2. Si varios puntos coinciden, usa el zoom o el ranking para elegir el incidente. Como el cálculo se hace al consultar cada página, el orden puede variar si cambian los datos entre consultas. La prioridad sugerida no sustituye la evaluación municipal. En un Compose local con imágenes anteriores al motor de prioridades, reconstruye Incident y Geospatial con `docker compose up -d --build --no-deps incident-service geospatial-service`.
 
+## Planificación de rutas y rutas de cuadrilla
+
+En **Órdenes de trabajo → Planificación de rutas** (`/municipio/rutas`), el personal municipal elige un trabajador autorizado y selecciona hasta 20 de sus órdenes activas. La lista está paginada y conserva la selección entre páginas. Selecciona la salida y el destino opcional en el mapa, indica coordenadas, reutiliza la salida de un itinerario guardado o pulsa **Usar mi ubicación actual** para solicitar permiso. La búsqueda de direcciones aparece si hay una instancia privada de Nominatim configurada.
+
+La **Ruta eficiente** favorece el tiempo de desplazamiento. La **Ruta prioritaria** también tiene en cuenta `municipal-v1`. La línea del mapa, las paradas, las distancias y los tiempos vienen de Incident y OSRM. Los botones **Subir parada** y **Bajar parada** piden un nuevo recorrido en esa secuencia y retiran las métricas anteriores mientras se calcula. Para reordenar un resultado parcial, excluye explícitamente de la selección las órdenes no alcanzables y calcula de nuevo.
+
+**Guardar itinerario** crea un borrador. En **Itinerarios guardados** puedes consultarlo, publicarlo, cancelar el itinerario o sustituir otro publicado del mismo trabajador. Las rutas parciales requieren reconocer las órdenes excluidas antes de publicar. Si OSRM está indisponible, la selección y la lista de órdenes siguen disponibles y se puede reintentar.
+
+El trabajador abre **Mi ruta de trabajo** (`/cuadrilla/ruta`) para ver sus itinerarios publicados, la próxima parada activa y los estados actuales. Desde una parada autorizada puede abrir el detalle o la navegación externa con las coordenadas del destino. Un trabajo completado o cancelado alerta que el itinerario necesita revisión. Si se pierde el acceso a una orden se oculta también la geometría del itinerario. Abrir la navegación no cambia el estado del trabajo. [Formato de enlaces de Google Maps](https://developers.google.com/maps/documentation/urls/get-started)
+
+La interfaz requiere el esquema de itinerarios de Incident. Los tiempos son estimaciones de desplazamiento y no incluyen la ejecución del trabajo. La vista muestra la planificación guardada aunque OSRM esté fuera de servicio. [Configuración de OSRM y contratos de Incident](../backend/services/incident-service/README.md#itinerarios-guardados-y-publicados)
+
 ## Compilación
 
 Desde `frontend`, ejecuta `npm exec tsc -- -b`, `npm run build` y `npm test`. Las pruebas de contratos usan respuestas controladas en el proceso de prueba y verifican rutas, sesión, claves idempotentes, multipart, binarios y errores. Pueden ejecutarse sin Docker ni secretos. El build queda en `frontend/dist`. El servidor debe servir `index.html` en las rutas de React Router y encaminar `/api` al Gateway. El fondo del mapa usa WebGL2 y OpenFreeMap. [Documentación de OpenFreeMap](https://openfreemap.org/quick_start/)

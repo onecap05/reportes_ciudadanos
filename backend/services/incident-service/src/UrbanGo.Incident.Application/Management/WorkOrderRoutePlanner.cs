@@ -39,6 +39,7 @@ public sealed class WorkOrderRoutePlanner(IRouteOrderReader orders, IRoadRouter 
         // Keep coordinates and indexes stable even when a stop is excluded.
         var invalid = selected.Where(item => !item.Position.IsValid())
             .Select(item => new UnplannedOrder(item.OrderId, "invalid_location")).ToList();
+        if (input.FixedOrder && invalid.Count != 0) throw FixedOrderUnavailable();
         selected = selected.Where(item => item.Position.IsValid()).ToArray();
         if (selected.Length == 0)
             throw new RoutePlanningException("no_reachable_orders", "Ninguna orden tiene una ubicación apta para planificar.", invalid);
@@ -65,7 +66,9 @@ public sealed class WorkOrderRoutePlanner(IRouteOrderReader orders, IRoadRouter 
             var scores = (await priorities.ReadAsync(municipalityId, filter, priorityPolicy, asOf, spatial, budget.Token))
                 .ToDictionary(item => item.IncidentId);
             var candidates = selected.Select((item, index) => new Candidate(index + 1, item, scores.GetValueOrDefault(item.IncidentId))).ToArray();
-            var (visits, excluded) = OrderStops(candidates, matrix, input.Criterion, destination);
+            var (visits, excluded) = input.FixedOrder
+                ? (FixedStops(candidates, input.OrderIds, matrix, destination), (IReadOnlyList<UnplannedOrder>)Array.Empty<UnplannedOrder>())
+                : OrderStops(candidates, matrix, input.Criterion, destination);
             invalid.AddRange(excluded);
             if (visits.Count == 0)
                 throw new RoutePlanningException("no_reachable_orders", "No se encontró una ruta transitable para las órdenes seleccionadas.", invalid);
@@ -83,15 +86,33 @@ public sealed class WorkOrderRoutePlanner(IRouteOrderReader orders, IRoadRouter 
             if (spatial.Status != "available" || candidates.Any(item => item.Priority is null ||
                 item.Priority.Confirmations is null || item.Priority.Concentration is null))
                 warnings.Add("La prioridad municipal de algunas órdenes se calculó con información parcial o aún no está disponible.");
-            return new(municipalityId, input.Criterion, "work-order-routing-v1", PriorityPolicy.Version, roads.Name, asOf,
+            return new RoutePreview(municipalityId, input.Criterion, "work-order-routing-v1", PriorityPolicy.Version, roads.Name, asOf,
                 invalid.Count == 0 ? "complete" : "partial", input.Start, input.End, stops, invalid, legs,
-                path.Total.DistanceMeters, path.Total.DurationSeconds, null, path.Geometry, warnings);
+                path.Total.DistanceMeters, path.Total.DurationSeconds, null, path.Geometry, warnings)
+            { WorkerId = selected[0].WorkerId, FixedOrder = input.FixedOrder };
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && budget.IsCancellationRequested)
         {
             throw new RoutePlanningException("routing_timeout", "No se pudo calcular la ruta dentro del tiempo permitido. Vuelve a intentarlo.");
         }
     }
+
+    private static List<Candidate> FixedStops(Candidate[] candidates, IReadOnlyList<Guid> orderIds, RoadMatrix matrix, int? destination)
+    {
+        var index = candidates.ToDictionary(item => item.Order.OrderId);
+        var visits = orderIds.Select(id => index[id]).ToList();
+        var current = 0;
+        foreach (var stop in visits)
+        {
+            if (!matrix.Snappable[stop.Index] || matrix.Costs[current][stop.Index] is null) throw FixedOrderUnavailable();
+            current = stop.Index;
+        }
+        if (destination is { } final && matrix.Costs[current][final] is null) throw FixedOrderUnavailable();
+        return visits;
+    }
+
+    private static RoutePlanningException FixedOrderUnavailable() =>
+        new("fixed_order_unreachable", "No existe un recorrido transitable que respete la secuencia indicada.");
 
     private (List<Candidate> Visits, IReadOnlyList<UnplannedOrder> Excluded) OrderStops(
         Candidate[] candidates, RoadMatrix matrix, string criterion, int? destination)

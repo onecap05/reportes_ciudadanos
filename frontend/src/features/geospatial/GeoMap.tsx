@@ -3,7 +3,7 @@ import { Map as LibreMap, AttributionControl, NavigationControl, GeolocateContro
   type ExpressionSpecification, type GeoJSONSource, type StyleSpecification } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
-import type { FeatureCollection } from 'geojson'
+import type { Feature, FeatureCollection, LineString } from 'geojson'
 import { useCivic } from '../../app/context'
 import { ErrorMessage } from '../../components/ui'
 import type { GeoAnalysis, GeoBoundary, GeoIncidentPage, GeoPosition, GeoPriorityPoints, GeoViewport } from '../../services/geospatial'
@@ -25,6 +25,9 @@ type Props = {
   incidents?: GeoIncidentPage
   priorityPoints?: GeoPriorityPoints
   selectedPriority?: string
+  routeLine?: Feature<LineString>
+  routePins?: readonly { id: string; point: GeoPosition; text: string; label: string; kind: 'start' | 'stop' | 'end'; active?: boolean }[]
+  onRouteStop?: (id: string) => void
   analysis?: GeoAnalysis
   label?: string
   selected?: GeoPosition
@@ -81,7 +84,8 @@ function addPriorityLayers(view: LibreMap, data: Props) {
 
 export default function GeoMap(props: Props) {
   const { interactive = false, draggableSelection = false, showGeolocate = true, boundary, incidents, priorityPoints,
-    selectedPriority, analysis, selected, focus, label = 'Mapa geográfico' } = props
+    selectedPriority, analysis, selected, focus, routeLine, routePins, label = 'Mapa geográfico' } = props
+  const showRoute = routePins !== undefined
   const showPriorities = priorityPoints !== undefined
   const { dark } = useCivic()
   const container = useRef<HTMLDivElement>(null)
@@ -172,6 +176,15 @@ export default function GeoMap(props: Props) {
       view.addLayer({ id: 'selected-point', type: 'circle', source: 'selection',
         paint: { 'circle-color': '#36c9b5', 'circle-radius': 7, 'circle-stroke-width': 3, 'circle-stroke-color': '#161c32' } })
       if (showPriorities) addPriorityLayers(view, data)
+      if (showRoute) {
+        view.addSource('itinerary', { type: 'geojson', data: data.routeLine ?? emptyData })
+        view.addLayer({ id: 'itinerary-outline', type: 'line', source: 'itinerary',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': dark ? '#1c2338' : '#fff', 'line-width': 8 } })
+        view.addLayer({ id: 'itinerary-line', type: 'line', source: 'itinerary',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': dark ? '#a59bff' : '#5646d4', 'line-width': 5 } })
+      }
       setLoaded(true)
     })
     if (interactive) {
@@ -195,10 +208,38 @@ export default function GeoMap(props: Props) {
       map.current = null
       view.remove()
     }
-  }, [dark, interactive, draggableSelection, showGeolocate, showPriorities])
+  }, [dark, interactive, draggableSelection, showGeolocate, showPriorities, showRoute])
 
   useEffect(() => { map.current?.getSource<GeoJSONSource>('incidents')?.setData(incidents ?? emptyData) }, [incidents])
   useEffect(() => { map.current?.getSource<GeoJSONSource>('analysis')?.setData(analysis ?? emptyData) }, [analysis])
+  useEffect(() => {
+    const view = map.current
+    if (!loaded || !view) return
+    view.getSource<GeoJSONSource>('itinerary')?.setData(routeLine ?? emptyData)
+    if (routeLine) {
+      const bounds = new LngLatBounds()
+      for (const [longitude, latitude] of routeLine.geometry.coordinates) bounds.extend([longitude, latitude])
+      if (!bounds.isEmpty()) view.fitBounds(bounds, { padding: 45, maxZoom: 17, duration: 0 })
+    }
+  }, [routeLine, dark, loaded])
+  useEffect(() => {
+    const view = map.current
+    if (!view || !routePins) return
+    const pins = routePins.map((point) => {
+      const element = document.createElement(point.kind === 'stop' ? 'button' : 'span')
+      element.className = `itinerary-pin ${point.kind}${point.active ? ' active' : ''}`
+      element.textContent = point.text
+      element.title = point.label
+      element.setAttribute('aria-label', point.label)
+      if (element instanceof HTMLButtonElement) {
+        element.type = 'button'
+        element.setAttribute('aria-pressed', String(Boolean(point.active)))
+        element.onclick = (event) => { event.stopPropagation(); latest.current.onRouteStop?.(point.id) }
+      }
+      return new Marker({ element }).setLngLat(point.point).addTo(view)
+    })
+    return () => { for (const pin of pins) pin.remove() }
+  }, [routePins, dark, interactive, showRoute])
   useEffect(() => { map.current?.getSource<GeoJSONSource>('priority-incidents')?.setData(priorityPoints ?? emptyData) }, [priorityPoints])
   useEffect(() => {
     const view = map.current
@@ -232,7 +273,7 @@ export default function GeoMap(props: Props) {
     const source = view.getSource<GeoJSONSource>('municipality-boundary')
     if (!source) return
     source.setData(boundary ?? emptyData)
-    if (boundary && (!showPriorities || !latest.current.focus)) {
+    if (boundary && !latest.current.routeLine && (!(showPriorities || showRoute) || !latest.current.focus)) {
       const bounds = new LngLatBounds()
       for (const polygon of boundary.geometry.coordinates) {
         for (const [longitude, latitude] of polygon[0] ?? []) bounds.extend([longitude, latitude])
@@ -240,7 +281,7 @@ export default function GeoMap(props: Props) {
       if (!bounds.isEmpty()) view.fitBounds(bounds, { padding: 35, maxZoom: 14, duration: 0 })
     }
     reportViewport(view)
-  }, [boundary, loaded, showPriorities])
+  }, [boundary, loaded, showPriorities, showRoute])
   useEffect(() => { if (focus) map.current?.easeTo(focus) }, [focus, loaded])
 
   return <div className={`mini-map geographic-map ${interactive ? 'interactive' : ''}`}>

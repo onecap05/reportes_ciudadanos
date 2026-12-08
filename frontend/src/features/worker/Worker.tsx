@@ -53,6 +53,7 @@ export function WorkerHome({ history = false }: { history?: boolean }) {
     <div className="worker-tabs">
       <Link className={!history ? 'active' : ''} aria-current={!history ? 'page' : undefined} to={paths.worker}>Mis trabajos</Link>
       <Link className={history ? 'active' : ''} aria-current={history ? 'page' : undefined} to={paths.history}>Historial</Link>
+      <Link to={paths.workerRoutes}>Mi ruta de trabajo</Link>
     </div>
     <section className="card incident-list-panel">
       <QueryContent query={query} loading="Cargando trabajos…">{(page) => <>

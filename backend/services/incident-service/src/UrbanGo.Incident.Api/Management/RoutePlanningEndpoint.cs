@@ -13,7 +13,7 @@ internal sealed record RouteLocationInput([property: JsonRequired] double Latitu
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record RoutePreviewInput(RouteLocationInput? Start, RouteLocationInput? End, Guid[]? OrderIds, string? Criterion);
+internal sealed record RoutePreviewInput(RouteLocationInput? Start, RouteLocationInput? End, Guid[]? OrderIds, string? Criterion, bool FixedOrder);
 
 internal static class RoutePlanningEndpoint
 {
@@ -35,8 +35,10 @@ internal static class RoutePlanningEndpoint
 
         try
         {
-            var request = new PlanRoute(input.Start.ToPoint(), input.End?.ToPoint(), input.OrderIds, input.Criterion);
-            return Results.Ok(await planner.PreviewAsync(MunicipalAuthorization.Actor(http).MunicipalityId, request, ct));
+            var request = new PlanRoute(input.Start.ToPoint(), input.End?.ToPoint(), input.OrderIds, input.Criterion, input.FixedOrder);
+            var actor = MunicipalAuthorization.Actor(http);
+            var preview = await planner.PreviewAsync(actor.MunicipalityId, request, ct);
+            return Results.Ok(http.RequestServices.GetRequiredService<RoutePreviewGrant>().Sign(preview, actor.Id));
         }
         catch (RoutePlanningException error)
         {

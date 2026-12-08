@@ -20,7 +20,10 @@ export function Orders() {
 
   return <main className="admin-content">
     <div className="admin-toolbar"><div><h2>Órdenes de trabajo</h2><p>Organiza las reparaciones y revisa su avance.</p></div>
-      <Link className="btn primary" to={paths.incidents}>Asignar desde incidentes</Link>
+      <div className="button-row">
+        <Link className="btn secondary" to={paths.municipalRoutes}>Planificación de rutas</Link>
+        <Link className="btn primary" to={paths.incidents}>Asignar desde incidentes</Link>
+      </div>
     </div>
     <section className="card incident-list-panel">
       <div className="admin-filters civic-filters">

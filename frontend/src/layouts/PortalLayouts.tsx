@@ -14,6 +14,7 @@ const municipalNav = [
   [Map, 'Mapa municipal', paths.municipalMap],
   [Layers3, 'Zonas críticas', paths.zones],
   [ClipboardCheck, 'Órdenes de trabajo', paths.orders],
+  [Map, 'Planificación de rutas', paths.municipalRoutes],
   [Users, 'Cuadrillas', paths.crews],
   [HardHat, 'Personal', paths.staff],
   [Bell, 'Notificaciones', paths.municipalNotes],
@@ -116,6 +117,7 @@ export function WorkerLayout() {
       <Outlet />
       <nav className="worker-nav" aria-label="Portal de cuadrillas">
         <NavLink to={paths.worker} end><ClipboardCheck /><span>Trabajos</span></NavLink>
+        <NavLink to={paths.workerRoutes}><Map /><span>Mi ruta</span></NavLink>
         <NavLink to={paths.history}><Clock3 /><span>Historial</span></NavLink>
         <NavLink to={paths.account}><User /><span>Mi cuenta</span></NavLink>
       </nav>

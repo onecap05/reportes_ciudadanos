@@ -50,6 +50,7 @@ test('El cliente de Incident respeta el transporte y las rutas del Gateway', asy
   const { ApiConnectionError } = await server.ssrLoadModule('/src/services/apiErrors.ts')
   const { citizenIncidents, municipalIncidents, workerIncidents } = await server.ssrLoadModule('/src/services/incidents.ts')
   const { geospatial } = await server.ssrLoadModule('/src/services/geospatial.ts')
+  const { routing, moveStop, navigationUrl } = await server.ssrLoadModule('/src/services/routing.ts')
   const { priorityPoints } = await server.ssrLoadModule('/src/features/geospatial/priorityMarkers.ts')
   const { accountError, codeIssue, emailIssue, nameIssue, recoveryAccepted } = await server.ssrLoadModule('/src/features/auth/authFeedback.ts')
   const { citizenError, territoryMessage } = await server.ssrLoadModule('/src/features/incidents/citizenFeedback.ts')
@@ -255,6 +256,46 @@ test('El cliente de Incident respeta el transporte y las rutas del Gateway', asy
       await assert.rejects(municipalIncidents.priorities(municipality, filters, 0, 20, signal),
         (error) => error instanceof account.ApiError && error.status === status)
     }
+  })
+
+  await t.test('OSRM recibe el orden manual y devuelve su GeoJSON y los tiempos sin recalcularlos en React', async () => {
+    const original = [report, order, incident]
+    const orderIds = moveStop(original, 1, -1)
+    assert.deepEqual(orderIds, [order, report, incident])
+    assert.deepEqual(moveStop(original, 0, -1), original)
+    const geometry = { type: 'LineString', coordinates: [[-96.9, 19.5], [-96.91, 19.51], [-96.92, 19.52]] }
+    const preview = { geometry, travelDurationSeconds: 130, totalDistanceMeters: 943, status: 'partial', saveToken: 'signed-preview' }
+    const input = { start: { latitude: 19.5, longitude: -96.9 }, end: { latitude: 19.52, longitude: -96.92 },
+      orderIds, criterion: 'priority', fixedOrder: true }
+    responses.push(json(preview))
+    assert.deepEqual(await routing.preview(municipality, input, signal), preview)
+    assertRequest(`/incidents/municipalities/${municipality}/routes/preview`, 'POST')
+    assert.deepEqual(JSON.parse(last().body), input)
+    responses.push(json({ title: 'OSRM no está disponible' }, 503))
+    await assert.rejects(routing.preview(municipality, input, signal), (error) => error.status === 503)
+
+    responses.push(json({ id: key, revision: 1, state: 'Draft' }, 201))
+    await routing.save(municipality, key, preview)
+    assertRequest(`/incidents/municipalities/${municipality}/routes`, 'POST')
+    assert.deepEqual(JSON.parse(last().body), { id: key, preview })
+    const command = { revision: 1, acknowledgeExcluded: true, replacesId: report }
+    responses.push(json({ id: key, revision: 2, state: 'Published' }))
+    await routing.change(municipality, key, 'publish', command)
+    assertRequest(`/incidents/municipalities/${municipality}/routes/${key}/publish`, 'POST')
+    assert.deepEqual(JSON.parse(last().body), command)
+  })
+
+  await t.test('El trabajador consulta rutas propias y la navegación externa solo incluye el destino válido', async () => {
+    responses.push(json({ items: [], nextOffset: null }), json({ preview: null, needsReview: true }), json({ title: 'Ajeno' }, 403))
+    await routing.list(municipality, 20, true, signal)
+    assertRequest(`/incidents/worker/municipalities/${municipality}/routes?offset=20&limit=20`)
+    assert.deepEqual(await routing.detail(municipality, key, true, signal), { preview: null, needsReview: true })
+    assertRequest(`/incidents/worker/municipalities/${municipality}/routes/${key}`)
+    await assert.rejects(routing.detail(municipality, key, true, signal), (error) => error.status === 403)
+    const url = new URL(navigationUrl({ latitude: 19.5, longitude: -96.9 }))
+    assert.equal(url.origin, 'https://www.google.com')
+    assert.deepEqual(Object.fromEntries(url.searchParams), { api: '1', destination: '19.5,-96.9', travelmode: 'driving' })
+    assert.equal(navigationUrl({ latitude: 95, longitude: -96.9 }), undefined)
   })
 
   await t.test('Las capas espaciales piden GeoJSON por municipio y mantienen un error independiente de Incident', async () => {

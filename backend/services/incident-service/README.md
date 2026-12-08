@@ -459,3 +459,26 @@ Fragmento de ejemplo para un recorrido parcial.
 | 502, 503, 504 | Respuesta incompatible de OSRM, proveedor o Identity indisponible, o tiempo agotado |
 
 En pruebas usa una base `incident_db` aislada con sus migraciones y `INCIDENT_TEST_CONNECTION`. Las pruebas del endpoint usan respuestas controladas de Identity y se pueden ejecutar sin crear cuentas municipales. Para probar el proveedor con calles reales, construye un grafo temporal con [este recorte pequeño de OpenStreetMap en Xalapa](https://api.openstreetmap.org/api/0.6/map?bbox=-96.925,19.526,-96.913,19.535), inicia un OSRM aislado en loopback y configura `INCIDENT_TEST_OSRM_URL` con su URL. Ejecuta `dotnet test backend/services/incident-service/tests/UrbanGo.Incident.Tests -c Release`. El recorte de prueba cubre únicamente las calles del ejemplo y debe mantenerse separado del grafo que atiende ambos municipios.
+
+## Itinerarios guardados y publicados
+
+La vista previa acepta `fixedOrder: true` para recalcular respetando exactamente la secuencia de `orderIds`. Con ese modo, si un tramo es inviable, Incident devuelve `422` con el motivo `fixed_order_unreachable`. Las solicitudes anteriores conservan la optimización predeterminada. La respuesta incluye `workerId`, `fixedOrder` y un `saveToken` válido por 30 minutos y vinculado al actor municipal y a los datos calculados.
+
+Las rutas municipales siguientes usan el prefijo `/api/incidents/municipalities/{municipalityId}/routes` y autorización municipal de Identity.
+
+| Operación | Contrato |
+|---|---|
+| `GET /orders?workerId=…&offset=0&limit=20` | Órdenes activas del trabajador, ubicación, categoría, estado y prioridad si está disponible |
+| `GET /address?query=…` | Búsqueda explícita en la misma instancia privada de Nominatim. Sin `query` informa disponibilidad |
+| `POST /` | Crea un borrador con `{ id, preview }`, donde `preview` es la respuesta firmada completa y `id` es un UUID generado una vez por borrador. Repite ambos al recuperar una respuesta perdida |
+| `GET /` y `GET /{id}` | Lista paginada y detalle del municipio |
+| `POST /{id}/publish` | Publica con `{ revision, acknowledgeExcluded, replacesId? }`. Con `replacesId` cancela el publicado anterior del mismo trabajador en la misma transacción |
+| `POST /{id}/cancel` | Cancela con `{ revision }` |
+
+El borrador almacena la vista previa de OSRM, sus métricas y órdenes en un documento JSONB validado por Incident. Guardar y publicar revalidan al trabajador y las órdenes. Una revisión obsoleta, órdenes cambiadas o publicación parcial sin confirmación devuelven `409`. Una vista previa alterada o caducada devuelve `422`. La migración incremental `20261208221541_AddRouteItineraries` incorpora solo `route_itineraries` y sus índices. Guardar, consultar, publicar y cancelar itinerarios conservan las asignaciones y los estados de las órdenes. La publicación y lectura de un itinerario guardado funcionan con OSRM desactivado.
+
+El trabajador utiliza `GET /api/incidents/worker/municipalities/{municipalityId}/routes` y `GET /api/incidents/worker/municipalities/{municipalityId}/routes/{id}`. Solo recibe sus itinerarios publicados en ese municipio. El detalle lee los estados actuales de las órdenes y marca `needsReview` cuando la planificación quedó desactualizada. Si alguna orden incluida dejó de pertenecer al trabajador, devuelve `preview: null` y omite los estados y coordenadas, incluida la línea.
+
+Antes de habilitar estas pantallas en el entorno habitual, aplica las migraciones de Incident y actualiza su imagen. Para calcular rutas activa el perfil OSRM con el grafo completo descrito anteriormente. La búsqueda opcional reutiliza el endpoint privado `/reverse` configurado por `ReverseGeocoding:Endpoint` para obtener el endpoint hermano `/search`. Comparte el límite y la caché con la búsqueda inversa. La selección manual del mapa y de coordenadas funciona sin geocodificación.
+
+Las pruebas de itinerarios usan PostgreSQL aislado con la migración aplicada y `INCIDENT_TEST_CONNECTION`. Verifican firma, idempotencia, sustitución, cancelación, estados actuales y ocultación ante reasignación. El recálculo exacto se cubre en las pruebas del planificador. Usa `npm test` y `npm run build` desde `frontend` para las comprobaciones de interfaz y contratos.

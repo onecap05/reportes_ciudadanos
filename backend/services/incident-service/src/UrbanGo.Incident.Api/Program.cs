@@ -22,6 +22,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter<IncidentStatus>());
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter<WorkOrderStatus>());
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter<WorkOrderAction>());
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter<ItineraryState>());
 });
 builder.Services.AddIncidentPersistence(builder.Configuration.GetConnectionString("Default")
     ?? throw new InvalidOperationException("No se configuró la conexión de Incident."));
@@ -52,6 +53,7 @@ if (!string.IsNullOrWhiteSpace(routingBase) &&
     throw new InvalidOperationException("Routing:BaseUrl debe ser un origen HTTP(S) sin credenciales ni ruta.");
 builder.Services.AddSingleton(routing);
 builder.Services.AddScoped<WorkOrderRoutePlanner>();
+builder.Services.AddSingleton<RoutePreviewGrant>();
 builder.Services.AddHttpClient<IRoadRouter, OsrmRoadRouter>(http =>
 {
     http.BaseAddress = routingUri;

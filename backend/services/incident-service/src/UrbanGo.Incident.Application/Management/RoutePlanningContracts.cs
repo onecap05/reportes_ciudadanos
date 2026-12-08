@@ -19,7 +19,7 @@ public readonly record struct RoutePoint(double Latitude, double Longitude)
         double.IsFinite(Longitude) && Longitude is >= -180 and <= 180;
 }
 
-public sealed record PlanRoute(RoutePoint Start, RoutePoint? End, IReadOnlyList<Guid> OrderIds, string Criterion);
+public sealed record PlanRoute(RoutePoint Start, RoutePoint? End, IReadOnlyList<Guid> OrderIds, string Criterion, bool FixedOrder = false);
 public sealed record RouteOrder(Guid OrderId, Guid IncidentId, Guid WorkerId, WorkOrderStatus OrderStatus,
     IncidentStatus IncidentStatus, double Latitude, double Longitude)
 {
@@ -59,4 +59,9 @@ public sealed record RoutePreview(Guid MunicipalityId, string Criterion, string 
     string RoutingProvider, DateTimeOffset CalculatedAt, string Status, RoutePoint Start, RoutePoint? End,
     IReadOnlyList<RouteStop> Stops, IReadOnlyList<UnplannedOrder> ExcludedOrders, IReadOnlyList<TravelLeg> Legs,
     double TotalDistanceMeters, double TravelDurationSeconds, double? WorkDurationSeconds, RouteGeometry Geometry,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings)
+{
+    public Guid WorkerId { get; init; }
+    public bool FixedOrder { get; init; }
+    public string? SaveToken { get; init; }
+}

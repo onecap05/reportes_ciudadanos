@@ -22,6 +22,8 @@ import { Crews, Staff } from './features/municipal/Staff'
 import { MunicipalNotifications, Notifications, WorkerNotifications } from './features/notifications/Notifications'
 import { Landing } from './features/public/Landing'
 import { WorkerHome, WorkerOrder } from './features/worker/Worker'
+import { MunicipalRoutePlanner } from './features/routing/MunicipalRoutePlanner'
+import { WorkerRoutes } from './features/routing/WorkerRoutes'
 
 function RouteScroll() {
   const { pathname, hash } = useLocation()
@@ -82,6 +84,7 @@ export default function App() {
             </Route>
             <Route path={paths.municipalMap} element={<MunicipalMap />} />
             <Route path={paths.zones} element={<Zones />} />
+            <Route path={paths.municipalRoutes} element={<MunicipalRoutePlanner />} />
             <Route path={paths.orders} element={<Orders />}>
               <Route path=":id" element={<OrderReview />} />
             </Route>
@@ -94,6 +97,7 @@ export default function App() {
         <Route element={<RequireRole role="worker" />}>
           <Route element={<WorkerLayout />}>
             <Route path={paths.worker} element={<WorkerHome />} />
+            <Route path={paths.workerRoutes} element={<WorkerRoutes />} />
             <Route path={paths.history} element={<WorkerHome history />} />
             <Route path="/cuadrilla/ordenes/:id" element={<WorkerOrder />} />
             <Route path={paths.workerNotes} element={<WorkerNotifications />} />

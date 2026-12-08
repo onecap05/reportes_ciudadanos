@@ -96,6 +96,19 @@ public sealed class WorkOrderRouteTests
     }
 
     [Fact]
+    public async Task Fixed_sequence_does_not_reorder_or_silently_omit_unreachable_stops()
+    {
+        var matrix = CompleteMatrix(3, (0, 1, 5), (0, 2, 60));
+        var planner = Planner(new StubRoads(matrix), new(), First, Second);
+        var input = new PlanRoute(Start, null, [Second.OrderId, First.OrderId], "efficient", true);
+        var route = await planner.PreviewAsync(Municipality, input, Ct);
+        Assert.True(route.FixedOrder);
+        Assert.Equal(input.OrderIds, route.Stops.Select(stop => stop.OrderId));
+        matrix.Costs[2][1] = null;
+        await Rejected("fixed_order_unreachable", planner, input);
+    }
+
+    [Fact]
     public async Task Priority_weight_breaks_same_level_choices_without_changing_provider_durations()
     {
         var roads = new StubRoads(CompleteMatrix(3, (0, 1, 20), (0, 2, 45)));
@@ -203,6 +216,8 @@ public sealed class WorkOrderRouteTests
         builder.Services.AddScoped<MunicipalWorkflow>();
         builder.Services.AddScoped<IOperationalEvidence>(_ => throw new InvalidOperationException());
         builder.Services.AddScoped<IncidentPriorities>();
+        builder.Services.AddDataProtection();
+        builder.Services.AddSingleton<RoutePreviewGrant>();
         builder.Services.AddSingleton(Planner(new StubRoads(CompleteMatrix(2)), new(), First));
         builder.Services.AddSingleton(new IdentitySessionClient(new HttpClient(new TestHandler(request =>
         {
