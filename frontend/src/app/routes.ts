@@ -10,6 +10,7 @@ export const paths = {
   suggestions: '/categorias',
   citizen: '/ciudadano',
   report: '/ciudadano/reportar',
+  drafts: '/ciudadano/borradores',
   reports: '/ciudadano/reportes',
   citizenReport: (id: string) => `/ciudadano/reportes/${encodeURIComponent(id)}`,
   citizenNotes: '/ciudadano/notificaciones',

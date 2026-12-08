@@ -8,9 +8,9 @@ import { categories } from '../../types/civic'
 import type { LocalEvidence } from './evidenceFiles'
 import type { UploadState } from './evidenceUploads'
 
-export function ReportConfirmation({ report, evidence, uploads, busy, retry, heading }: {
+export function ReportConfirmation({ report, evidence, uploads, busy, retry, heading, retryDisabled }: {
   report: CitizenReport; evidence: LocalEvidence[]; uploads: Partial<Record<number, UploadState>>
-  busy: boolean; retry: () => void; heading: Ref<HTMLHeadingElement>
+  busy: boolean; retry: () => void; heading: Ref<HTMLHeadingElement>; retryDisabled?: boolean
 }) {
   const saved = evidence.filter(({ id }) => uploads[id]?.state === 'saved').length
   const complete = saved === evidence.length
@@ -49,7 +49,7 @@ export function ReportConfirmation({ report, evidence, uploads, busy, retry, hea
         })}</ul>
       </>}
       <div className="button-row report-wizard-actions">
-        {!busy && !complete && <Button variant="secondary" onClick={retry}>Reintentar evidencias pendientes</Button>}
+        {!busy && !complete && <Button variant="secondary" onClick={retry} disabled={retryDisabled}>Reintentar evidencias pendientes</Button>}
         {!busy && <>
           <Link className="btn primary" to={paths.citizenReport(report.id)}>Ver mi reporte</Link>
           <Link className="btn secondary" to={paths.reports}>Ir a mis reportes</Link>

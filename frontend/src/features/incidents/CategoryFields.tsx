@@ -18,6 +18,7 @@ export function CategoryFields({
   validation,
   dictation,
   suggestionsPaused = false,
+  offline = false,
 }: {
   description: string
   category: Category | ''
@@ -26,6 +27,7 @@ export function CategoryFields({
   validation?: { description: string; category: string }
   dictation?: ReportDictation
   suggestionsPaused?: boolean
+  offline?: boolean
 }) {
   const id = useId()
   const [results, setResults] = useState<Suggestion[]>([])
@@ -37,7 +39,7 @@ export function CategoryFields({
     const search = description.trim()
     setResults([])
     setError('')
-    if (suggestionsPaused || search.length < 3) {
+    if (offline || suggestionsPaused || search.length < 3) {
       setStatus('')
       return
     }
@@ -66,7 +68,7 @@ export function CategoryFields({
       clearTimeout(timer)
       controller.abort()
     }
-  }, [citizen, description, retry, suggestionsPaused])
+  }, [citizen, description, retry, suggestionsPaused, offline])
 
   return (
     <>

@@ -13,21 +13,26 @@ export async function uploadPendingEvidence(
   upload: (file: File, progress: UploadProgress, signal: AbortSignal) => Promise<unknown>,
   update: (id: number, state: UploadState) => void,
   signal: AbortSignal,
+  settle?: (id: number, state: UploadState, failure?: unknown) => Promise<void>,
 ) {
   for (const { id, file } of items) {
     if (signal.aborted) return
     if (states[id]?.state === 'saved') continue
     update(id, { state: 'uploading' })
+    let result: UploadState = { state: 'saved' }
+    let uploadFailure: unknown
     try {
       await upload(file, (loaded, total) => {
         if (!signal.aborted && total > 0) {
           update(id, { state: 'uploading', percent: Math.floor(100 * Math.min(loaded, total) / total) })
         }
       }, signal)
-      if (!signal.aborted) update(id, { state: 'saved' })
     } catch (failure) {
-      if (!signal.aborted) update(id, { state: 'error',
-        error: citizenError(failure, 'No pudimos guardar este archivo. Puedes reintentar sin crear otro reporte.') })
+      uploadFailure = failure
+      result = { state: 'error', error: citizenError(failure, 'No pudimos guardar este archivo. Puedes reintentar sin crear otro reporte.') }
     }
+    if (signal.aborted) return
+    await settle?.(id, result, uploadFailure)
+    update(id, result)
   }
 }

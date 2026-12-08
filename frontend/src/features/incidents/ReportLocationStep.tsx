@@ -20,10 +20,12 @@ function positionOf(point?: Point): GeoPosition | undefined {
   return point && [point.longitude, point.latitude]
 }
 
-export function ReportLocationStep({ selection, select, loading, result, failure, fieldError, retry, edits, edit, replaceEdits }: {
+export function ReportLocationStep({ selection, select, loading, result, failure, fieldError, retry, edits, edit, replaceEdits, offline, cachedAddress }: {
   selection?: ReportPosition; select: (selection: ReportPosition) => void; loading: boolean
   result?: ReportLocationCheck; failure?: unknown; retry: () => void
   fieldError: string
+  offline?: boolean
+  cachedAddress?: ReportAddress | null
   edits: ReportAddress; edit: (key: keyof ReportAddress, value: string) => void; replaceEdits: () => void
 }) {
   const point = selection?.point
@@ -58,7 +60,7 @@ export function ReportLocationStep({ selection, select, loading, result, failure
     }
   }
 
-  const suggestion = result?.address
+  const suggestion = result?.address ?? cachedAddress
   const hasOverrides = addressFields.some(([key]) => key !== 'reference' && Object.hasOwn(edits, key))
   const canReplace = addressFields.some(([key]) => key !== 'reference' && Object.hasOwn(edits, key)
     && suggestion?.[key] && (edits[key] ?? '').trim() !== suggestion[key]?.trim())
@@ -72,10 +74,11 @@ export function ReportLocationStep({ selection, select, loading, result, failure
       {gpsPending ? 'Obteniendo tu ubicación…' : 'Usar mi ubicación actual'}
     </Button>
     <ErrorMessage error={gpsError} />
-    <CivicMap interactive draggableSelection showGeolocate={false} selected={selected} focus={focus}
-      onPointSelect={([longitude, latitude]) => choose({ point: { latitude, longitude } }, false)} />
+    {offline ? <p role="status">El mapa necesita conexión. Puedes usar la ubicación del dispositivo o indicar las coordenadas.</p>
+      : <CivicMap interactive draggableSelection showGeolocate={false} selected={selected} focus={focus}
+        onPointSelect={([longitude, latitude]) => choose({ point: { latitude, longitude } }, false)} />}
     <p className="report-location-selection" role="status"><MapPin size={18} aria-hidden="true" />
-      {point ? 'Punto seleccionado para el reporte.' : 'Selecciona un punto en el mapa.'}
+      {point ? 'Punto seleccionado para el reporte.' : offline ? 'Agrega un punto para el reporte.' : 'Selecciona un punto en el mapa.'}
       {selection?.accuracy !== undefined && <span>Precisión aproximada de {Math.ceil(selection.accuracy)} m.
         {selection.accuracy > 100 && ' Ajusta el marcador si el punto no coincide con el problema.'}</span>}
     </p>
@@ -89,7 +92,7 @@ export function ReportLocationStep({ selection, select, loading, result, failure
       <legend>Dirección del problema</legend>
       <p>Los datos son opcionales. El municipio que recibe el reporte se determina con el punto del mapa.</p>
       {hasOverrides && point && <p role="status">Se conservan tus correcciones al cambiar el punto. Los demás campos usan la nueva sugerencia.</p>}
-      {suggestion && canReplace && <Button variant="secondary" onClick={replaceEdits}>Usar la nueva dirección sugerida</Button>}
+      {result?.address && canReplace && <Button variant="secondary" onClick={replaceEdits}>Usar la nueva dirección sugerida</Button>}
       <div className="report-location-fields">
         {addressFields.map(([key, label, maxLength]) => <label key={key}>
           {label}
@@ -100,7 +103,7 @@ export function ReportLocationStep({ selection, select, loading, result, failure
         </label>)}
       </div>
     </fieldset>
-    <details className="report-location-coordinates">
+    <details className="report-location-coordinates" open={offline || undefined}>
       <summary>Coordenadas</summary>
       <div className="report-location-fields">
         <label>Latitud<input inputMode="decimal" value={coordinates.latitude}

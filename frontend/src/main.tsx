@@ -18,3 +18,9 @@ createRoot(container).render(
     </BrowserRouter>
   </StrictMode>,
 )
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {
+    // Keep the browser experience available if worker registration is refused.
+  })
+}

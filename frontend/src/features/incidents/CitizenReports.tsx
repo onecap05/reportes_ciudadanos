@@ -22,7 +22,10 @@ export function CitizenHome() {
     <main className="page-shell">
       <div className="welcome">
         <div><span>PORTAL CIUDADANO</span><h1>Hola, {user?.name}</h1><p>¿Qué está pasando en tu comunidad?</p></div>
-        <Link className="btn primary" to={paths.report}><Plus size={17} /> Crear reporte</Link>
+        <div className="button-row">
+          <Link className="btn primary" to={paths.report}><Plus size={17} /> Crear reporte</Link>
+          <Link className="btn secondary" to={paths.drafts}>Borradores y pendientes</Link>
+        </div>
       </div>
       <div className="citizen-grid">
         <section className="quick-report">
@@ -58,7 +61,10 @@ export function MyReports() {
   return (
     <main className="page-shell citizen-reports">
       <header className="citizen-reports-header"><div><h1>Mis reportes</h1><p>Consulta el estado de los problemas que has reportado.</p></div>
-        <Link className="btn primary" to={paths.report}><Plus size={17} /> Crear reporte</Link>
+        <div className="button-row">
+          <Link className="btn primary" to={paths.report}><Plus size={17} /> Crear reporte</Link>
+          <Link className="btn secondary" to={paths.drafts}>Borradores y pendientes</Link>
+        </div>
       </header>
       <section className="citizen-reports-list" aria-label="Reportes registrados">
         <label className="citizen-report-search">Buscar por folio

@@ -97,12 +97,12 @@ export const citizenIncidents = {
     authed<ReportLocationCheck>(reports + '/location', 'POST', point, signal),
   duplicates: (location: ReportLocation, signal: AbortSignal) =>
     authed<{ candidates: DuplicateCandidate[] }>(reports + '/duplicate-candidates', 'POST', location, signal),
-  create: (input: ReportInput, key: string) =>
-    authed<CitizenReport>(reports, 'POST', input, undefined, { idempotencyKey: key }),
-  upload: (reportId: string, file: File, progress?: (loaded: number, total: number) => void, signal?: AbortSignal) => {
+  create: (input: ReportInput, key: string, signal?: AbortSignal, owner?: string) =>
+    authed<CitizenReport>(reports, 'POST', input, signal, { idempotencyKey: key, owner }),
+  upload: (reportId: string, file: File, progress?: (loaded: number, total: number) => void, signal?: AbortSignal, owner?: string) => {
     const form = new FormData()
     form.set('file', file)
-    return authed<Evidence>(report(reportId) + '/evidence', 'POST', form, signal, { onUploadProgress: progress })
+    return authed<Evidence>(report(reportId) + '/evidence', 'POST', form, signal, { onUploadProgress: progress, owner })
   },
   list: (offset: number, signal: AbortSignal, limit = 20) =>
     read<Page<CitizenReport>>(`${reports}?offset=${offset}&limit=${limit}`, signal),

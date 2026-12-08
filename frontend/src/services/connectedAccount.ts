@@ -7,7 +7,16 @@ export { ApiError } from './apiErrors'
 type Grant = { accessToken: string; expiresIn: number; userId: string; sessionId: string }
 type Session = Grant & { expiresAt: number }
 export type UploadProgress = (loaded: number, total: number) => void
-type RequestOptions = { idempotencyKey?: string; response?: 'blob'; onUploadProgress?: UploadProgress }
+type RequestOptions = { idempotencyKey?: string; response?: 'blob'; onUploadProgress?: UploadProgress; owner?: string }
+export const offlineOwnerKey = 'urbango-offline-owner'
+
+export function offlineReportOwner() {
+  try { return localStorage.getItem(offlineOwnerKey) ?? '' } catch { return '' }
+}
+
+export function closeOfflineReports() {
+  try { localStorage.removeItem(offlineOwnerKey) } catch { /* Storage may be unavailable. */ }
+}
 export type MunicipalRole = 'municipal' | 'worker'
 export type RoleAssignment = { municipalityId: string; role: MunicipalRole }
 export type Profile = {
@@ -60,7 +69,7 @@ async function browserLock<T>(action: () => Promise<T>): Promise<T> {
 
 sessionChannel?.addEventListener('message', (event) => {
   if (event.data !== 'login' && event.data !== 'logout') return
-  clearLocal()
+  clearLocal(undefined, event.data === 'login')
   if (event.data === 'login') void restoreSession()
 })
 
@@ -77,6 +86,9 @@ export function useSessionExit() {
 
 function publishAccount(value: Profile | null) {
   profile = value
+  if (value?.emailVerified) {
+    try { localStorage.setItem(offlineOwnerKey, value.id) } catch { /* Offline storage is optional. */ }
+  }
   listeners.forEach((listener) => listener())
 }
 
@@ -84,10 +96,11 @@ export function updateAccount(value: Profile) {
   if (profile?.id === value.id) publishAccount(value)
 }
 
-function clearLocal(reason?: SessionExit) {
+function clearLocal(reason?: SessionExit, preserveOfflineOwner = false) {
   sessionRevision++
   session = null
   sessionExit = reason
+  if (!preserveOfflineOwner) closeOfflineReports()
   publishAccount(null)
   setBootstrapStatus('ready')
 }
@@ -156,7 +169,12 @@ async function send<T>(
     throw new ApiConnectionError('No se pudo conectar con UrbanGo.')
   }
   if (response.ok && options?.response === 'blob') return await response.blob() as T
-  const content = await response.text()
+  let content: string
+  try { content = await response.text() }
+  catch (error) {
+    if (signal?.aborted) throw error
+    throw new ApiConnectionError('Se interrumpió la respuesta de UrbanGo.')
+  }
   let parsed: unknown = null
   if (content && response.headers.get('content-type')?.includes('json')) {
     try { parsed = JSON.parse(content) } catch { /* Handle invalid response below. */ }
@@ -219,7 +237,8 @@ export async function authed<T>(path: string, method = 'GET', data?: unknown, si
   options?: RequestOptions): Promise<T> {
   const revision = sessionRevision
   const current = await active()
-  if (sessionRevision !== revision) throw new ApiError(401, 'La sesión cambió.')
+  if (sessionRevision !== revision || (options?.owner && options.owner !== current.userId))
+    throw new ApiError(401, 'La sesión cambió.')
   try {
     const value = await send<T>(path, method, data, current.accessToken, signal, options)
     if (sessionRevision !== revision) throw new ApiError(401, 'La sesión cambió.')
@@ -235,7 +254,7 @@ export async function authed<T>(path: string, method = 'GET', data?: unknown, si
 export const publicPost = <T>(endpoint: string, data: unknown) => send<T>('/identity/' + endpoint, 'POST', data)
 
 async function readProfile(next: Session): Promise<Profile> {
-  const user = await send<Profile>('/identity/me', 'GET', undefined, next.accessToken)
+  const user = await send<Profile>('/identity/me', 'GET', undefined, next.accessToken, AbortSignal.timeout(12_000))
   if (!user.emailVerified || user.id !== next.userId) throw new ApiError(401, 'La sesión no es válida.')
   return user
 }
@@ -246,7 +265,7 @@ export function restoreSession(): Promise<void> {
   setBootstrapStatus('loading')
   const promise = browserLock(async () => {
     if (sessionRevision !== revision) return
-    const next = grant(await send<Grant>('/identity/browser/refresh', 'POST'))
+    const next = grant(await send<Grant>('/identity/browser/refresh', 'POST', undefined, undefined, AbortSignal.timeout(12_000)))
     const user = await readProfile(next)
     if (sessionRevision !== revision) return
     session = next

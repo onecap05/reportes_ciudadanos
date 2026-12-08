@@ -3,8 +3,9 @@ import { Link, Route, Routes, useLocation } from 'react-router-dom'
 import { RequireRole } from './app/access'
 import { CivicProvider } from './app/context'
 import { paths } from './app/routes'
-import { Button, Empty } from './components/ui'
-import { restoreSession, useSessionStatus } from './services/connectedAccount'
+import { Empty } from './components/ui'
+import { restoreSession, useAccount, useSessionStatus } from './services/connectedAccount'
+import { startReportRetries } from './services/syncReportDraft'
 import { PublicLayout } from './layouts/PublicLayout'
 import { MunicipalLayout, WorkerLayout } from './layouts/PortalLayouts'
 import { Auth } from './features/auth/Auth'
@@ -14,6 +15,7 @@ import { MunicipalMap, Zones } from './features/municipal/Zones'
 import { CitizenHome, CitizenReportDetail, MyReports } from './features/incidents/CitizenReports'
 import { IncidentDetail } from './features/incidents/IncidentDetail'
 import { ReportWizard } from './features/incidents/ReportWizard'
+import { OfflineCitizenSpace, ReportDrafts } from './features/incidents/ReportDrafts'
 import { Dashboard } from './features/municipal/Dashboard'
 import { IncidentsAdmin, ReviewIncident } from './features/municipal/IncidentTable'
 import { Orders, OrderReview } from './features/municipal/Orders'
@@ -36,13 +38,13 @@ function RouteScroll() {
 
 export default function App() {
   const status = useSessionStatus()
+  const account = useAccount()
   useEffect(() => { void restoreSession() }, [])
+  useEffect(() => {
+    if (status === 'ready' && account?.emailVerified) return startReportRetries(account.id)
+  }, [status, account?.id, account?.emailVerified])
   if (status === 'loading') return <main className="page-shell" aria-busy="true"><Empty>Comprobando sesión…</Empty></main>
-  if (status === 'error') return <main className="page-shell">
-    <h1>No se pudo comprobar tu sesión</h1>
-    <p role="alert">Comprueba la conexión y usa un navegador actualizado en localhost o HTTPS.</p>
-    <Button onClick={() => void restoreSession()}>Reintentar</Button>
-  </main>
+  if (status === 'error') return <CivicProvider><OfflineCitizenSpace /></CivicProvider>
   return (
     <CivicProvider>
       <RouteScroll />
@@ -55,6 +57,7 @@ export default function App() {
             <Route path={paths.account} element={<Profile />} />
             <Route path={paths.citizen} element={<CitizenHome />} />
             <Route path={paths.reports} element={<MyReports />} />
+            <Route path={paths.drafts} element={<ReportDrafts />} />
             <Route path={paths.reports + '/:id'} element={<CitizenReportDetail />} />
             <Route path={paths.citizenNotes} element={<Notifications />} />
             <Route path={paths.citizenProfile} element={<Profile />} />

@@ -131,3 +131,15 @@
   .report-review-card { padding: .75rem; }
   .report-wizard-actions .btn { flex: 1 1 auto; justify-content: center; }
 }
+.report-drafts-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 1rem;
+}
+
+.report-drafts-list li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

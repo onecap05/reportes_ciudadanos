@@ -11,10 +11,11 @@ import { mediaSize, mediaTime, type LocalEvidence } from './evidenceFiles'
 export type EditableReportStep = 'description' | 'location' | 'evidence'
 
 export function ReportReview({ title, description, category, point, address, municipality, evidence, busy, edit,
-  onVideoDuration, children }: {
+  onVideoDuration, children, offline }: {
   title: string; description: string; category: Category | ''; point?: Point; address?: ReportAddress
   municipality: string; evidence: LocalEvidence[]; busy: boolean; edit: (step: EditableReportStep) => void
   onVideoDuration: (id: number, duration: number) => void; children: ReactNode
+  offline?: boolean
 }) {
   const center = useMemo<GeoPosition | undefined>(() => point && [point.longitude, point.latitude], [point])
   const focus = useMemo(() => center && { center, zoom: 16 }, [center])
@@ -37,7 +38,8 @@ export function ReportReview({ title, description, category, point, address, mun
         </div>
         {address?.reference && <div><dt>Referencia</dt><dd>{address.reference}</dd></div>}
       </dl>
-      {center && <CivicMap selected={center} focus={focus} />}
+      {center && (offline ? <p>Ubicación conservada. El mapa se mostrará al recuperar la conexión.</p>
+        : <CivicMap selected={center} focus={focus} />)}
     </ReviewCard>
     <ReviewCard title="Evidencias" icon={Images} busy={busy} edit={() => edit('evidence')}>
       <p>{evidence.length === 1 ? '1 archivo adjunto' : `${evidence.length} archivos adjuntos`}</p>

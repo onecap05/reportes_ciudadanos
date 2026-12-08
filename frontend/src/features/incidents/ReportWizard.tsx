@@ -1,16 +1,20 @@
 ﻿import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, Check, FileText, X } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { paths } from '../../app/routes'
 import { useApiQuery } from '../../app/useApiQuery'
 import { Button, Empty, ErrorMessage, ThemeButton } from '../../components/ui'
 import { geospatial } from '../../services/geospatial'
-import { citizenIncidents, type CitizenReport, type ReportAddress, type ReportInput } from '../../services/incidents'
+import { citizenIncidents, type ReportAddress, type ReportInput } from '../../services/incidents'
+import { useAccount } from '../../services/connectedAccount'
+import { newDraft, readDraft, type ReportDraft } from '../../services/reportDrafts'
+import { syncReportDraft } from '../../services/syncReportDraft'
+import { useNetworkHint } from '../../app/pwa'
 import { categories, type Category } from '../../types/civic'
 import { CategoryFields } from './CategoryFields'
 import { EvidencePicker } from './EvidencePicker'
-import type { LocalEvidence } from './evidenceFiles'
-import { uploadPendingEvidence, type UploadState } from './evidenceUploads'
+import { mediaSize, type LocalEvidence } from './evidenceFiles'
+import type { UploadState } from './evidenceUploads'
 import { ReportLocationStep } from './ReportLocationStep'
 import { addressFields, reportAddress, waitForPoint, type ReportPosition } from './reportLocation'
 import { ReportReview, type EditableReportStep } from './ReportReview'
@@ -18,16 +22,20 @@ import { ReportConfirmation } from './ReportConfirmation'
 import { descriptionErrors, evidenceError, reportLimits } from './reportWizardValidation'
 import { useReportDictation, VoiceDictationField, VoiceDictationNotice } from './VoiceDictation'
 import { citizenError, territoryMessage } from './citizenFeedback'
+import { useReportDraft } from './useReportDraft'
 import './ReportWizard.css'
 
 const steps = { description: 'Descripción', location: 'Ubicación', evidence: 'Evidencias', review: 'Revisión' }
 type Step = keyof typeof steps
 const stepOrder: Step[] = ['description', 'location', 'evidence', 'review']
 
-export function ReportWizard({ preview = false }: { preview?: boolean }) {
+export function ReportWizard({ preview = false, localOwner }: { preview?: boolean; localOwner?: string }) {
+  const account = useAccount()
+  const online = useNetworkHint()
+  const owner = localOwner ?? account?.id
   const [description, setDescription] = useState('')
   const [category, setCategory] = useState<Category | ''>('')
-  const back = preview ? paths.landing : paths.citizen
+  const back = preview ? paths.landing : paths.drafts
   return <div className="wizard-page">
     <div className="wizard-header">
       <Link to={back} aria-label="Volver"><ArrowLeft /></Link>
@@ -41,16 +49,31 @@ export function ReportWizard({ preview = false }: { preview?: boolean }) {
         <p>Describe el problema para consultar las categorías disponibles.</p>
         <CategoryFields description={description} category={category} onDescription={setDescription} onCategory={setCategory} />
       </div>
-    </div> : <CitizenWizard />}
+    </div> : owner && <DraftWizard key={owner} owner={owner} offline={!online || Boolean(localOwner)} />}
   </div>
 }
 
-function CitizenWizard() {
+function DraftWizard({ owner, offline }: { owner: string; offline: boolean }) {
+  const [params, setParams] = useSearchParams()
+  const id = params.get('draft') ?? ''
+  useEffect(() => {
+    if (!id) setParams({ draft: crypto.randomUUID() }, { replace: true })
+  }, [id, setParams])
+  const initial = useApiQuery(id, async () => await readDraft(owner, id) ?? { draft: newDraft(owner, id), evidence: [] })
+  if (!id || initial.state.status === 'loading') return <Empty>Abriendo borrador…</Empty>
+  if (initial.state.status === 'error') return <div className="wizard-body">
+    <ErrorMessage error="No pudimos abrir el almacenamiento local de borradores." />
+    <Button onClick={initial.retry}>Reintentar</Button>
+  </div>
+  return <CitizenWizard key={id} initial={initial.state.data.draft} initialEvidence={initial.state.data.evidence} offline={offline} />
+}
+
+function CitizenWizard({ initial, initialEvidence, offline }: { initial: ReportDraft; initialEvidence: LocalEvidence[]; offline: boolean }) {
   const [step, setStep] = useState<Step>('description')
   const [returnToReview, setReturnToReview] = useState(false)
   const [validateDescription, setValidateDescription] = useState(false)
-  const [title, setTitle] = useState('')
-  const [description, setDescription] = useState('')
+  const [title, setTitle] = useState(initial.title)
+  const [description, setDescription] = useState(initial.description)
   const [suggestionsPaused, setSuggestionsPaused] = useState(false)
   const dictation = useReportDictation((field, value) => {
     if (field === 'title') setTitle(value)
@@ -59,24 +82,23 @@ function CitizenWizard() {
       setDescription(value)
     }
   })
-  const [category, setCategory] = useState<Category | ''>('')
-  const [selection, setSelection] = useState<ReportPosition>()
-  const [addressEdits, setAddressEdits] = useState<ReportAddress>({})
-  const [evidence, setEvidence] = useState<LocalEvidence[]>([])
+  const [category, setCategory] = useState<Category | ''>(initial.category)
+  const [selection, setSelection] = useState<ReportPosition | undefined>(initial.selection)
+  const [addressEdits, setAddressEdits] = useState<ReportAddress>(initial.address)
+  const [evidence, setEvidence] = useState<LocalEvidence[]>(initialEvidence)
   const [checkingEvidence, setCheckingEvidence] = useState(false)
-  const [uploads, setUploads] = useState<Partial<Record<number, UploadState>>>({})
+  const [progress, setProgress] = useState<Partial<Record<number, UploadState>>>({})
   const [choice, setChoice] = useState('')
-  const [report, setReport] = useState<CitizenReport>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [failureStep, setFailureStep] = useState<EditableReportStep>()
   const inFlight = useRef(false)
   const uploadController = useRef<AbortController | undefined>(undefined)
-  const submission = useRef<{ body: string; key: string } | undefined>(undefined)
   const heading = useRef<HTMLHeadingElement>(null)
   const shouldFocus = useRef(false)
   const point = selection?.point
-  const pointKey = point && !report ? JSON.stringify(point) : ''
+  const coordinatesKey = point ? JSON.stringify(point) : ''
+  const pointKey = !offline && !initial.input ? coordinatesKey : ''
   const lookup = useApiQuery(pointKey, async (signal) => {
     await waitForPoint(signal)
     return citizenIncidents.checkLocation(point!, signal)
@@ -84,7 +106,15 @@ function CitizenWizard() {
   const lookupData = lookup.state.status === 'success' ? lookup.state.data : undefined
   const lookupError = lookup.state.status === 'error' ? lookup.state.error : undefined
   const locating = Boolean(pointKey) && lookup.state.status === 'loading'
-  const address = reportAddress(lookupData?.address ?? null, addressEdits)
+  const [knownAddress, setKnownAddress] = useState<{ point: string; fields: ReportAddress }>()
+  useEffect(() => {
+    if (lookupData?.address) setKnownAddress({ point: pointKey, fields: lookupData.address })
+  }, [lookupData, pointKey])
+  const suggestedAddress = lookupData?.address ?? (knownAddress?.point === coordinatesKey ? knownAddress.fields : null)
+  const address = reportAddress(suggestedAddress, addressEdits)
+  const { saved, flush, problem, dirty } = useReportDraft(initial, { title, description, category, selection, address: address ?? {} }, evidence)
+  const { report } = saved
+  const sending = saved.status === 'sending' || busy
   const location = point && category ? { ...point, categoryCode: category } : null
   const municipalityId = lookupData?.municipalityId
   const catalog = useApiQuery(municipalityId && !report ? 'report-municipalities' : '', geospatial.municipalities)
@@ -121,39 +151,31 @@ function CitizenWizard() {
     setError('')
   }
 
-  function upload(reportId: string, signal: AbortSignal) {
-    return uploadPendingEvidence(evidence, uploads,
-      (file, progress, uploadSignal) => citizenIncidents.upload(reportId, file, progress, uploadSignal),
-      (id, status) => setUploads((current) => ({ ...current, [id]: status })), signal)
-  }
-
-  async function sendReport() {
+  async function sendReport(retry = false) {
     if (inFlight.current) return
-    if (Object.values(fieldErrors).some(Boolean)) {
+    if (!retry && Object.values(fieldErrors).some(Boolean)) {
       setError('Revisa los campos obligatorios de la descripción.')
       setFailureStep('description')
       setValidateDescription(true)
       return
     }
-    if (!location || !lookupData?.municipalityId) {
-      setError('Selecciona una ubicación validada por Geospatial antes de enviar.')
+    if (!retry && (!location || (!offline && !lookupData?.municipalityId))) {
+      setError('Selecciona una ubicación y valida la cobertura antes de enviar.')
       setFailureStep('location')
       return
     }
     const attachmentError = evidenceError(evidence)
-    if (checkingEvidence || attachmentError) {
+    if (!retry && (checkingEvidence || attachmentError)) {
       setError(attachmentError || 'Espera a que termine la comprobación de tus evidencias.')
       setFailureStep('evidence')
       return
     }
-    if (duplicates.state.status === 'loading') return
-    if (choice && (duplicates.state.status !== 'success' ||
+    if (!retry && !offline && duplicates.state.status === 'loading') return
+    if (!retry && !offline && choice && (duplicates.state.status !== 'success' ||
         !duplicates.state.data.candidates.some((candidate) => candidate.incidentId === choice))) {
       setError('Actualiza las coincidencias y vuelve a seleccionar el incidente.')
       return
     }
-    const input: ReportInput = { ...location, title: title.trim(), description, address, ...(choice ? { existingIncidentId: choice } : {}) }
-    const body = JSON.stringify(input)
     const controller = new AbortController()
     uploadController.current = controller
     inFlight.current = true
@@ -161,13 +183,24 @@ function CitizenWizard() {
     setError('')
     setFailureStep(undefined)
     try {
-      if (submission.current?.body !== body) submission.current = { body, key: crypto.randomUUID() }
-      const created = await citizenIncidents.create(input, submission.current.key)
-      if (controller.signal.aborted) return
-      if (typeof created.id !== 'string' || !created.id.trim() || typeof created.folio !== 'string' || !created.folio.trim())
-        throw new Error('Incident no confirmó el folio. Reintenta el envío para comprobar si el reporte quedó registrado.')
-      setReport(created)
-      await upload(created.id, controller.signal)
+      if (!retry && location) {
+        if (offline) {
+          await flush({ status: 'pending' })
+          return
+        }
+        const checked = await citizenIncidents.checkLocation(location, AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]))
+        if (!checked.municipalityId || checked.municipalityId !== lookupData?.municipalityId) {
+          setError('La validación territorial cambió. Revisa la ubicación antes de enviar.')
+          setFailureStep('location')
+          lookup.retry()
+          return
+        }
+        const input: ReportInput = { ...location, title: title.trim(), description, address,
+          ...(choice ? { existingIncidentId: choice } : {}) }
+        await flush({ input, status: 'pending' })
+      }
+      if (!offline) await syncReportDraft(initial.owner, initial.id, controller.signal,
+        (id, status) => setProgress((current) => ({ ...current, [id]: status })))
     } catch (failure) {
       if (!controller.signal.aborted) {
         setError(citizenError(failure, 'No pudimos confirmar el envío. Reintenta desde esta pantalla para comprobar si tu reporte quedó guardado.'))
@@ -179,17 +212,8 @@ function CitizenWizard() {
     } finally {
       inFlight.current = false
       setBusy(false)
+      setProgress({})
     }
-  }
-
-  async function retryEvidence(id: string) {
-    if (inFlight.current) return
-    const controller = new AbortController()
-    uploadController.current = controller
-    inFlight.current = true
-    setBusy(true)
-    try { await upload(id, controller.signal) }
-    finally { inFlight.current = false; setBusy(false) }
   }
 
   function advance(event: FormEvent<HTMLFormElement>) {
@@ -204,8 +228,8 @@ function CitizenWizard() {
         return
       }
     }
-    if (step === 'location' && !lookupData?.municipalityId) {
-      setError(point ? 'Reintenta la validación antes de continuar.' : 'Selecciona una ubicación en el mapa.')
+    if (step === 'location' && !point) {
+      setError('Selecciona una ubicación en el mapa o introduce las coordenadas.')
       return
     }
     if (step === 'review') {
@@ -216,8 +240,18 @@ function CitizenWizard() {
     }
   }
 
-  if (report) return <ReportConfirmation report={report} evidence={evidence} uploads={uploads}
-    busy={busy} retry={() => void retryEvidence(report.id)} heading={heading} />
+  if (report) return <>
+    <ErrorMessage error={error || saved.problem || ''} />
+    <ReportConfirmation report={report} evidence={evidence} uploads={{ ...saved.uploads, ...progress }}
+      busy={sending} retry={() => void sendReport(true)} retryDisabled={offline} heading={heading} />
+  </>
+
+  if (saved.input) return <section className="wizard-body form-section">
+    <h2>Envío del reporte</h2>
+    <p role="status">{sending ? 'Sincronizando y comprobando el envío…' : 'Incident aún no ha confirmado el folio.'}</p>
+    <ErrorMessage error={error || saved.problem || ''} />
+    <Button disabled={offline || sending} onClick={() => void sendReport(true)}>Reintentar envío</Button>
+  </section>
 
   return <>
     <div className="progress report-wizard-progress" role="list" aria-label="Pasos del reporte">{stepOrder.map((key, index) =>
@@ -227,6 +261,13 @@ function CitizenWizard() {
       </div>)}</div>
     <form className="wizard-body incident-report-form" noValidate onSubmit={advance}>
       <div className="form-section">
+        <p role="status">{offline ? 'Estás sin conexión. Puedes seguir preparando tu reporte y enviarlo más tarde.'
+          : 'La conexión con UrbanGo se comprueba al enviar.'}</p>
+        <p role="status">{dirty ? 'Cambios pendientes de guardar en este dispositivo…' : saved.status === 'pending'
+          ? 'Pendiente de envío. Revisa el reporte con conexión para enviarlo al municipio.'
+          : saved.revision > 0 ? 'Borrador guardado en este dispositivo.' : 'El borrador se guardará en este dispositivo.'}</p>
+        {problem && <><ErrorMessage error={problem} />
+          <Button variant="secondary" onClick={() => void flush().catch(() => {})}>Reintentar guardado</Button></>}
         <h2 ref={heading} tabIndex={-1}>{step === 'location' ? 'Ubicación del problema' : step === 'review' ? 'Revisa tu reporte' : steps[step]}</h2>
         {step === 'description' && <div className="report-description-fields">
           <VoiceDictationNotice supported={dictation.supported} />
@@ -250,12 +291,13 @@ function CitizenWizard() {
             setDescription(value)
             if (!value.trim()) setSuggestionsPaused(false)
             dictation.updateText('description', value)
-          }} dictation={dictation} suggestionsPaused={suggestionsPaused}
+          }} dictation={dictation} suggestionsPaused={suggestionsPaused} offline={offline}
             onCategory={(value) => { setCategory(value); setChoice('') }}
             validation={validateDescription ? fieldErrors : { description: '', category: '' }} />
         </div>}
         {step === 'location' && <ReportLocationStep selection={selection} select={select} loading={locating}
-          result={lookupData} failure={lookupError} fieldError={error} retry={() => { setError(''); lookup.retry() }} edits={addressEdits}
+          result={lookupData} failure={lookupError} fieldError={error} retry={() => { setError(''); lookup.retry() }}
+          edits={addressEdits} offline={offline} cachedAddress={suggestedAddress}
           edit={(key, value) => setAddressEdits((current) => ({ ...current, [key]: value }))}
           replaceEdits={() => setAddressEdits((current) => {
             const next = { ...current }
@@ -264,10 +306,14 @@ function CitizenWizard() {
             }
             return next
           })} />}
-        {step === 'evidence' && <EvidencePicker items={evidence} setItems={setEvidence}
-          processing={checkingEvidence} setProcessing={setCheckingEvidence} />}
+        {step === 'evidence' && <>
+          <p role="status">Los archivos del borrador se guardan en este dispositivo y ocupan espacio.
+            {evidence.length > 0 && ' Tamaño total: ' + mediaSize(evidence.reduce((bytes, item) => bytes + item.file.size, 0)) + '.'}</p>
+          <EvidencePicker items={evidence} setItems={setEvidence}
+            processing={checkingEvidence} setProcessing={setCheckingEvidence} />
+        </>}
         {step === 'review' && <ReportReview title={title} description={description} category={category} point={point}
-          address={address} municipality={municipalityLabel} evidence={evidence} busy={busy} edit={edit}
+          address={address} municipality={municipalityLabel} evidence={evidence} busy={busy} edit={edit} offline={offline}
           onVideoDuration={(id, duration) => setEvidence((current) => current.map((item) =>
             item.id === id ? { ...item, duration } : item))}>
           <section className="report-review-card" aria-label="Posibles coincidencias">
@@ -295,9 +341,11 @@ function CitizenWizard() {
           {failureStep && <Button variant="secondary" onClick={() => edit(failureStep)}>Corregir {steps[failureStep].toLowerCase()}</Button>}
           {stepIndex > 0 && !returnToReview && <Button variant="secondary" disabled={busy || checkingEvidence}
             onClick={() => move(stepOrder[stepIndex - 1])}>Anterior</Button>}
-          <Button type="submit" disabled={busy || checkingEvidence || (step === 'location' && (locating || Boolean(territoryMessage(lookupError))))
+          {step === 'review' && !offline && <Button variant="secondary" disabled={busy || checkingEvidence}
+            onClick={() => void flush({ status: 'pending' }).catch(() => {})}>Guardar para después</Button>}
+          <Button type="submit" disabled={busy || checkingEvidence
             || (step === 'review' && Boolean(searchKey) && duplicates.state.status === 'loading')}>
-            {step === 'review' ? busy ? 'Registrando…' : 'Enviar reporte' : returnToReview ? 'Volver a revisión' : 'Continuar'}
+            {step === 'review' ? busy ? 'Comprobando envío…' : offline ? 'Dejar pendiente de envío' : 'Enviar reporte' : returnToReview ? 'Volver a revisión' : 'Continuar'}
           </Button>
         </div>
       </div>

@@ -55,6 +55,7 @@ export async function selectEvidence(
   signal?: AbortSignal,
 ) {
   const accepted = [...existing]
+  for (const { id } of existing) evidenceId = Math.max(evidenceId, id)
   const errors: string[] = []
   for (const entry of files) {
     signal?.throwIfAborted()
