@@ -63,6 +63,18 @@ El paso Descripción permite dictar el título y la descripción en español de 
 
 El servicio de voz del navegador puede procesar audio fuera del dispositivo. UrbanGo no captura ni conserva grabaciones de dictado. El texto dictado permanece en el borrador hasta que envías el reporte. Las sugerencias automáticas de categoría se conservan para descripciones escritas y para una nueva descripción después de vaciar el campo. Si dictas una descripción, elige su categoría directamente.
 
+## Mapa municipal de prioridades
+
+En **Zonas críticas** (`/municipio/zonas`) el personal con rol `municipal` puede alternar entre incidentes, agrupaciones DBSCAN, hotspots y una vista combinada de incidentes y hotspots. Los marcadores muestran la letra A, M o B junto al color de la prioridad operativa sugerida. Selecciona un marcador o usa **Localizar** en el ranking para ver los factores. **Ver incidente** abre la ficha municipal por UUID del incidente.
+
+El ranking y sus marcadores comparten una página de hasta 20 incidentes. Incident ordena por puntuación descendente y aplica los filtros de categoría, estado activo y nivel antes de paginar. **Limpiar filtros** vuelve a la primera página y la vista combinada. **Actualizar** vuelve a consultar el ranking, el límite y las capas visitadas. La fecha que aparece en el encabezado corresponde al cálculo devuelto por Incident. El selector solo incluye los municipios autorizados por Identity y descarta la selección anterior al cambiar de municipio.
+
+Con los umbrales predeterminados de `municipal-v1`, baja significa 0–29, media 30–54 y alta 55 puntos o más. Incident puede configurar los umbrales. El detalle muestra los puntos y la disponibilidad de cada factor. Los conteos de incidentes se refieren a la página actual. El conteo de zonas corresponde a todo el análisis público devuelto por Geospatial, incluso cuando hay más hotspots que geometrías entregadas.
+
+El panel usa `GET /api/incidents/municipalities/{municipalityId}/incidents/priorities` con la sesión de Identity. Las capas contextuales usan el límite municipal, `/api/geo/clusters` y `/api/geo/hotspots` en GeoJSON. Estas capas mantienen las reglas públicas de visibilidad de Geospatial y analizan el municipio con su ventana predeterminada. Los filtros del ranking se aplican solo a sus incidentes y marcadores. Los hotspots públicos pueden diferir del análisis interno por UUID que Incident usa para asignar el factor geográfico. Si falta una fuente, el panel identifica la ausencia y conserva los resultados disponibles de las otras consultas.
+
+El mapa requiere WebGL2. Si varios puntos coinciden, usa el zoom o el ranking para elegir el incidente. Como el cálculo se hace al consultar cada página, el orden puede variar si cambian los datos entre consultas. La prioridad sugerida no sustituye la evaluación municipal. En un Compose local con imágenes anteriores al motor de prioridades, reconstruye Incident y Geospatial con `docker compose up -d --build --no-deps incident-service geospatial-service`.
+
 ## Compilación
 
 Desde `frontend`, ejecuta `npm exec tsc -- -b`, `npm run build` y `npm test`. Las pruebas de contratos usan respuestas controladas en el proceso de prueba y verifican rutas, sesión, claves idempotentes, multipart, binarios y errores. Pueden ejecutarse sin Docker ni secretos. El build queda en `frontend/dist`. El servidor debe servir `index.html` en las rutas de React Router y encaminar `/api` al Gateway. El fondo del mapa usa WebGL2 y OpenFreeMap. [Documentación de OpenFreeMap](https://openfreemap.org/quick_start/)

@@ -30,6 +30,27 @@ export type Evidence = {
   kind?: 'image' | 'video'
 }
 export type Page<T> = { items: T[]; nextOffset: number | null }
+export type PriorityLevel = 'low' | 'medium' | 'high'
+export type ActiveIncidentStatus = Extract<IncidentStatus, 'Pending' | 'InReview' | 'Assigned' | 'InProgress'>
+export type PriorityFilters = { categoryCode?: Category; status?: ActiveIncidentStatus; level?: PriorityLevel }
+export type PriorityFactor = { key: string; points: number; available: boolean; explanation: string }
+export type IncidentPriority = Point & {
+  incidentId: string; categoryCode: Category; status: ActiveIncidentStatus; ageDays: number
+  score: number; level: PriorityLevel; explanation: string; factors: PriorityFactor[]
+  confirmations: number | null; communityPriority: PriorityLevel | null; communityUpdatedAt: string | null
+  concentration: PriorityLevel | 'none' | 'isolated' | null
+  clusterId: number | null; clusterSize: number | null; hasActiveOrder: boolean
+  orderStatus: OrderStatus | null; suggestedAction: string
+}
+export type PriorityPage = Page<IncidentPriority> & {
+  municipalityId: string; calculatedAt: string; methodologyVersion: string
+  policy: {
+    ageDailyPoints: number; confirmationPoints: number; activeOrderPenalty: number
+    mediumThreshold: number; highThreshold: number; categoryWeights: Partial<Record<Category, number>>
+  }
+  geospatialStatus: 'available' | 'unavailable' | 'invalid_response' | 'municipality_unavailable' | 'input_limit'
+  geospatialFrom: string | null; geospatialTo: string | null; epsMeters: number | null; minPoints: number | null
+}
 export type IncidentSummary = ReportLocation & {
   id: string; municipalityId: string; status: IncidentStatus; createdAt: string; updatedAt: string; revision: number
 }
@@ -100,6 +121,16 @@ export const citizenIncidents = {
 }
 
 export const municipalIncidents = {
+  async priorities(municipality: string, filters: PriorityFilters, offset: number, limit: number, signal: AbortSignal) {
+    const query = new URLSearchParams({ offset: String(offset), limit: String(limit), order: 'desc' })
+    if (filters.categoryCode) query.set('categoryCode', filters.categoryCode)
+    if (filters.status) query.set('status', filters.status)
+    if (filters.level) query.set('level', filters.level)
+    const page = await read<PriorityPage>(`${municipal(municipality)}/incidents/priorities?${query}`, signal)
+    if (!page || page.municipalityId !== municipality)
+      throw new Error('Incident devolvió una consulta que no corresponde al municipio seleccionado.')
+    return page
+  },
   list: (municipality: string, filters: URLSearchParams, signal: AbortSignal) =>
     read<Page<IncidentSummary>>(municipal(municipality) + '/incidents?' + filters, signal),
   detail: (municipality: string, id: string, signal: AbortSignal) =>

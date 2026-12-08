@@ -6,7 +6,8 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import type { FeatureCollection } from 'geojson'
 import { useCivic } from '../../app/context'
 import { ErrorMessage } from '../../components/ui'
-import type { GeoAnalysis, GeoBoundary, GeoIncidentPage, GeoPosition, GeoViewport } from '../../services/geospatial'
+import type { GeoAnalysis, GeoBoundary, GeoIncidentPage, GeoPosition, GeoPriorityPoints, GeoViewport } from '../../services/geospatial'
+import { priorityMarkers } from './priorityMarkers'
 
 setWorkerUrl(workerUrl)
 
@@ -22,7 +23,10 @@ type Props = {
   interactive?: boolean
   boundary?: GeoBoundary
   incidents?: GeoIncidentPage
+  priorityPoints?: GeoPriorityPoints
+  selectedPriority?: string
   analysis?: GeoAnalysis
+  label?: string
   selected?: GeoPosition
   draggableSelection?: boolean
   showGeolocate?: boolean
@@ -45,8 +49,40 @@ function baseFallback(dark: boolean): StyleSpecification {
   }
 }
 
+function addPriorityLayers(view: LibreMap, data: Props) {
+  view.addSource('priority-incidents', { type: 'geojson', data: data.priorityPoints ?? emptyData })
+  for (const [level, { color, letter }] of Object.entries(priorityMarkers)) {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 60
+    const context = canvas.getContext('2d')!
+    context.beginPath()
+    context.arc(30, 30, 26, 0, 2 * Math.PI)
+    context.fillStyle = color
+    context.fill()
+    context.lineWidth = 4
+    context.strokeStyle = '#fff'
+    context.stroke()
+    context.font = 'bold 29px sans-serif'
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    context.fillStyle = '#fff'
+    context.fillText(letter, 30, 31)
+    view.addImage(`priority-${level}`, context.getImageData(0, 0, 60, 60), { pixelRatio: 2 })
+  }
+  view.addLayer({ id: 'selected-priority', type: 'circle', source: 'priority-incidents',
+    filter: ['==', ['get', 'incidentId'], data.selectedPriority ?? ''],
+    paint: { 'circle-radius': 18, 'circle-color': 'transparent', 'circle-stroke-width': 3, 'circle-stroke-color': '#6254ee' } })
+  view.addLayer({ id: 'priority-points', type: 'symbol', source: 'priority-incidents',
+    layout: {
+      'icon-image': ['concat', 'priority-', ['get', 'level']],
+      'symbol-sort-key': ['match', ['get', 'level'], 'high', 0, 'medium', 1, 2],
+    } })
+}
+
 export default function GeoMap(props: Props) {
-  const { interactive = false, draggableSelection = false, showGeolocate = true, boundary, incidents, analysis, selected, focus } = props
+  const { interactive = false, draggableSelection = false, showGeolocate = true, boundary, incidents, priorityPoints,
+    selectedPriority, analysis, selected, focus, label = 'Mapa geográfico' } = props
+  const showPriorities = priorityPoints !== undefined
   const { dark } = useCivic()
   const container = useRef<HTMLDivElement>(null)
   const map = useRef<LibreMap | null>(null)
@@ -135,16 +171,18 @@ export default function GeoMap(props: Props) {
         } })
       view.addLayer({ id: 'selected-point', type: 'circle', source: 'selection',
         paint: { 'circle-color': '#36c9b5', 'circle-radius': 7, 'circle-stroke-width': 3, 'circle-stroke-color': '#161c32' } })
+      if (showPriorities) addPriorityLayers(view, data)
       setLoaded(true)
     })
     if (interactive) {
       view.on('click', (event) => latest.current.onPointSelect?.(event.lngLat.wrap().toArray()))
-      view.on('click', 'incident-points', (event) => {
+      const incidentLayer = showPriorities ? 'priority-points' : 'incident-points'
+      view.on('click', incidentLayer, (event) => {
         const id = event.features?.[0]?.properties.incidentId
         if (typeof id === 'string') latest.current.onSelect?.(id)
       })
-      view.on('mouseenter', 'incident-points', () => { view.getCanvas().style.cursor = 'pointer' })
-      view.on('mouseleave', 'incident-points', () => { view.getCanvas().style.cursor = '' })
+      view.on('mouseenter', incidentLayer, () => { view.getCanvas().style.cursor = 'pointer' })
+      view.on('mouseleave', incidentLayer, () => { view.getCanvas().style.cursor = '' })
     }
     const observer = new ResizeObserver(() => view.resize())
     observer.observe(container.current)
@@ -157,10 +195,15 @@ export default function GeoMap(props: Props) {
       map.current = null
       view.remove()
     }
-  }, [dark, interactive, draggableSelection, showGeolocate])
+  }, [dark, interactive, draggableSelection, showGeolocate, showPriorities])
 
   useEffect(() => { map.current?.getSource<GeoJSONSource>('incidents')?.setData(incidents ?? emptyData) }, [incidents])
   useEffect(() => { map.current?.getSource<GeoJSONSource>('analysis')?.setData(analysis ?? emptyData) }, [analysis])
+  useEffect(() => { map.current?.getSource<GeoJSONSource>('priority-incidents')?.setData(priorityPoints ?? emptyData) }, [priorityPoints])
+  useEffect(() => {
+    const view = map.current
+    if (view?.getLayer('selected-priority')) view.setFilter('selected-priority', ['==', ['get', 'incidentId'], selectedPriority ?? ''])
+  }, [selectedPriority])
   useEffect(() => {
     const view = map.current
     if (!view) return
@@ -189,7 +232,7 @@ export default function GeoMap(props: Props) {
     const source = view.getSource<GeoJSONSource>('municipality-boundary')
     if (!source) return
     source.setData(boundary ?? emptyData)
-    if (boundary) {
+    if (boundary && (!showPriorities || !latest.current.focus)) {
       const bounds = new LngLatBounds()
       for (const polygon of boundary.geometry.coordinates) {
         for (const [longitude, latitude] of polygon[0] ?? []) bounds.extend([longitude, latitude])
@@ -197,11 +240,11 @@ export default function GeoMap(props: Props) {
       if (!bounds.isEmpty()) view.fitBounds(bounds, { padding: 35, maxZoom: 14, duration: 0 })
     }
     reportViewport(view)
-  }, [boundary, loaded])
+  }, [boundary, loaded, showPriorities])
   useEffect(() => { if (focus) map.current?.easeTo(focus) }, [focus, loaded])
 
   return <div className={`mini-map geographic-map ${interactive ? 'interactive' : ''}`}>
-    <div ref={container} className="geo-canvas" aria-label="Mapa geográfico" />
+    <div ref={container} className="geo-canvas" aria-label={label} />
     {!loaded && <div className="geo-feedback" role="status">Cargando mapa…</div>}
     {(error || gpsError) && <div className="geo-feedback"><ErrorMessage error={gpsError || error} /></div>}
   </div>

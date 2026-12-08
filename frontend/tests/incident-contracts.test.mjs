@@ -49,6 +49,8 @@ test('El cliente de Incident respeta el transporte y las rutas del Gateway', asy
   const account = await server.ssrLoadModule('/src/services/connectedAccount.ts')
   const { ApiConnectionError } = await server.ssrLoadModule('/src/services/apiErrors.ts')
   const { citizenIncidents, municipalIncidents, workerIncidents } = await server.ssrLoadModule('/src/services/incidents.ts')
+  const { geospatial } = await server.ssrLoadModule('/src/services/geospatial.ts')
+  const { priorityPoints } = await server.ssrLoadModule('/src/features/geospatial/priorityMarkers.ts')
   const { accountError, codeIssue, emailIssue, nameIssue, recoveryAccepted } = await server.ssrLoadModule('/src/features/auth/authFeedback.ts')
   const { citizenError, territoryMessage } = await server.ssrLoadModule('/src/features/incidents/citizenFeedback.ts')
   const { descriptionErrors, evidenceError, reportLimits } = await server.ssrLoadModule('/src/features/incidents/reportWizardValidation.ts')
@@ -219,6 +221,52 @@ test('El cliente de Incident respeta el transporte y las rutas del Gateway', asy
     await assert.rejects(citizenIncidents.photo(report, photo, signal),
       (error) => error instanceof account.ApiError && error.status === 403)
     await assert.rejects(citizenIncidents.list(0, signal), /No se pudo conectar/)
+  })
+
+  await t.test('Prioridades conservan el orden y la página de Incident y cancelan con la señal de la consulta', async () => {
+    const items = [
+      { incidentId: incident, categoryCode: 'pothole', status: 'Pending', level: 'high', score: 78, longitude: -96.92, latitude: 19.53,
+        factors: [{ key: 'community', points: 0, available: false, explanation: 'No disponible' }] },
+      { incidentId: order, categoryCode: 'pothole', status: 'Pending', level: 'high', score: 78, longitude: -96.93, latitude: 19.52 },
+      { incidentId: user, categoryCode: 'waste', status: 'Assigned', level: 'medium', score: 32, longitude: -96.89, latitude: 19.54 },
+      { incidentId: photo, categoryCode: 'waste', status: 'Pending', level: 'low', score: 14, longitude: -96.90, latitude: 19.55 },
+    ]
+    const page = { items, nextOffset: 40, municipalityId: municipality, methodologyVersion: 'municipal-v1' }
+    responses.push(json(page))
+    const result = await municipalIncidents.priorities(municipality, {}, 20, 20, signal)
+    assertRequest('/incidents/municipalities/' + municipality + '/incidents/priorities?offset=20&limit=20&order=desc')
+    assert.equal(last().signal, signal)
+    assert.deepEqual(result, page)
+    assert.deepEqual(priorityPoints(items).features.map(({ properties, geometry }) => [properties.incidentId, properties.level, geometry.coordinates]), [
+      [incident, 'high', [-96.92, 19.53]], [order, 'high', [-96.93, 19.52]],
+      [user, 'medium', [-96.89, 19.54]], [photo, 'low', [-96.90, 19.55]],
+    ])
+    assert.deepEqual(priorityPoints([]).features, [])
+  })
+
+  await t.test('La consulta filtra en el servidor y rechaza ámbitos ajenos o permisos revocados', async () => {
+    const filters = { categoryCode: 'pothole', status: 'Pending', level: 'high' }
+    responses.push(json({ items: [], nextOffset: null, municipalityId: incident }), json({ title: 'Sin autorización' }, 403),
+      json({ title: 'Identity no está disponible' }, 503))
+    await assert.rejects(municipalIncidents.priorities(municipality, filters, 0, 20, signal), /municipio seleccionado/)
+    assertRequest('/incidents/municipalities/' + municipality +
+      '/incidents/priorities?offset=0&limit=20&order=desc&categoryCode=pothole&status=Pending&level=high')
+    for (const status of [403, 503]) {
+      await assert.rejects(municipalIncidents.priorities(municipality, filters, 0, 20, signal),
+        (error) => error instanceof account.ApiError && error.status === status)
+    }
+  })
+
+  await t.test('Las capas espaciales piden GeoJSON por municipio y mantienen un error independiente de Incident', async () => {
+    const spatial = { type: 'FeatureCollection', features: [],
+      parameters: { municipalityId: municipality }, metrics: { clusterCount: 0, hotspotCount: 0 } }
+    responses.push(json(spatial), json(spatial), json({}, 503))
+    for (const kind of ['clusters', 'hotspots']) {
+      assert.deepEqual(await geospatial.analysis(kind, { municipalityId: municipality }, signal), spatial)
+      assert.equal(last().path, '/api/geo/' + kind + '?format=geojson&municipalityId=' + municipality)
+      assert.equal(last().headers.Authorization, undefined)
+    }
+    await assert.rejects(geospatial.analysis('hotspots', { municipalityId: municipality }, signal), /503/)
   })
 
   await t.test('Acceso distingue red, límite de intentos y credenciales sin revelar la cuenta', async () => {
