@@ -10,6 +10,7 @@ using UrbanGo.Incident.Domain.Incidents;
 using UrbanGo.Incident.Infrastructure;
 using UrbanGo.Incident.Infrastructure.Evidence;
 using UrbanGo.Incident.Infrastructure.Persistence;
+using UrbanGo.Incident.Infrastructure.Routing;
 
 var migrate = args is ["migrate"];
 var builder = WebApplication.CreateBuilder(migrate ? [] : args);
@@ -41,6 +42,25 @@ var priorityPolicy = builder.Configuration.GetSection("Prioritization").Get<Prio
 if (!priorityPolicy.IsValid()) throw new InvalidOperationException("La configuración de Prioritization está fuera del rango permitido.");
 builder.Services.AddSingleton(priorityPolicy);
 builder.Services.AddScoped<IncidentPriorities>();
+var routing = builder.Configuration.GetSection("Routing").Get<RoutePlanningOptions>() ?? new();
+if (!routing.IsValid()) throw new InvalidOperationException("La configuración de Routing está fuera del rango permitido.");
+var routingBase = builder.Configuration["Routing:BaseUrl"];
+Uri? routingUri = null;
+if (!string.IsNullOrWhiteSpace(routingBase) &&
+    (!Uri.TryCreate(routingBase, UriKind.Absolute, out routingUri) || routingUri.Scheme is not ("http" or "https") ||
+     routingUri.AbsolutePath != "/" || routingUri.UserInfo.Length > 0 || routingUri.Query.Length > 0 || routingUri.Fragment.Length > 0))
+    throw new InvalidOperationException("Routing:BaseUrl debe ser un origen HTTP(S) sin credenciales ni ruta.");
+builder.Services.AddSingleton(routing);
+builder.Services.AddScoped<WorkOrderRoutePlanner>();
+builder.Services.AddHttpClient<IRoadRouter, OsrmRoadRouter>(http =>
+{
+    http.BaseAddress = routingUri;
+    http.Timeout = Timeout.InfiniteTimeSpan;
+    http.MaxResponseContentBufferSize = 4 * 1024 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    AllowAutoRedirect = false, UseCookies = false, UseProxy = false
+}).RemoveAllLoggers();
 var evidenceLimits = new EvidenceLimits(builder.Configuration.GetValue("Evidence:MaxBytes", 10 * 1024 * 1024),
     builder.Configuration.GetValue("Evidence:MaxPerReport", 3),
     builder.Configuration.GetValue("Evidence:MaxVideoBytes", 100 * 1024 * 1024),

@@ -17,7 +17,10 @@ public sealed class PriorityPolicy
         HighThreshold <= 100 && CategoryWeights.All(item => IncidentCategory.Contains(item.Key) && item.Value is >= 0 and <= 10);
 }
 
-public sealed record PriorityFilter(IncidentStatus? Status, string? CategoryCode, string? Level, bool Ascending, PageRequest Page);
+public sealed record PriorityFilter(IncidentStatus? Status, string? CategoryCode, string? Level, bool Ascending, PageRequest Page)
+{
+    public Guid[]? IncidentIds { get; init; }
+}
 public sealed record IncidentConcentration(Guid IncidentId, int? ClusterId, string Level, int? ClusterSize);
 public sealed record ConcentrationSnapshot(string Status, DateTimeOffset? From, DateTimeOffset? To,
     double? EpsMeters, int? MinPoints, IReadOnlyList<IncidentConcentration> Membership)

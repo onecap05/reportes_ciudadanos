@@ -64,6 +64,10 @@ docker compose -f compose.yml down
 
 > No ejecutes `down -v` si deseas conservar volúmenes de PostgreSQL, RabbitMQ y MinIO.
 
+## Rutas de trabajo con OSRM
+
+El perfil opcional `routing` de Compose habilita los recorridos sugeridos desde Incident. Requiere un extracto de OpenStreetMap para Xalapa y Coatepec y un grafo MLD preprocesado. El servicio habitual funciona con el perfil desactivado. [Preparar el grafo y consultar la API municipal](backend/services/incident-service/README.md#recorridos-sugeridos-para-órdenes-de-trabajo)
+
 ## Desarrollo en local sin Docker para frontend
 
 ```powershell

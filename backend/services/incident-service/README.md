@@ -376,3 +376,86 @@ Campos de ejemplo de un elemento, con 12 días, cuatro confirmaciones y un resul
 ```
 
 Las pruebas de `IncidentPriorityTests` cubren la ruta HTTP mediante un proceso aislado y respuestas controladas de Identity, el cliente de Geospatial y la clasificación sobre PostgreSQL real. Para la prueba relacional, configura `INCIDENT_TEST_CONNECTION` con una base de prueba separada llamada `incident_db` y aplica las migraciones existentes. Ejecuta la suite con `dotnet test backend/services/incident-service/tests/UrbanGo.Incident.Tests -c Release`.
+
+## Recorridos sugeridos para órdenes de trabajo
+
+Incident valida el acceso municipal mediante Identity y consulta en una sola lectura las órdenes seleccionadas y las coordenadas de sus incidentes. Cada solicitud abarca un solo trabajador, inferido del `WorkerId` de las órdenes. Son elegibles las órdenes `Assigned` e `InProgress` cuyo incidente está en el estado correspondiente. La consulta no guarda recorridos ni cambia asignaciones, órdenes o estados.
+
+El planificador consulta la puntuación vigente de `municipal-v1` para los incidentes seleccionados. Un adaptador de infraestructura solicita a OSRM una matriz **Table** de distancias y tiempos dirigidos y una respuesta **Route** con tramos y geometría de la secuencia sugerida. **Nearest** solo se usa para identificar puntos no transitables cuando Table rechaza la matriz completa. Después se consulta una matriz reducida. Trip queda fuera porque sus criterios no representan las prioridades operativas ni el tratamiento de paradas excluidas.
+
+### Preparar OSRM en desarrollo local
+
+1. Solicita un extracto **OpenStreetMap PBF** con oeste `-97.16`, sur `19.30`, este `-96.74` y norte `19.65`. Cubre los límites de Xalapa y Coatepec y deja margen para accesos viales. Conserva el archivo y la referencia del extracto para poder reconstruir esa misma versión. La fuente cartográfica es **© OpenStreetMap contributors**, con licencia ODbL. La interfaz deberá presentar la atribución al mostrar un recorrido. [BBBike Extract](https://extract.bbbike.org/?lang=en) · [Licencia de OpenStreetMap](https://www.openstreetmap.org/copyright)
+2. Desde la raíz del repositorio, prepara el grafo en un directorio nuevo. El script usa la imagen oficial `ghcr.io/project-osrm/osrm-backend:v26.11.0-debian`, el perfil `car.lua` y el preprocesamiento MLD en tres pasos. Conserva en el directorio de salida el extracto, los archivos del grafo y un manifiesto con su origen y SHA-256. El directorio predeterminado `.local/osrm` queda fuera de Git. [Proyecto OSRM](https://github.com/Project-OSRM/osrm-backend)
+
+```powershell
+.\scripts\prepare-osrm-graph.ps1 -Extract 'C:\datos\xalapa-coatepec.osm.pbf' -Source 'BBBike Extract, fecha e identificador del extracto descargado'
+$env:INCIDENT_ROUTING_BASE_URL = 'http://osrm:5000'
+docker compose --profile routing up -d osrm
+docker compose --profile routing up -d --build --no-deps incident-service
+```
+
+Si preparas una versión nueva fuera del directorio predeterminado, fija `OSRM_DATA_DIR` a ese directorio antes de iniciar Compose. OSRM accede al grafo en modo de solo lectura, con dos hilos, dos CPU y 2 GiB de memoria. El servicio está en una red interna sin puertos publicados. Incident inicia con su configuración habitual cuando OSRM está deshabilitado o indisponible.
+
+| Configuración .NET | Variable opcional de Compose | Valor predeterminado |
+|---|---|---|
+| `Routing:BaseUrl` | `INCIDENT_ROUTING_BASE_URL` | Vacío. Configura `http://osrm:5000` al habilitar el perfil |
+| `Routing:MaxStops` | `INCIDENT_ROUTING_MAX_STOPS` | 20 órdenes, configurable entre 1 y 20 |
+| `Routing:TimeoutSeconds` | `INCIDENT_ROUTING_TIMEOUT_SECONDS` | 8 segundos para el cálculo, configurable entre 1 y 30 |
+| `Routing:MaxSnapMeters` | `INCIDENT_ROUTING_MAX_SNAP_METERS` | 100 metros, configurable entre 10 y 500 |
+| `Routing:PrioritySecondsPerPoint` | `INCIDENT_ROUTING_PRIORITY_SECONDS_PER_POINT` | 4 segundos de preferencia por punto, configurable entre 0 y 60 |
+
+### Método `work-order-routing-v1`
+
+En cada visita se consideran las conexiones viales desde la posición actual. Con destino explícito, la siguiente parada también debe tener una conexión al destino. En una red dirigida, se favorece primero la parada que conserva acceso al mayor número de candidatas.
+
+| Criterio | Preferencia siguiente |
+|---|---|
+| `efficient` | Menos segundos de desplazamiento por carretera y luego menos metros. En empate, nivel y puntuación de `municipal-v1` |
+| `priority` | Nivel alto, medio, bajo y, por último, desconocido. Dentro del mismo nivel, el menor tiempo del tramo ajustado por la puntuación según `Routing:PrioritySecondsPerPoint`, seguido de distancia y puntuación |
+
+Si persiste el empate, se prefiere una orden `InProgress` y luego el UUID en orden ascendente. Es una heurística reproducible para entradas y datos iguales. Los segundos de preferencia solo ordenan candidatas. Las métricas de salida provienen de Route. El perfil no usa tráfico en tiempo real, y la duración de ejecución del trabajo se devuelve como `null`.
+
+### API
+
+`POST /api/incidents/municipalities/{municipalityId}/routes/preview` requiere una sesión de Identity y el rol `municipal` en el municipio indicado. Las órdenes se buscan dentro de ese ámbito. Se admite un inicio y un destino opcional en WGS 84 dentro del rango vial de OSRM, una lista de UUID únicos y el criterio. La API no obtiene la posición del trabajador.
+
+```json
+{
+  "start": { "latitude": 19.529, "longitude": -96.919 },
+  "end": { "latitude": 19.531, "longitude": -96.918 },
+  "orderIds": ["fde309ba-74c2-47ab-8e76-e43816880ab6"],
+  "criterion": "priority"
+}
+```
+
+Reemplaza el UUID del ejemplo por una orden existente del municipio. La respuesta incluye `status` (`complete` o `partial`), `stops` con UUID de orden e incidente, estado, coordenadas originales y ajustadas a la calle, nivel y puntuación, y `legs` con extremos, metros y segundos. También devuelve `totalDistanceMeters`, `travelDurationSeconds`, `workDurationSeconds`, `geometry` como `LineString` GeoJSON en orden longitud-latitud, `calculatedAt`, `criterion`, `methodologyVersion`, `priorityMethodologyVersion`, `routingProvider`, `warnings` y `excludedOrders`. Las exclusiones identifican coordenadas inválidas, puntos demasiado lejos de calles y órdenes sin conexión con el itinerario calculado. Si el orden de visitas final no puede trazarse, la API devuelve un error.
+
+Fragmento de ejemplo para un recorrido parcial.
+
+```json
+{
+  "status": "partial",
+  "criterion": "priority",
+  "methodologyVersion": "work-order-routing-v1",
+  "priorityMethodologyVersion": "municipal-v1",
+  "routingProvider": "osrm",
+  "totalDistanceMeters": 1476.7,
+  "travelDurationSeconds": 242.5,
+  "workDurationSeconds": null,
+  "excludedOrders": [
+    { "orderId": "fde309ba-74c2-47ab-8e76-e43816880ab6", "reason": "off_network" }
+  ]
+}
+```
+
+| HTTP | Resultado |
+|---|---|
+| 200 | Recorrido sugerido. Con `partial`, revisa `excludedOrders` antes de utilizarlo |
+| 400, 413, 415 | Coordenadas, UUID, criterio o cantidad inválidos, cuerpo superior a 8 KiB o tipo de contenido incorrecto |
+| 401, 403 | Sesión ausente o inválida, o permiso municipal insuficiente |
+| 404 | Alguna orden no está disponible en ese municipio |
+| 422 | Órdenes de distintos trabajadores, estados no elegibles, salida o destino sin conexión o recorrido inviable |
+| 502, 503, 504 | Respuesta incompatible de OSRM, proveedor o Identity indisponible, o tiempo agotado |
+
+En pruebas usa una base `incident_db` aislada con sus migraciones y `INCIDENT_TEST_CONNECTION`. Las pruebas del endpoint usan respuestas controladas de Identity y se pueden ejecutar sin crear cuentas municipales. Para probar el proveedor con calles reales, construye un grafo temporal con [este recorte pequeño de OpenStreetMap en Xalapa](https://api.openstreetmap.org/api/0.6/map?bbox=-96.925,19.526,-96.913,19.535), inicia un OSRM aislado en loopback y configura `INCIDENT_TEST_OSRM_URL` con su URL. Ejecuta `dotnet test backend/services/incident-service/tests/UrbanGo.Incident.Tests -c Release`. El recorte de prueba cubre únicamente las calles del ejemplo y debe mantenerse separado del grafo que atiende ambos municipios.

@@ -30,6 +30,7 @@ internal sealed class IncidentPriorityStore(IncidentDbContext db) : IIncidentPri
             LEFT JOIN public.work_orders w ON w."IncidentId" = i."Id" AND w."MunicipalityId" = i."MunicipalityId"
             LEFT JOIN spatial s ON s.id = i."Id"
             WHERE i."MunicipalityId" = @municipality
+              AND (@incident_ids IS NULL OR i."Id" = ANY(@incident_ids))
               AND i."Status" IN ('Pending', 'InReview', 'Assigned', 'InProgress')
               AND (@state IS NULL OR i."Status" = @state)
               AND (@category IS NULL OR i."CategoryCode" = @category)
@@ -60,6 +61,7 @@ internal sealed class IncidentPriorityStore(IncidentDbContext db) : IIncidentPri
             Param("weights", NpgsqlDbType.Jsonb, JsonSerializer.Serialize(policy.CategoryWeights)),
             Param("order_penalty", NpgsqlDbType.Integer, policy.ActiveOrderPenalty),
             Param("municipality", NpgsqlDbType.Uuid, municipalityId),
+            Param("incident_ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid, filter.IncidentIds),
             Param("state", NpgsqlDbType.Text, filter.Status?.ToString()),
             Param("category", NpgsqlDbType.Text, filter.CategoryCode),
             Param("age_points", NpgsqlDbType.Integer, policy.AgeDailyPoints),

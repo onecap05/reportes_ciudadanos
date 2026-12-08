@@ -115,13 +115,33 @@ services:
       ObjectStorage__SecretKey: ${MINIO_ROOT_PASSWORD}
       Geospatial__InternalToken: ${GEOSPATIAL_INTERNAL_TOKEN:-}
       ReverseGeocoding__Endpoint: ${INCIDENT_REVERSE_GEOCODING_ENDPOINT:-}
+      Routing__BaseUrl: ${INCIDENT_ROUTING_BASE_URL:-}
+      Routing__MaxStops: ${INCIDENT_ROUTING_MAX_STOPS:-20}
+      Routing__TimeoutSeconds: ${INCIDENT_ROUTING_TIMEOUT_SECONDS:-8}
+      Routing__MaxSnapMeters: ${INCIDENT_ROUTING_MAX_SNAP_METERS:-100}
+      Routing__PrioritySecondsPerPoint: ${INCIDENT_ROUTING_PRIORITY_SECONDS_PER_POINT:-4}
     expose: ["8080"]
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
-    networks: [backend]
+    networks: [backend, routing]
+
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v26.11.0-debian
+    profiles: [routing]
+    command: ["osrm-routed", "--algorithm", "mld", "--threads", "2", "--max-table-size", "22", "--max-viaroute-size", "22", "--verbosity", "WARNING", "/data/xalapa-coatepec.osrm"]
+    mem_limit: 2g
+    cpus: 2
+    volumes:
+      - type: bind
+        source: ${OSRM_DATA_DIR:-./.local/osrm}
+        target: /data
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [routing]
 
   geospatial-service:
     build:
@@ -194,6 +214,8 @@ services:
 networks:
   backend:
     driver: bridge
+  routing:
+    internal: true
 
 volumes:
   postgres_data:
