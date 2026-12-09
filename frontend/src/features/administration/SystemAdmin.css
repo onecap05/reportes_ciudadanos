@@ -1,0 +1,26 @@
+.system-admin { min-height: 100vh; }
+.system-admin-heading, .system-admin-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem 1rem;
+  padding: .85rem clamp(1rem, 4vw, 3rem);
+  border-bottom: 1px solid var(--border);
+}
+.system-admin-heading > span { margin-inline-end: auto; font-weight: 650; }
+.system-admin-nav a { display: inline-flex; align-items: center; gap: .45rem; padding: .45rem .7rem; border-radius: .5rem; }
+.system-admin-nav a.active { box-shadow: inset 0 0 0 1px var(--border); font-weight: 700; }
+.system-admin-main { padding: clamp(1rem, 4vw, 3rem); max-width: 82rem; margin-inline: auto; display: grid; gap: 1rem; }
+.system-admin-section { min-width: 0; display: grid; gap: 1rem; padding: clamp(1rem, 3vw, 1.5rem); }
+.system-admin-metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 10rem),1fr)); gap: .8rem; margin: 0; }
+.system-admin-metrics > div { padding: 1rem; }
+.system-admin-metrics dd { margin: .4rem 0 0; font-size: 1.65rem; font-weight: 700; }
+.system-admin-fields { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+.system-admin-fields label { display: grid; gap: .25rem; min-width: min(100%, 13rem); }
+.system-admin-fields :is(input, select) { width: 100%; padding: .55rem .7rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--surface); }
+.system-admin-pending { padding: 0; margin: 0; list-style: none; display: grid; gap: .75rem; }
+.system-admin-pending li { padding: .75rem 0; border-bottom: 1px solid var(--border); display: grid; gap: .45rem; }
+.system-admin-section details { overflow-wrap: anywhere; }
+.system-admin-section table th { font-size: .75rem; }
+.system-admin-section table td { font-size: .9rem; }
+.system-admin-section table a { text-decoration: underline; text-underline-offset: .18em; }

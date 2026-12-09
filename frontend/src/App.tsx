@@ -28,6 +28,8 @@ import { WorkerAccess, useLocalWorker } from './features/worker/WorkerOfflineAcc
 import { WorkerChanges } from './features/worker/WorkerChanges'
 import { MunicipalRoutePlanner } from './features/routing/MunicipalRoutePlanner'
 import { WorkerRoutes } from './features/routing/WorkerRoutes'
+import { SystemAdminLayout, SystemAudit, SystemDashboard, SystemManagers, SystemMunicipalities } from './features/administration/SystemAdmin'
+import { AcceptInvitation, PortalChoices } from './features/administration/PersonnelInvitations'
 
 function RouteScroll() {
   const { pathname, hash } = useLocation()
@@ -103,9 +105,20 @@ export default function App() {
         <Route path={paths.recovery} element={<Auth key="recovery" mode="recovery" />} />
         <Route path="/verificar-correo" element={<Auth key="verify" mode="verify" />} />
         <Route path="/restablecer-contrasena" element={<Auth key="reset" mode="reset" />} />
+        <Route path={paths.acceptInvitation} element={<AcceptInvitation />} />
         <Route path={paths.suggestions} element={<ReportWizard key="preview" preview />} />
         <Route element={<RequireRole role="citizen" />}>
           <Route path={paths.report} element={<ReportWizard key="report" />} />
+          <Route path={paths.portals} element={<PortalChoices />} />
+        </Route>
+        <Route element={<RequireRole role="admin" />}>
+          <Route element={<SystemAdminLayout />}>
+            <Route path={paths.admin} element={<SystemDashboard />} />
+            <Route path={paths.adminMunicipalities} element={<SystemMunicipalities />} />
+            <Route path={paths.adminMunicipalities + '/:id'} element={<SystemMunicipalities />} />
+            <Route path={paths.adminManagers} element={<SystemManagers />} />
+            <Route path={paths.adminAudit} element={<SystemAudit />} />
+          </Route>
         </Route>
         <Route element={<RequireRole role="municipal" />}>
           <Route element={<MunicipalLayout />}>

@@ -28,6 +28,7 @@ export type Profile = {
   preferredMunicipalityId: string | null
   updates: boolean
   municipalRoles: RoleAssignment[]
+  systemAdmin?: boolean
 }
 export type Notice = {
   id: string
@@ -39,7 +40,7 @@ export type Notice = {
   createdAt: string
   readAt: string | null
 }
-export type Staff = { userId: string; name: string; surname: string; email: string; role: MunicipalRole }
+export type Staff = { userId: string; name: string; surname: string; email: string; role: MunicipalRole; isSuspended?: boolean }
 
 let session: Session | null = null
 let profile: Profile | null = null
@@ -311,8 +312,10 @@ export async function logout() {
   })
 }
 
-export function defaultPortal(user: Profile) {
-  const roles = user.municipalRoles
-  return roles.some(({ role }) => role === 'municipal') ? 'municipal'
-    : roles.some(({ role }) => role === 'worker') ? 'worker' : 'citizen'
+export function staffPortals(user: Profile): ('admin' | MunicipalRole)[] {
+  const portals: ('admin' | MunicipalRole)[] = []
+  if (user.systemAdmin) portals.push('admin')
+  for (const role of ['municipal', 'worker'] as const)
+    if (user.municipalRoles.some((assignment) => assignment.role === role)) portals.push(role)
+  return portals
 }

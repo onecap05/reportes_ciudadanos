@@ -6,6 +6,12 @@ export const paths = {
   login: '/iniciar-sesion',
   register: '/registro',
   recovery: '/recuperar',
+  portals: '/portales',
+  acceptInvitation: '/aceptar-invitacion',
+  admin: '/admin',
+  adminMunicipalities: '/admin/municipios',
+  adminManagers: '/admin/encargados',
+  adminAudit: '/admin/auditoria',
   account: '/cuenta',
   suggestions: '/categorias',
   citizen: '/ciudadano',
@@ -38,6 +44,7 @@ export const paths = {
 }
 export const roleHome: Record<PortalRole, string> = {
   citizen: paths.citizen,
+  admin: paths.admin,
   municipal: paths.municipal,
   worker: paths.worker,
 }

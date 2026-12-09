@@ -78,7 +78,7 @@ function MunicipalAuthorization({ role, scope, accountId }: { role: MunicipalRol
   </ScopeContext.Provider>
 }
 
-export function RequireRole({ role }: { role: 'citizen' | MunicipalRole }) {
+export function RequireRole({ role }: { role: 'citizen' | 'admin' | MunicipalRole }) {
   const user = useAccount()
   const exit = useSessionExit()
   const location = useLocation()
@@ -87,7 +87,19 @@ export function RequireRole({ role }: { role: 'citizen' | MunicipalRole }) {
     : { returnTo: location.pathname + location.search, expired: role === 'citizen' && exit === 'expired' }} />
   if (!user.emailVerified) return <RestrictedAccess />
   if (role === 'citizen') return <Outlet />
+  if (role === 'admin') return user.systemAdmin ? <VerifySystemAdmin key={user.id} /> : <RestrictedAccess />
   const ids = user.municipalRoles.filter((assignment) => assignment.role === role).map((assignment) => assignment.municipalityId)
   if (!ids.length) return <RestrictedAccess />
   return <MunicipalAccess key={user.id} role={role} ids={ids} accountId={user.id} />
+}
+
+function VerifySystemAdmin() {
+  const access = useApiQuery('system-admin', (signal) => authed<void>('/identity/admin/access', 'GET', undefined, signal))
+  if (access.state.status === 'loading') return <main className="page-shell"><Empty>Comprobando acceso administrativo…</Empty></main>
+  if (access.state.status === 'error') {
+    if (access.state.error instanceof ApiError && [401, 403].includes(access.state.error.status)) return <RestrictedAccess />
+    return <main className="page-shell"><ErrorMessage error="No se pudo comprobar el acceso administrativo." />
+      <Button onClick={access.retry}>Reintentar</Button></main>
+  }
+  return <Outlet />
 }

@@ -66,6 +66,7 @@ export function MunicipalLayout() {
           <NavLink to={paths.landing} end><Home /> Inicio</NavLink>
           <NavLink to={paths.citizen} end><User /> Portal ciudadano</NavLink>
           {user?.municipalRoles.some(({ role }) => role === 'worker') && <NavLink to={paths.worker}><HardHat /> Portal de cuadrillas</NavLink>}
+          {user?.systemAdmin && <NavLink to={paths.admin}><Settings /> Administración general</NavLink>}
         </nav>
         <div className="sidebar-user">
           <span>{user?.name[0]}{user?.surname[0]}</span>

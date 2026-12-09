@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Button, ErrorMessage, Logo, ThemeButton } from '../../components/ui'
-import { clearSession, defaultPortal, login, publicPost, useAccount } from '../../services/connectedAccount'
+import { clearSession, login, publicPost, staffPortals, useAccount } from '../../services/connectedAccount'
 import { paths, roleHome } from '../../app/routes'
 import { NewPasswordFields, PasswordField } from './PasswordField'
 import { confirmationError, credentialError, passwordError } from './passwordPolicy'
@@ -54,8 +54,9 @@ export function Auth({ mode }: { mode: AuthMode }) {
       if (mode === 'login') {
         const user = await login(email, password)
         const returnTo = initial?.returnTo
-        const localPortal = returnTo && /^\/(ciudadano|municipio|cuadrilla|cuenta|incidentes)(\/|\?|$)/.test(returnTo)
-        navigate(localPortal ? returnTo : roleHome[defaultPortal(user)], { replace: true })
+        const localPortal = returnTo && /^\/(admin|ciudadano|municipio|cuadrilla|cuenta|incidentes|aceptar-invitacion)(\/|\?|#|$)/.test(returnTo)
+        const portals = staffPortals(user)
+        navigate(localPortal ? returnTo : portals.length > 1 ? paths.portals : roleHome[portals[0] ?? 'citizen'], { replace: true })
         return
       }
       if (mode === 'register') {

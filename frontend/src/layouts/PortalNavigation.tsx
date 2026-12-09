@@ -1,4 +1,4 @@
-import { BarChart3, ClipboardCheck, HardHat, Home, User } from 'lucide-react'
+import { BarChart3, ClipboardCheck, HardHat, Home, ShieldCheck, User } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 import { paths } from '../app/routes'
 import { useAccount } from '../services/connectedAccount'
@@ -16,6 +16,7 @@ export function PortalNavigation({ includeHome = false }: { includeHome?: boolea
       <NavLink to={paths.reports}><ClipboardCheck size={17} aria-hidden="true" /> Mis reportes</NavLink>
       {municipal && <NavLink to={paths.municipal}><BarChart3 size={17} aria-hidden="true" /> Panel municipal</NavLink>}
       {worker && <NavLink to={paths.worker}><HardHat size={17} aria-hidden="true" /> Portal de cuadrillas</NavLink>}
+      {user.systemAdmin && <NavLink to={paths.admin}><ShieldCheck size={17} aria-hidden="true" /> Administración general</NavLink>}
     </nav>
   )
 }
