@@ -19,7 +19,7 @@ const municipality = points['30087'].id
 const otherMunicipality = points['30038'].id
 const { latitude, longitude } = JSON.parse(points['30087'].body)
 const location = { latitude, longitude, categoryCode: 'power-outage' }
-const report = { ...location, title: 'Prueba Community ' + randomUUID(), description: 'Reporte temporal de prueba de concurrencia comunitaria.' }
+const report = { ...location, title: 'Prueba Community ' + randomBytes(8).toString('hex'), description: 'Reporte temporal de prueba de concurrencia comunitaria.' }
 const reports = '/api/incidents/reports'
 const rank = `/api/community/municipalities/${municipality}/ranking`
 const filter = '"CitizenId" IN (' + users + ')'
@@ -51,6 +51,18 @@ try {
   console.log('Incidente temporal:', incidentId, root.folio)
   assert.equal(root.municipalityId, municipality)
   await settleIncidentEvents([incidentId])
+  const mapQuery = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude),
+    radiusMeters: '1000', municipalityId: municipality, status: 'Pending' })
+  await eventually(async () => (await call(`/api/geo/incidents/nearby?${mapQuery}`, 200)).body.items
+    .some(item => item.incidentId === incidentId), 'el mapa público para el reporte Pending')
+  const publicDetails = (await call(`/api/incidents/public/incidents/${incidentId}`, 200)).body
+  assert.equal(publicDetails.status, 'Pending')
+  assert.equal(publicDetails.report.title, report.title)
+  assert.ok(!('citizenId' in publicDetails) && !('authorId' in publicDetails) && !('evidence' in publicDetails))
+  const mapDetails = (await call(`/api/incidents/public/incidents?ids=${incidentId}`, 200)).body
+  assert.equal(mapDetails.length, 1)
+  assert.equal(mapDetails[0].incidentId, incidentId)
+  console.log('OK reporte Pending público, detalle real y datos personales/evidencias omitidos')
   const workflow = `/api/incidents/municipalities/${municipality}/incidents/${incidentId}`
   const pendingIncident = (await call(workflow, 200, author)).body
   await call(workflow + '/status', 200, author, { revision: pendingIncident.revision, status: 'InReview' })
@@ -69,12 +81,17 @@ try {
   console.log('OK descubrimiento público acotado: En revisión, sin datos personales ni evidencias')
   const base = `/api/community/incidents/${incidentId}`
   const summary = async token => (await call(base + '/summary', 200, token)).body
+  const publicSummary = async () => (await call(`/api/community/incidents/public-summary?ids=${incidentId}`, 200)).body
   const vote = (token, expected) => call(base + '/confirmations', expected, token, {})
   const check = async (score, level, revision) => {
     const value = await summary(author)
     assert.equal(value.confirmations, score)
     assert.equal(value.priority, level)
     assert.equal(value.revision, revision)
+    const publicValues = await publicSummary()
+    assert.deepEqual(Object.keys(publicValues[0]).sort(), ['confirmations', 'incidentId', 'priority'])
+    assert.equal(publicValues[0].confirmations, score)
+    assert.equal(publicValues[0].priority, level)
     const row = db('community_db', `SELECT count(*) FROM community_confirmations WHERE incident_id='${incidentId}'`)
     assert.equal(row, String(score))
     if (revision > 0) await eventually(() => db('incident_db', `SELECT count(*) FROM incident_community_priority WHERE "IncidentId"='${incidentId}' AND "Revision"=${revision} AND "Score"=${score} AND "Level"='${level}'`) === '1', 'prioridad en Incident')
@@ -132,6 +149,7 @@ try {
   await call(workflow + '/status', 200, author, { revision: detail.revision, status: 'Rejected', observation: 'Cierre de prueba local' })
   await settleIncidentEvents([incidentId])
   assert.equal((await summary(voters[1])).isOpen, false)
+  await call(`/api/incidents/public/incidents/${incidentId}`, 404)
   await vote(voters[1], 409)
   await check(7, 'medium', 9)
   assert.ok(!(await call(rank, 200, author)).body.some(r => r.incidentId === incidentId))

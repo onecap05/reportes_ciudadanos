@@ -3,9 +3,11 @@ import { Link, useLocation, useParams } from 'react-router-dom'
 import { paths } from '../../app/routes'
 import { useApiQuery } from '../../app/useApiQuery'
 import { Button, Empty, ErrorMessage, errorText } from '../../components/ui'
-import { community, communityPriorityLabel } from '../../services/community'
+import { community, communityPriorityLabel, type PublicCommunitySummaryState } from '../../services/community'
 import { ApiError, useAccount } from '../../services/connectedAccount'
+import { publicIncidents } from '../../services/incidents'
 import { citizenError } from './citizenFeedback'
+import { IncidentInformation } from './IncidentInformation'
 
 export function IncidentDetail() {
   const { folio = '' } = useParams()
@@ -15,39 +17,53 @@ export function IncidentDetail() {
   const notificationPaths = [paths.citizenNotes, paths.municipalNotes, paths.workerNotes]
   const backToInbox = !!user && typeof returnTo === 'string' && notificationPaths.includes(returnTo)
   const id = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(folio) ? folio : ''
+  const details = useApiQuery(id, (signal) => publicIncidents.details(id, signal))
   return (
     <main className="page-shell">
       <div className="button-row">
         {backToInbox && <Link className="btn secondary" to={returnTo!}>Volver a notificaciones</Link>}
         <Link className="btn secondary" to={paths.map}>Volver al mapa</Link>
       </div>
-      <h1>Detalle del incidente</h1>
-      <section className="card profile-form">
-        <Empty>Esta página reúne la participación comunitaria del incidente. Tus reportes y sus evidencias se consultan en Mis reportes.</Empty>
-      </section>
-      {id && <section className="card profile-form">
-        <h2>Participación comunitaria</h2>
-        <CommunityPanel key={(user?.id ?? 'guest') + id} id={id} returnTo={pathname} />
-      </section>}
+      {!id ? <Empty>Este incidente no está disponible para consulta pública.</Empty>
+        : details.state.status === 'loading' ? <Empty>Cargando información del incidente…</Empty>
+          : details.state.status === 'error' ? <><ErrorMessage error={errorText(details.state.error)} />
+            <Button variant="secondary" onClick={details.retry}>Reintentar</Button></>
+            : <>
+              <h1>Detalle del incidente</h1>
+              <IncidentInformation incident={details.state.data} showMap />
+              <section className="card public-incident-community">
+                <h2>Participación comunitaria</h2>
+                <CommunityPanel key={(user?.id ?? 'guest') + id} id={id} returnTo={pathname} />
+              </section>
+            </>}
     </main>
   )
 }
 
-export function CommunityPanel({ id, reportAuthor = false, returnTo }: {
-  id: string; reportAuthor?: boolean; returnTo?: string
+export function CommunityPanel({ id, reportAuthor = false, returnTo, publicSummaryState }: {
+  id: string; reportAuthor?: boolean; returnTo?: string; publicSummaryState?: PublicCommunitySummaryState
 }) {
   const user = useAccount()
   const query = useApiQuery(user ? id : '', (signal) => community.summary(id, signal))
+  const publicQuery = useApiQuery(!user && !publicSummaryState ? id : '', (signal) => community.publicSummary(id, signal))
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
   const [error, setError] = useState('')
   const [confirmed, setConfirmed] = useState(false)
-  if (!user) return <div className="community-participation">
-    <p>Inicia sesión para consultar las confirmaciones y participar en este problema.</p>
+  if (!user) {
+    const summary = publicSummaryState ?? publicQuery.state
+    return <div className="community-participation">
+    {summary.status === 'loading' ? <Empty>Cargando confirmaciones…</Empty>
+      : summary.status === 'error' ? <ErrorMessage error={errorText(summary.error)} />
+        : summary.data ? <>
+          <p className="community-confirmation-count"><strong>{summary.data.confirmations}</strong> {summary.data.confirmations === 1 ? 'confirmación' : 'confirmaciones'}</p>
+          <p>Prioridad comunitaria: <strong>{communityPriorityLabel(summary.data.priority)}</strong></p>
+        </> : <p>Las confirmaciones todavía no están disponibles para este incidente.</p>}
     <Link className="btn primary" to={paths.login} state={{ returnTo: returnTo ?? paths.incident(id) }}>
       Inicia sesión para confirmar
     </Link>
   </div>
+  }
   if (query.state.status === 'loading') return <Empty>Cargando confirmaciones…</Empty>
   if (query.state.status === 'error') {
     if (query.state.error instanceof ApiError && query.state.error.status === 404) {

@@ -121,6 +121,7 @@ app.MapGet("/info", () => Results.Ok(new { service = "incident-service", descrip
 // Sugerencias orientativas: el ciudadano elige finalmente la categoría.
 app.MapGet("/categories/suggestions", (string? text) =>
     Results.Ok(new { suggestions = CategorySuggester.Suggest(text) }));
+app.MapPublicIncidents();
 app.MapCitizenReports();
 app.MapEvidencePlayback();
 app.MapMunicipalWorkflow();

@@ -1,4 +1,5 @@
 import { authed } from './connectedAccount'
+import { getJson } from './http'
 
 export type CommunitySummary = {
   incidentId: string
@@ -10,6 +11,11 @@ export type CommunitySummary = {
   confirmedByMe: boolean
   isAuthor: boolean
 }
+export type PublicCommunitySummary = { incidentId: string; confirmations: number; priority: string }
+export type PublicCommunitySummaryState =
+  | { status: 'loading' }
+  | { status: 'success'; data: PublicCommunitySummary | null }
+  | { status: 'error'; error: unknown }
 
 export const communityPriorityLabel = (priority: string) =>
   ({ low: 'Baja', medium: 'Media', high: 'Alta' } as Record<string, string>)[priority] ?? 'No disponible'
@@ -39,6 +45,10 @@ export const community = {
     authed<CommunityMetrics>(`/community/municipalities/${encodeURIComponent(municipalityId)}/metrics?days=${days}`, 'GET', undefined, signal),
   summary: (id: string, signal: AbortSignal) =>
     authed<CommunitySummary>(`/community/incidents/${encodeURIComponent(id)}/summary`, 'GET', undefined, signal),
+  publicSummaries: (ids: string[], signal: AbortSignal) =>
+    getJson<PublicCommunitySummary[]>(`/community/incidents/public-summary?ids=${encodeURIComponent(ids.join(','))}`, signal),
+  publicSummary: async (id: string, signal: AbortSignal) =>
+    (await community.publicSummaries([id], signal)).find((summary) => summary.incidentId === id) ?? null,
   confirm: (id: string) =>
     authed<CommunitySummary>(`/community/incidents/${encodeURIComponent(id)}/confirmations`, 'POST'),
   ranking: (municipalityId: string, signal: AbortSignal) =>

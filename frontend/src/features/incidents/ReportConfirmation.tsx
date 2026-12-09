@@ -12,6 +12,12 @@ export function ReportConfirmation({ report, evidence, uploads, busy, retry, hea
   report: CitizenReport; evidence: LocalEvidence[]; uploads: Partial<Record<number, UploadState>>
   busy: boolean; retry: () => void; heading: Ref<HTMLHeadingElement>; retryDisabled?: boolean
 }) {
+  const mapQuery = new URLSearchParams({
+    incidente: report.incidentId,
+    lat: String(report.latitude),
+    lon: String(report.longitude),
+    municipio: report.municipalityId,
+  })
   const saved = evidence.filter(({ id }) => uploads[id]?.state === 'saved').length
   const complete = saved === evidence.length
   const Icon = complete ? CircleCheck : busy ? CloudUpload : AlertCircle
@@ -52,6 +58,7 @@ export function ReportConfirmation({ report, evidence, uploads, busy, retry, hea
         {!busy && !complete && <Button variant="secondary" onClick={retry} disabled={retryDisabled}>Reintentar evidencias pendientes</Button>}
         {!busy && <>
           <Link className="btn primary" to={paths.citizenReport(report.id)}>Ver mi reporte</Link>
+          <Link className="btn secondary" to={`${paths.map}?${mapQuery}`}>Ver en el mapa</Link>
           <Link className="btn secondary" to={paths.reports}>Ir a mis reportes</Link>
         </>}
       </div>

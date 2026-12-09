@@ -219,7 +219,9 @@ SELECT json_agg(json_build_object('id', id, 'code', code, 'lat', ST_Y(point), 'l
     $logs = Get-WorkerLogs
     Assert ($logs -match "Evento $($retried.payload.eventId), intento") 'No se observó un reintento de PostgreSQL.'
     $pending = (Invoke-RestMethod "$near&radiusMeters=200&status=Pending&categoryCode=$other").items
-    Assert (@($pending).Count -eq 0) 'Se expuso un incidente pendiente.'
+    Assert (@($pending).Count -eq 1 -and $pending[0].incidentId -eq "$retry") 'No se publicó el incidente pendiente validado.'
+    $rejected = (Invoke-RestMethod "$near&radiusMeters=200&status=Rejected&categoryCode=$cat").items
+    Assert (@($rejected).Count -eq 0) 'Se expuso un incidente rechazado.'
     Assert ((Db $fingerprintSql) -eq $fingerprint) 'Cambió el estado o la geometría de los municipios.'
     Write-Host 'OK: reconexión de RabbitMQ, reintento de PostgreSQL y municipios sin cambios.'
 }

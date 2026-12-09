@@ -187,7 +187,7 @@ Ambas rutas admiten `municipalityId`, `categoryCode`, `status`, `limit` (1 a 100
 
 JSON devuelve `items` y `nextCursor`. GeoJSON usa `application/geo+json` y devuelve un `FeatureCollection` con geometrías `Point` en orden longitud, latitud. El cursor se incluye como miembro adicional de la colección. La proximidad incluye `distanceMeters`. El área usa intersección geométrica y la proximidad usa `ST_DWithin` sobre `geography`.
 
-El mapa público muestra `InReview`, `Assigned`, `InProgress` y `Resolved` de municipios activos. `InReview` solo se alcanza cuando el personal municipal inicia la revisión: así se descubre un reporte reciente después de la primera intervención municipal, sin exponer los reportes todavía `Pending`. `Rejected` y `Cancelled` permanecen ocultos incluso si se solicitan con `status`. La respuesta contiene únicamente UUID de incidente, categoría, estado y ubicación; nunca devuelve descripción, autor ni evidencias. La visibilidad municipal completa se conserva en las herramientas autorizadas de Incident.
+El mapa público muestra `Pending`, `InReview`, `Assigned`, `InProgress` y `Resolved` de municipios activos cuando la proyección procede de un evento de creación validado territorialmente y no tiene conflicto de estado. La visibilidad comunitaria de `Pending` no representa aprobación municipal. `Rejected` y `Cancelled` permanecen ocultos incluso si se solicitan con `status`. Geospatial entrega únicamente UUID de incidente, categoría, estado y ubicación; Incident sirve los metadatos de reporte mediante su consulta pública con campos personales omitidos y textos que ocultan datos de contacto evidentes. Las evidencias de MinIO siguen privadas porque no existe una autorización explícita de publicación. Los análisis de agrupaciones conservan la lista anterior de estados y no incorporan `Pending`.
 
 ~~~powershell
 $geoApi = 'http://localhost:8080/api/geo'
@@ -379,7 +379,7 @@ La prueba acepta `-Gateway` para usar otro puerto de YARP. `-OfflineBase` permit
 
 ## Fase 6 · Verificación final
 
-Geospatial conserva municipios y geometrías del INEGI, valida coordenadas en PostGIS, mantiene una proyección mediante RabbitMQ y expone consultas de incidentes, duplicados internos, DBSCAN y hotspots. Los mapas de UrbanGo consumen las consultas públicas. La publicación desde Incident sigue pendiente. Consulta el [contrato de integración](INCIDENT-INTEGRATION.md).
+Geospatial conserva municipios y geometrías del INEGI, valida coordenadas en PostGIS, mantiene una proyección mediante RabbitMQ y expone consultas de incidentes, duplicados internos, DBSCAN y hotspots. Los mapas de UrbanGo consumen las consultas públicas. Incident publica la proyección mediante su outbox. Consulta el [contrato de integración](INCIDENT-INTEGRATION.md).
 
 La revisión cubrió validación territorial, visibilidad pública, configuración de YARP, credencial interna, límites de consulta, errores y procesamiento del inbox. La deduplicación de eventos de creación compara los datos inmutables de la proyección antes de confirmar un reenvío. Si se reutiliza el ID con otra categoría o ubicación, el mensaje llega a la cola de descarte. La corrección reutiliza el esquema existente.
 
@@ -406,4 +406,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/smoke.ps1
 docker compose ps
 ~~~
 
-Ejecuta las pruebas en secuencia en Compose local. La integración completa crea cuatro incidentes sintéticos por RabbitMQ en un exchange aislado. Comprueba su aparición en PostGIS, el acceso interno a duplicados, la visibilidad privada de `Pending`, GeoJSON, la clasificación como hotspot, las transiciones, el reenvío y un reinicio de Geospatial. La prueba limpia únicamente sus UUID y la topología aislada. También compara la huella de los municipios y verifica que la credencial no aparezca en las respuestas verificadas ni en los logs examinados.
+Ejecuta las pruebas en secuencia en Compose local. La integración completa crea cuatro incidentes sintéticos por RabbitMQ en un exchange aislado. Comprueba que `Pending` aparezca solo en el mapa, no en los análisis agregados, el acceso interno a duplicados, GeoJSON, la clasificación como hotspot, las transiciones, el reenvío y un reinicio de Geospatial. La prueba limpia únicamente sus UUID y la topología aislada. También compara la huella de los municipios y verifica que la credencial no aparezca en las respuestas verificadas ni en los logs examinados.

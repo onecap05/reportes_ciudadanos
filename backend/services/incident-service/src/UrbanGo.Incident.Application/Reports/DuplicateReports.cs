@@ -15,6 +15,9 @@ public sealed record DuplicateReportInput(string? CategoryCode,
 public sealed record DuplicateCandidate(Guid IncidentId, double DistanceMeters, string CategoryCode, int Score, string Confidence)
 {
     public string? Status { get; init; }
+    public string? Title { get; init; }
+    public string? Folio { get; init; }
+    public PublicIncidentAddress? Address { get; init; }
 }
 public sealed record DuplicateLookup(double Latitude, double Longitude, Guid MunicipalityId, string CategoryCode,
     DateTimeOffset ReferenceTime, Guid? ExcludeIncidentId, int Limit);
@@ -28,7 +31,8 @@ public interface IDuplicateLookup
 
 public interface IReportSubmissionStore
 {
-    Task<HashSet<Guid>> EligibleTargetsAsync(Guid municipalityId, string categoryCode, Guid[] ids, CancellationToken cancellationToken);
+    Task<Dictionary<Guid, PublicCandidateDetails>> EligibleTargetsAsync(Guid municipalityId, string categoryCode,
+        Guid[] ids, CancellationToken cancellationToken);
     Task<ReportSubmission?> FindAsync(Guid citizenId, Guid submissionId, CancellationToken cancellationToken);
     Task<bool> TrySaveAsync(CancellationToken cancellationToken);
 }
@@ -48,14 +52,30 @@ public sealed class DuplicateReports(ITerritoryValidator territory, IDuplicateLo
 
     internal async Task<DuplicateSearch> FindAtAsync(DuplicateReportInput input, Guid municipalityId, CancellationToken cancellationToken)
     {
-        var result = await lookup.FindAsync(new(input.Latitude!.Value, input.Longitude!.Value, municipalityId,
-            input.CategoryCode!, clock.GetUtcNow(), null, 25), cancellationToken);
+        var request = new DuplicateLookup(input.Latitude!.Value, input.Longitude!.Value, municipalityId,
+            input.CategoryCode!, clock.GetUtcNow(), null, 25);
+        var result = await lookup.FindAsync(request, cancellationToken);
+        for (var attempt = 0; result.Candidates.Count == 0 && !result.Unavailable && result.Rejection is null && attempt < 2; attempt++)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(250 * (attempt + 1)), cancellationToken);
+            result = await lookup.FindAsync(request, cancellationToken);
+        }
         if (result.Rejection is not null || result.Unavailable || result.Candidates.Count == 0)
             return result;
 
         var compatible = await submissions.EligibleTargetsAsync(municipalityId, input.CategoryCode!,
             result.Candidates.Select(row => row.IncidentId).Distinct().ToArray(), cancellationToken);
-        return new(result.Candidates.Where(candidate => compatible.Contains(candidate.IncidentId)
-            && candidate.CategoryCode == input.CategoryCode && candidate.Status is "Pending" or "InReview").ToArray());
+        return new(result.Candidates.Where(candidate => compatible.ContainsKey(candidate.IncidentId)
+                && candidate.CategoryCode == input.CategoryCode && candidate.Status is "Pending" or "InReview")
+            .Select(candidate =>
+            {
+                var report = compatible[candidate.IncidentId];
+                return candidate with
+                {
+                    Title = PublicReportText.Sanitize(report.Title),
+                    Folio = report.Folio,
+                    Address = report.Address
+                };
+            }).ToArray());
     }
 }

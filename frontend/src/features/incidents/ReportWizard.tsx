@@ -5,6 +5,7 @@ import { paths } from '../../app/routes'
 import { useApiQuery } from '../../app/useApiQuery'
 import { Button, Empty, ErrorMessage, ThemeButton } from '../../components/ui'
 import { geospatial } from '../../services/geospatial'
+import { community, type PublicCommunitySummaryState } from '../../services/community'
 import { citizenIncidents, type ReportAddress, type ReportInput } from '../../services/incidents'
 import { useAccount } from '../../services/connectedAccount'
 import { incidentStatuses } from '../../services/incidents'
@@ -126,6 +127,10 @@ function CitizenWizard({ initial, initialEvidence, offline }: { initial: ReportD
     ? 'Validado · consultando nombre…' : 'Validado · nombre no disponible') : 'Validación pendiente'
   const searchKey = location && municipalityId && !report ? JSON.stringify(location) : ''
   const duplicates = useApiQuery(searchKey, (signal) => citizenIncidents.duplicates(location!, signal))
+  const candidateIds = duplicates.state.status === 'success'
+    ? duplicates.state.data.candidates.map((candidate) => candidate.incidentId) : []
+  const candidateSummaries = useApiQuery(candidateIds.join(','),
+    (signal) => community.publicSummaries(candidateIds, signal))
   const stepIndex = stepOrder.indexOf(step)
   const fieldErrors = descriptionErrors(title, description, category)
 
@@ -319,7 +324,7 @@ function CitizenWizard({ initial, initialEvidence, offline }: { initial: ReportD
           onVideoDuration={(id, duration) => setEvidence((current) => current.map((item) =>
             item.id === id ? { ...item, duration } : item))}>
           <section className="report-review-card" aria-label="Posibles coincidencias">
-            <h3>Posibles coincidencias</h3>
+            <h3>Encontramos problemas similares cerca de ti</h3>
             {!searchKey && <p>Confirma la ubicación para consultar las coincidencias.</p>}
             {searchKey && duplicates.state.status === 'loading' && <p role="status">Buscando posibles coincidencias…</p>}
             {searchKey && duplicates.state.status === 'error' && <>
@@ -330,18 +335,32 @@ function CitizenWizard({ initial, initialEvidence, offline }: { initial: ReportD
             {searchKey && duplicates.state.status === 'success' && (duplicates.state.data.candidates.length === 0
               ? <Empty>No hay coincidencias en esta ubicación.</Empty> : <fieldset className="incident-candidate-options" disabled={busy}>
                 <legend>¿Qué problema quieres reportar?</legend>
-                <label><input type="radio" name="candidate" checked={!choice} onChange={() => setChoice('')} /> Un incidente nuevo</label>
-                {duplicates.state.data.candidates.map((candidate) => <div className="incident-candidate-card" key={candidate.incidentId}>
-                  <label>
+                <label><input type="radio" name="candidate" checked={!choice} onChange={() => setChoice('')} />
+                  Crear un reporte diferente</label>
+                {duplicates.state.data.candidates.map((candidate) => {
+                  const summaryState: PublicCommunitySummaryState = candidateSummaries.state.status === 'success'
+                    ? { status: 'success', data: candidateSummaries.state.data.find((item) => item.incidentId === candidate.incidentId) ?? null }
+                    : candidateSummaries.state
+                  const address = candidate.address
+                  const addressText = [[address?.street, address?.exteriorNumber].filter(Boolean).join(' '),
+                    address?.neighborhood, address?.municipality].filter(Boolean).join(', ')
+                  return <div className="incident-candidate-card" key={candidate.incidentId}>
+                  <label className="incident-candidate-choice">
                     <input type="radio" name="candidate" checked={choice === candidate.incidentId} onChange={() => setChoice(candidate.incidentId)} />
-                    <span><strong>{categories[candidate.categoryCode]}</strong> · {Math.round(candidate.distanceMeters)} m ·
-                      {incidentStatuses[candidate.status]} · {candidate.score} puntos ({candidate.confidence})</span>
+                    <span>
+                      <strong>{candidate.title || 'Título no disponible'}</strong>
+                      {candidate.folio && <small>Folio {candidate.folio}</small>}
+                      <span>{categories[candidate.categoryCode]} · {candidate.status === 'Pending'
+                        ? 'Pendiente de revisión' : incidentStatuses[candidate.status]} ·
+                        {Math.round(candidate.distanceMeters)} m</span>
+                      {addressText && <small>{addressText}</small>}
+                    </span>
                   </label>
                   <div className="incident-candidate-participation">
-                    <Link className="btn secondary" to={paths.incident(candidate.incidentId)}>Ver detalles</Link>
-                    <CommunityPanel id={candidate.incidentId} />
+                    <Link className="btn secondary" to={paths.incident(candidate.incidentId)}>Ver problema</Link>
+                    <CommunityPanel id={candidate.incidentId} publicSummaryState={summaryState} />
                   </div>
-                </div>)}
+                </div>})}
               </fieldset>)}
           </section>
         </ReportReview>}

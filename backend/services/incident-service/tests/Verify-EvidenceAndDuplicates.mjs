@@ -10,7 +10,7 @@ const owners = [randomUUID(), randomUUID()]
 const ownerIds = owners.map(id => "'" + id + "'::uuid").join(',')
 const filter = '"CitizenId" IN (' + ownerIds + ')'
 const projected = []
-const matches = ['categoryCode', 'confidence', 'distanceMeters', 'incidentId', 'score'].sort()
+const matches = ['address', 'categoryCode', 'confidence', 'distanceMeters', 'folio', 'incidentId', 'score', 'status', 'title'].sort()
 
 async function call(path, status, { token, json, file, key, base = gateway } = {}) {
   const headers = {}
@@ -44,7 +44,7 @@ const points = JSON.parse(db('geospatial_db', readFileSync(
   new URL('../../geospatial-service/tests/Location-Fixtures.sql', import.meta.url), 'utf8')))
 const { latitude, longitude } = JSON.parse(points['30087'].body)
 const location = { categoryCode: 'pothole', latitude, longitude }
-const submission = { title: 'Prueba aislada de Incident', description: 'Describe un bache de prueba', ...location }
+const submission = { title: 'Prueba aislada de Incident', description: 'Bache junto al parque; contacto ana@example.test', ...location }
 const password = randomBytes(24).toString('base64url') + 'a1'
 const salt = randomBytes(16)
 const hash = ['pbkdf2-sha256', '600000', salt.toString('base64'),
@@ -62,6 +62,15 @@ try {
   await call('/api/geo/internal/duplicates/candidates', 404, { json: location })
   const created = await (await call(reports, 201, { token, json: submission })).json()
   const evidence = reports + '/' + created.id + '/evidence'
+  const publicDetails = await (await call(`/api/incidents/public/incidents/${created.incidentId}`, 200)).json()
+  assert.equal(publicDetails.status, 'Pending')
+  assert.equal(publicDetails.report.title, submission.title)
+  assert.ok(publicDetails.report.description.includes('[dato de contacto oculto]'))
+  assert.ok(!publicDetails.report.description.includes('ana@example.test'))
+  assert.ok(!('citizenId' in publicDetails) && !('authorId' in publicDetails) && !('evidence' in publicDetails))
+  const mapDetails = await (await call(`/api/incidents/public/incidents?ids=${created.incidentId}`, 200)).json()
+  assert.equal(mapDetails.length, 1)
+  assert.equal(mapDetails[0].incidentId, created.incidentId)
   const find = async json => (await (await call(search, 200, { token, json })).json()).candidates
   const stale = randomUUID()
   project(stale, created.municipalityId, latitude, longitude)
@@ -73,6 +82,9 @@ try {
   const candidate = candidates.find(item => item.incidentId === created.incidentId)
   assert.deepEqual(Object.keys(candidate).sort(), matches)
   assert.equal(candidate.categoryCode, 'pothole')
+  assert.equal(candidate.title, submission.title)
+  assert.equal(candidate.folio, created.folio)
+  assert.equal(candidate.status, 'Pending')
   assert.equal(candidate.distanceMeters, 0)
   assert.equal(typeof candidate.score, 'number')
   assert.equal(typeof candidate.confidence, 'string')
@@ -134,6 +146,8 @@ try {
   for (const red of [2, 3]) await call(evidence, 201, { token, file: photo(png(red)) })
   await call(evidence, 409, { token, file: photo(png(4)) })
   assert.equal((await (await call(evidence, 200, { token })).json()).items.length, 3)
+  const publicAfterEvidence = await (await call(`/api/incidents/public/incidents/${created.incidentId}`, 200)).json()
+  assert.ok(!('evidence' in publicAfterEvidence), 'La ruta pública filtró evidencias privadas de MinIO.')
   console.log('Compose: Identity, candidatos reales, vínculos, concurrencia, evidencia privada y MinIO verificados.')
 } finally {
   try {

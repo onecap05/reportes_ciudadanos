@@ -1,6 +1,6 @@
 import type { Category } from '../types/civic'
 import { authed, type Staff } from './connectedAccount'
-import { apiBase } from './http'
+import { apiBase, getJson } from './http'
 
 export const incidentStatuses = {
   Pending: 'Pendiente', InReview: 'En revisión', Assigned: 'Asignado', InProgress: 'En atención',
@@ -24,7 +24,8 @@ export type CitizenReport = ReportLocation & {
 }
 export type DuplicateCandidate = {
   incidentId: string; categoryCode: Category; distanceMeters: number; status: 'Pending' | 'InReview'
-  score: number; confidence: string
+  score: number; confidence: string; title: string; folio: string
+  address: PublicIncidentAddress | null
 }
 export type Evidence = {
   id: string; reportId: string; originalName: string; mimeType: string; size: number; createdAt: string
@@ -64,6 +65,18 @@ export type IncidentSummary = ReportLocation & {
   report?: { title: string; folio: string; address?: ReportAddress | null } | null
 }
 export type AssociatedReport = Pick<CitizenReport, 'id' | 'folio' | 'title' | 'description' | 'createdAt'>
+export type PublicIncidentAddress = Pick<ReportAddress, 'street' | 'exteriorNumber' | 'neighborhood' | 'municipality' | 'state'>
+export type PublicIncidentDetails = {
+  incidentId: string
+  municipalityId: string
+  categoryCode: Category
+  latitude: number
+  longitude: number
+  status: IncidentStatus
+  createdAt: string
+  report: { title: string; folio: string; description: string; createdAt: string; address: PublicIncidentAddress | null } | null
+  history: { status: IncidentStatus; occurredAt: string }[]
+}
 export type StatusChange = {
   id: string; incidentId: string; previousStatus: IncidentStatus; newStatus: IncidentStatus
   actorId: string | null; occurredAt: string; observation: string | null; incidentRevision: number | null
@@ -101,6 +114,13 @@ const order = (scope: string, id: string) => scope + '/orders/' + segment(id)
 const worker = (municipality: string) => '/incidents/worker/municipalities/' + segment(municipality)
 const orderPage = (offset: number, status?: OrderStatus, limit = 20) =>
   new URLSearchParams({ offset: String(offset), limit: String(limit), ...(status ? { status } : {}) })
+
+export const publicIncidents = {
+  details: (id: string, signal: AbortSignal) =>
+    getJson<PublicIncidentDetails>(`/incidents/public/incidents/${segment(id)}`, signal),
+  mapDetails: (ids: string[], signal: AbortSignal) =>
+    getJson<PublicIncidentDetails[]>(`/incidents/public/incidents?ids=${encodeURIComponent(ids.join(','))}`, signal),
+}
 
 export const citizenIncidents = {
   checkLocation: (point: Point, signal: AbortSignal) =>

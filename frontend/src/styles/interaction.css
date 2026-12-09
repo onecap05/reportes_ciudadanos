@@ -513,6 +513,123 @@ button:disabled {
 .map-page {
   min-width: 0;
 }
+.map-page.has-incident-details {
+  grid-template-columns: minmax(270px, 320px) minmax(300px, 1fr) minmax(340px, 390px);
+}
+.incident-map-details {
+  min-width: 0;
+  max-height: 100%;
+  overflow: auto;
+  padding: 16px;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  z-index: 3;
+}
+.incident-map-details-header {
+  position: sticky;
+  top: -16px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0 12px;
+  background: var(--surface);
+}
+.incident-map-details-header h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.incident-map-details .community-participation {
+  margin: 14px 0;
+}
+.incident-map-details .public-incident-information section {
+  margin-top: 16px;
+}
+.incident-map-details .public-incident-timeline ol {
+  max-height: 180px;
+}
+.incident-map-sync {
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 12px;
+}
+.public-incident-information {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.public-incident-information h2,
+.public-incident-information h3 {
+  margin: 0;
+}
+.public-incident-information h2 {
+  font-size: 22px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.compact-incident-information h2 {
+  font-size: 20px;
+}
+.public-incident-information h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 7px;
+  font-size: 14px;
+}
+.public-incident-folio,
+.public-incident-created {
+  margin: 4px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.public-incident-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.public-incident-description,
+.public-incident-location p {
+  margin: 0;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.public-incident-timeline ol {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+  padding-inline-start: 22px;
+  overflow: auto;
+}
+.public-incident-timeline li {
+  padding-inline-start: 2px;
+}
+.public-incident-timeline time {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+}
+.public-incident-community {
+  max-width: 780px;
+  margin: 20px auto;
+}
+.connected-map-results .map-result h3 {
+  font-size: 14px;
+  line-height: 1.35;
+}
+.connected-map-results .map-result p,
+.connected-map-results .map-result small {
+  display: block;
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
 .map-popup {
   z-index: 4;
 }
@@ -895,6 +1012,17 @@ button:disabled {
   .map-sidebar .result-list article {
     width: auto;
     min-width: 0;
+  }
+  .incident-map-details {
+    order: 3;
+    width: 100%;
+    max-height: 48dvh;
+    padding: 14px;
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+  .incident-map-details-header {
+    top: -14px;
   }
   .full-map {
     height: clamp(310px, 52dvh, 500px);

@@ -124,8 +124,8 @@ FROM positions WHERE ST_Contains(boundary,p);
     $lat = $point.latitude.ToString($culture)
     $lon = $point.longitude.ToString($culture)
     $near = "incidents/nearby?latitude=$lat&longitude=$lon&radiusMeters=50&$filter"
-    Assert ((Public-Json $near).items.Count -eq 0 -and (Public-Json "clusters?$filter").metrics.incidentCount -eq 0 -and
-        (Public-Json "hotspots?$filter").metrics.incidentCount -eq 0) 'El Gateway publico revelo proyecciones pendientes.'
+    Assert ((Public-Json $near).items.Count -eq 4 -and (Public-Json "clusters?$filter").metrics.incidentCount -eq 0 -and
+        (Public-Json "hotspots?$filter").metrics.incidentCount -eq 0) 'La consulta de mapa no publicó solo los Pending validados.'
     $lookup = @{ latitude=$point.latitude; longitude=$point.longitude; municipalityId=$municipality
         categoryCode=$category; referenceTime=[DateTimeOffset]::UtcNow.ToString('O'); limit=10 }
     $internal = 'http://geospatial-service:8080/internal/duplicates/candidates'
