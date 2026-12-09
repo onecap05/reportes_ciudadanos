@@ -20,6 +20,11 @@ builder.Services.AddScoped<IncidentProjection>();
 builder.Services.AddScoped<ClusterAnalysis>();
 if (!administrative)
     builder.AddDuplicateSearch();
+builder.Services.AddHttpClient("identity-administration", client =>
+{
+    client.BaseAddress = new Uri(builder.Configuration["Identity:BaseUrl"] ?? "http://identity-service:8080");
+    client.Timeout = TimeSpan.FromSeconds(5);
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
 
 var connectionString = builder.Configuration.GetConnectionString("Default")
     ?? throw new InvalidOperationException("No se configuró la conexión de Geospatial.");
@@ -49,6 +54,7 @@ app.MapGeospatialEndpoints();
 app.MapSpatialIncidentEndpoints();
 app.MapClusterEndpoints();
 app.MapPost("/internal/duplicates/candidates", DuplicateEndpoint.SearchAsync);
+app.MapPut("/internal/administration/municipalities/{id:guid}/active", MunicipalityActivation.Change);
 
 await app.RunAsync();
 

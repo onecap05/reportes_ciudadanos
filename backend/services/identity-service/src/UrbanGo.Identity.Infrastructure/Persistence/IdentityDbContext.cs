@@ -22,6 +22,7 @@ public class IdentityDbContext : DbContext
     public DbSet<MunicipalRoleAssignment> MunicipalRoles => Set<MunicipalRoleAssignment>();
     public DbSet<SystemAdministrator> SystemAdministrators => Set<SystemAdministrator>();
     public DbSet<AdministrativeAudit> AdministrativeAudits => Set<AdministrativeAudit>();
+    public DbSet<MunicipalityIncorporation> MunicipalityIncorporations => Set<MunicipalityIncorporation>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -44,11 +45,18 @@ public class IdentityDbContext : DbContext
             entity.HasIndex(row => new { row.OccurredAt, row.Id });
             entity.HasIndex(row => new { row.MunicipalityId, row.OccurredAt });
         });
+        modelBuilder.Entity<MunicipalityIncorporation>(entity =>
+        {
+            entity.ToTable("municipality_incorporations");
+            entity.HasKey(row => row.Code);
+            entity.Property(row => row.Code).HasMaxLength(5);
+        });
         modelBuilder.Entity<MunicipalRoleAssignment>(entity =>
         {
             entity.ToTable("municipal_role_assignments", t => t.HasCheckConstraint(
                 "CK_municipal_roles_role", "\"Role\" IN ('municipal', 'worker')"));
             entity.HasKey(r => new { r.UserId, r.MunicipalityId, r.Role });
+            entity.Property(r => r.IsSuspended).HasDefaultValue(false);
             entity.Property(r => r.Role).HasMaxLength(20).IsRequired();
             entity.HasIndex(r => new { r.MunicipalityId, r.Role });
             entity.HasOne<User>().WithMany().HasForeignKey(r => r.UserId)

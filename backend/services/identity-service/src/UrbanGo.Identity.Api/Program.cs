@@ -17,6 +17,11 @@ var migrate = args is ["migrate"];
 var builder = WebApplication.CreateBuilder(migrate ? [] : args);
 
 builder.Services.AddProblemDetails();
+builder.Services.AddHttpClient<MunicipalCatalog>(client =>
+{
+    client.BaseAddress = new Uri(builder.Configuration["Geospatial:BaseUrl"] ?? "http://geospatial-service:8080");
+    client.Timeout = TimeSpan.FromSeconds(5);
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
 var mailProtector = new MailRequestProtector(builder.Configuration["MailProtection:Key"]);
 
 var connectionString =
@@ -195,6 +200,7 @@ app.MapPost("/login", async (
 .RequireRateLimiting("login");
 
 app.MapProfileEndpoints();
+app.MapSystemAdministration();
 app.MapBrowserSessions();
 
 app.MapPost("/verify-email", async (

@@ -17,3 +17,10 @@ public sealed class AdministrativeAudit
     public string CorrelationId { get; init; } = "";
     public DateTimeOffset OccurredAt { get; init; } = DateTimeOffset.UtcNow;
 }
+
+public sealed class MunicipalityIncorporation
+{
+    public string Code { get; init; } = "";
+    public Guid Id { get; init; } = Guid.NewGuid();
+    public DateTimeOffset RequestedAt { get; init; } = DateTimeOffset.UtcNow;
+}

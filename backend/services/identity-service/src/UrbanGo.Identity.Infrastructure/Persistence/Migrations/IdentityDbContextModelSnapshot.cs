@@ -118,6 +118,11 @@ namespace UrbanGo.Identity.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("AssignedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("IsSuspended")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.HasKey("UserId", "MunicipalityId", "Role");
 
                     b.HasIndex("MunicipalityId", "Role");
@@ -126,6 +131,23 @@ namespace UrbanGo.Identity.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_municipal_roles_role", "\"Role\" IN ('municipal', 'worker')");
                         });
+                });
+
+            modelBuilder.Entity("UrbanGo.Identity.Domain.Entities.MunicipalityIncorporation", b =>
+                {
+                    b.Property<string>("Code")
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Code");
+
+                    b.ToTable("municipality_incorporations", (string)null);
                 });
 
             modelBuilder.Entity("UrbanGo.Identity.Domain.Entities.PasswordResetToken", b =>
