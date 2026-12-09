@@ -11,6 +11,8 @@ export const paths = {
   admin: '/admin',
   adminMunicipalities: '/admin/municipios',
   adminManagers: '/admin/encargados',
+  adminProfile: '/admin/cuenta',
+  municipalProfile: '/municipio/cuenta',
   adminAudit: '/admin/auditoria',
   account: '/cuenta',
   suggestions: '/categorias',

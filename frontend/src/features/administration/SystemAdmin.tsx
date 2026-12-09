@@ -4,7 +4,7 @@ import { Link, NavLink, Outlet, useNavigate, useParams } from 'react-router-dom'
 import { paths } from '../../app/routes'
 import { useApiQuery } from '../../app/useApiQuery'
 import { Badge, Button, Empty, Logo, ThemeButton } from '../../components/ui'
-import { PortalNavigation } from '../../layouts/PortalNavigation'
+import { PortalSwitch } from '../../layouts/PortalNavigation'
 import { authed, logout } from '../../services/connectedAccount'
 import { IncidentDate, PageControls, QueryContent } from '../incidents/IncidentUi'
 import { PersonnelInvitations, useAdministrativeAction, type Municipality } from './PersonnelInvitations'
@@ -19,6 +19,15 @@ type Manager = { userId: string; municipalityId: string; name: string; surname: 
   isSuspended: boolean; isActive: boolean; emailVerified: boolean }
 type Audit = { id: string; actorId?: string; action: string; resourceId?: string; municipalityId?: string
   occurredAt: string; result: string; correlationId: string }
+const auditActions: Record<string, string> = {
+  'system-admin.bootstrap': 'Aprovisionamiento de administrador general',
+  'municipality.incorporation-requested': 'Solicitud de incorporación territorial',
+  'municipality.activate': 'Activación de municipio',
+  'municipality.deactivate': 'Desactivación de municipio',
+  'municipal.transfer-in': 'Traslado de encargado',
+  'municipal.invitation-accept': 'Aceptación de invitación de encargado',
+  'worker.invitation-accept': 'Aceptación de invitación de trabajador',
+}
 
 function useCatalog() {
   return useApiQuery('system-catalog', (signal) => authed<Catalog>(root + '/municipalities', 'GET', undefined, signal))
@@ -37,10 +46,11 @@ export function SystemAdminLayout() {
       })}>Cerrar sesión</Button>
     </header>
     {action.feedback}
-    <PortalNavigation />
     <nav className="system-admin-nav" aria-label="Administración general">
       {nav.map(([path, label, Icon]) => <NavLink key={path} to={path} end={path === paths.admin}>
         <Icon size={18} aria-hidden="true" />{label}</NavLink>)}
+      <NavLink to={paths.adminProfile}>Mi cuenta</NavLink>
+      <PortalSwitch />
     </nav>
     <Outlet />
   </div>
@@ -227,10 +237,10 @@ export function SystemAudit() {
         {items.length ? <div className="table-wrap"><table>
           <thead><tr><th scope="col">Fecha</th><th scope="col">Acción</th><th scope="col">Resultado</th><th scope="col">Referencias</th></tr></thead>
           <tbody>{items.slice(0, 50).map((item) => <tr key={item.id}>
-            <td><IncidentDate value={item.occurredAt} /></td><td>{item.action}</td><td>{item.result}</td>
+            <td><IncidentDate value={item.occurredAt} /></td><td>{auditActions[item.action] ?? item.action}</td><td>{item.result}</td>
             <td><details><summary>Ver referencias</summary><p>Actor {item.actorId ?? 'Aprovisionamiento local'}</p>
               {item.resourceId && <p>Recurso {item.resourceId}</p>}{item.municipalityId && <p>Municipio {item.municipalityId}</p>}
-              <p>Correlación {item.correlationId}</p></details></td>
+              <p>Código de acción <code>{item.action}</code></p><p>Correlación {item.correlationId}</p></details></td>
           </tr>)}</tbody>
         </table></div> : <Empty>No hay acciones para estos filtros.</Empty>}
         <PageControls offset={offset} next={items.length > 50 ? offset + 50 : null} move={move} limit={50} />

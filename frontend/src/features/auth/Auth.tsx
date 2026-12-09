@@ -56,7 +56,9 @@ export function Auth({ mode }: { mode: AuthMode }) {
         const returnTo = initial?.returnTo
         const localPortal = returnTo && /^\/(admin|ciudadano|municipio|cuadrilla|cuenta|incidentes|aceptar-invitacion)(\/|\?|#|$)/.test(returnTo)
         const portals = staffPortals(user)
-        navigate(localPortal ? returnTo : portals.length > 1 ? paths.portals : roleHome[portals[0] ?? 'citizen'], { replace: true })
+        navigate(localPortal && (returnTo.split(/[/?#]/)[1] === "aceptar-invitacion" ||
+          (portals.length ? portals.some((role) => returnTo.split(/[/?#]/)[1] === roleHome[role].slice(1))
+            : returnTo.split(/[/?#]/)[1] === "ciudadano")) ? returnTo : portals.length > 1 ? paths.portals : roleHome[portals[0] ?? 'citizen'], { replace: true })
         return
       }
       if (mode === 'register') {

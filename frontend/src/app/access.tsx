@@ -1,10 +1,10 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Link, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { Button, Empty, ErrorMessage, errorText } from '../components/ui'
-import { ApiError, authed, useAccount, useSessionExit, type MunicipalRole, type RoleAssignment } from '../services/connectedAccount'
+import { ApiError, authed, staffPortals, useAccount, useSessionExit, type MunicipalRole, type RoleAssignment } from '../services/connectedAccount'
 import { geospatial } from '../services/geospatial'
 import { restrictWorkerCopy } from '../services/workerOfflineStore'
-import { paths } from './routes'
+import { paths, roleHome } from './routes'
 import { useApiQuery } from './useApiQuery'
 
 type Scope = {
@@ -24,10 +24,12 @@ export function useMunicipalScope() {
 }
 
 export function RestrictedAccess() {
+  const user = useAccount()
+  const portals = user ? staffPortals(user) : []
   return <main className="page-shell">
     <h1>Acceso no autorizado</h1>
     <p role="alert">Tu cuenta no tiene permiso para acceder a este portal o municipio.</p>
-    <Link className="btn secondary" to={paths.citizen}>Volver a mi portal</Link>
+    <Link className="btn secondary" to={portals.length > 1 ? paths.portals : roleHome[portals[0] ?? "citizen"]}>Volver a mi portal</Link>
   </main>
 }
 
@@ -78,15 +80,16 @@ function MunicipalAuthorization({ role, scope, accountId }: { role: MunicipalRol
   </ScopeContext.Provider>
 }
 
-export function RequireRole({ role }: { role: 'citizen' | 'admin' | MunicipalRole }) {
+export function RequireRole({ role }: { role: 'citizen' | 'admin' | 'account' | MunicipalRole }) {
   const user = useAccount()
   const exit = useSessionExit()
   const location = useLocation()
   if (!user) return <Navigate replace to={paths.login} state={exit === 'password-changed'
     ? { message: 'Contraseña actualizada. Inicia sesión nuevamente.' }
-    : { returnTo: location.pathname + location.search, expired: role === 'citizen' && exit === 'expired' }} />
+    : { returnTo: location.pathname + location.search, expired: exit === 'expired' }} />
   if (!user.emailVerified) return <RestrictedAccess />
-  if (role === 'citizen') return <Outlet />
+  if (role === 'account') return <Outlet />
+  if (role === 'citizen') return staffPortals(user).length ? <RestrictedAccess /> : <Outlet />
   if (role === 'admin') return user.systemAdmin ? <VerifySystemAdmin key={user.id} /> : <RestrictedAccess />
   const ids = user.municipalRoles.filter((assignment) => assignment.role === role).map((assignment) => assignment.municipalityId)
   if (!ids.length) return <RestrictedAccess />

@@ -7,7 +7,7 @@ import { extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 
-export async function checkAdminBrowser({ gateway, password, adminEmail, managerEmail, workerEmail }) {
+export async function checkAdminBrowser({ gateway, password, adminEmail, managerEmail, workerEmail, citizenEmail }) {
   const dist = fileURLToPath(new URL('../dist/', import.meta.url))
   const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html',
     '.png': 'image/png', '.webmanifest': 'application/manifest+json' }
@@ -111,6 +111,7 @@ export async function checkAdminBrowser({ gateway, password, adminEmail, manager
     await size(1280, false)
     await login(adminEmail, '/admin')
     await until(() => has('Municipios activos'), 'Dashboard con resultado real')
+    assert.ok(await run('!document.querySelector("nav a[href^=\'/ciudadano\']")'))
     await shot('admin-desktop')
     await run("document.querySelector('nav a[href=\"/admin/municipios\"]').focus()")
     await command('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
@@ -123,18 +124,30 @@ export async function checkAdminBrowser({ gateway, password, adminEmail, manager
     assert.ok(await run('!!document.querySelector(".app.dark")'))
     await shot('admin-mobile')
     await go('/admin/auditoria')
-    await until(() => has('system-admin.bootstrap'), 'Auditoría real en navegador')
+    await until(() => has('Aprovisionamiento de administrador general'), 'Auditoría con descripción legible')
     await go('/municipio')
     await until(() => has('Acceso no autorizado'), 'ADMIN carece de acceso municipal automático')
     await login(managerEmail, '/municipio')
+    assert.ok(await run('!document.querySelector("nav a[href^=\'/ciudadano\'], nav a[href^=\'/admin\']")'))
     await go('/municipio/personal')
-    await until(() => has('Registrar trabajador') && has('Aceptada'), 'Personal e invitaciones municipales')
+    await shot('municipal-personnel')
+    await until(async () => await has('Registrar trabajador') && await has('Aceptada'), 'Personal e invitaciones municipales')
     await go('/admin')
     await until(() => has('Acceso no autorizado'), 'Encargado no tiene acceso global')
     await login(workerEmail, '/cuadrilla')
     await until(() => has('Mis trabajos'), 'Portal de trabajador con sesión real')
+    await shot('worker-mobile')
+    assert.ok(await run('!document.querySelector("nav a[href^=\'/ciudadano\'], nav a[href^=\'/municipio\']")'))
     await go('/municipio/personal')
     await until(() => has('Acceso no autorizado'), 'Trabajador no administra personal')
+    if (citizenEmail) {
+      await size(768, false)
+      await login(citizenEmail, '/ciudadano')
+      assert.ok(await run('!document.querySelector("nav a[href^=\'/admin\'], nav a[href^=\'/municipio\'], nav a[href^=\'/cuadrilla\']")'))
+      await shot('citizen-tablet')
+      await go('/admin')
+      await until(() => has('Acceso no autorizado'), 'Ciudadanía sin acceso al portal ADMIN')
+    }
     console.log('OK Chrome con API aislada real: ADMIN, geografía, encargados, auditoría, Personal, cuadrillas, teclado, escritorio y tema oscuro móvil')
   } finally {
     connection?.close()

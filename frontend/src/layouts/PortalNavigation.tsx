@@ -1,22 +1,20 @@
-import { BarChart3, ClipboardCheck, HardHat, Home, ShieldCheck, User } from 'lucide-react'
-import { NavLink } from 'react-router-dom'
-import { paths } from '../app/routes'
-import { useAccount } from '../services/connectedAccount'
+import { Link, NavLink } from 'react-router-dom'
+import { paths, roleHome } from '../app/routes'
+import { staffPortals, useAccount } from '../services/connectedAccount'
 
-// Portal links never change meaning depending on the current location.
-export function PortalNavigation({ includeHome = false }: { includeHome?: boolean }) {
+export function PortalSwitch() {
+  const user = useAccount()
+  return user && staffPortals(user).length > 1 ? <Link to={paths.portals}>Cambiar portal</Link> : null
+}
+
+export function PortalNavigation() {
   const user = useAccount()
   if (!user?.emailVerified) return null
-  const municipal = user.municipalRoles.some(({ role }) => role === 'municipal')
-  const worker = user.municipalRoles.some(({ role }) => role === 'worker')
-  return (
-    <nav className="portal-navigation" aria-label="Accesos a portales">
-      {includeHome && <NavLink to={paths.landing} end><Home size={17} aria-hidden="true" /> Inicio</NavLink>}
-      <NavLink to={paths.citizen} end><User size={17} aria-hidden="true" /> Portal ciudadano</NavLink>
-      <NavLink to={paths.reports}><ClipboardCheck size={17} aria-hidden="true" /> Mis reportes</NavLink>
-      {municipal && <NavLink to={paths.municipal}><BarChart3 size={17} aria-hidden="true" /> Panel municipal</NavLink>}
-      {worker && <NavLink to={paths.worker}><HardHat size={17} aria-hidden="true" /> Portal de cuadrillas</NavLink>}
-      {user.systemAdmin && <NavLink to={paths.admin}><ShieldCheck size={17} aria-hidden="true" /> Administración general</NavLink>}
-    </nav>
-  )
+  const roles = staffPortals(user)
+  if (roles.length) return <Link className="btn secondary" to={roles.length > 1 ? paths.portals : roleHome[roles[0]]}>Ir a mi portal</Link>
+  const links = [[paths.citizen, 'Inicio'], [paths.report, 'Crear reporte'], [paths.reports, 'Mis reportes'],
+    [paths.drafts, 'Borradores'], [paths.map, 'Mapa'], [paths.citizenNotes, 'Notificaciones'], [paths.citizenProfile, 'Mi cuenta']]
+  return <nav className="portal-navigation" aria-label="Portal ciudadano">
+    {links.map(([path, label]) => <NavLink to={path} end={path === paths.citizen} key={path}>{label}</NavLink>)}
+  </nav>
 }

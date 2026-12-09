@@ -9,8 +9,8 @@ import { IncidentDate, PageControls, QueryContent } from '../incidents/IncidentU
 export type Municipality = { id: string; name: string; stateCode: string; municipalityCode: string; isActive: boolean }
 type Invitation = { id: string; municipalityId: string; email: string; expiresAt: string
   status: 'pending' | 'accepted' | 'expired' | 'revoked'; delivery: 'pending' | 'smtp-accepted' | 'failed' }
-const states = { pending: 'Pendiente', accepted: 'Aceptada', expired: 'Vencida', revoked: 'Cancelada' }
-const delivery = { pending: 'Envío sin confirmar', 'smtp-accepted': 'Aceptada por SMTP', failed: 'Falló el envío' }
+const states = { pending: 'Pendiente de aceptación', accepted: 'Aceptada por el destinatario', expired: 'Vencida', revoked: 'Revocada' }
+const delivery = { pending: 'Envío sin confirmar', 'smtp-accepted': 'Entrega aceptada por SMTP', failed: 'Falló el envío' }
 
 export function useAdministrativeAction(after: () => void = () => {}) {
   const guard = useRef(false)
@@ -126,7 +126,7 @@ export function PortalChoices() {
       <h1>Elige tu portal</h1>
       <div className="button-row">
         {staffPortals(user).map((portal) => <Link className="btn primary" key={portal} to={paths[portal]}>{labels[portal]}</Link>)}
-        <Link className="btn secondary" to={paths.citizen}>Portal ciudadano</Link>
+        {staffPortals(user).length === 0 && <Link className="btn secondary" to={paths.citizen}>Ir a mi portal</Link>}
       </div>
     </section>
   </main>

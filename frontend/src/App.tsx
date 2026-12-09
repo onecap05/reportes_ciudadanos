@@ -20,7 +20,7 @@ import { Dashboard } from './features/municipal/Dashboard'
 import { IncidentsAdmin, ReviewIncident } from './features/municipal/IncidentTable'
 import { Orders, OrderReview } from './features/municipal/Orders'
 import { Settings } from './features/municipal/Settings'
-import { Crews, Staff } from './features/municipal/Staff'
+import { Staff } from './features/municipal/Staff'
 import { MunicipalNotifications, Notifications, WorkerNotifications } from './features/notifications/Notifications'
 import { Landing } from './features/public/Landing'
 import { WorkerHome, WorkerOrder } from './features/worker/Worker'
@@ -84,7 +84,6 @@ export default function App() {
           <Route path={paths.map} element={<ConnectedExploreMap />} />
           <Route path="/incidentes/:folio" element={<IncidentDetail />} />
           <Route element={<RequireRole role="citizen" />}>
-            <Route path={paths.account} element={<Profile />} />
             <Route path={paths.citizen} element={<CitizenHome />} />
             <Route path={paths.reports} element={<MyReports />} />
             <Route path={paths.drafts} element={<ReportDrafts />} />
@@ -109,7 +108,10 @@ export default function App() {
         <Route path={paths.suggestions} element={<ReportWizard key="preview" preview />} />
         <Route element={<RequireRole role="citizen" />}>
           <Route path={paths.report} element={<ReportWizard key="report" />} />
+        </Route>
+        <Route element={<RequireRole role="account" />}>
           <Route path={paths.portals} element={<PortalChoices />} />
+          <Route path={paths.account} element={<Profile />} />
         </Route>
         <Route element={<RequireRole role="admin" />}>
           <Route element={<SystemAdminLayout />}>
@@ -117,6 +119,7 @@ export default function App() {
             <Route path={paths.adminMunicipalities} element={<SystemMunicipalities />} />
             <Route path={paths.adminMunicipalities + '/:id'} element={<SystemMunicipalities />} />
             <Route path={paths.adminManagers} element={<SystemManagers />} />
+            <Route path={paths.adminProfile} element={<Profile />} />
             <Route path={paths.adminAudit} element={<SystemAudit />} />
           </Route>
         </Route>
@@ -132,7 +135,8 @@ export default function App() {
             <Route path={paths.orders} element={<Orders />}>
               <Route path=":id" element={<OrderReview />} />
             </Route>
-            <Route path={paths.crews} element={<Crews />} />
+            <Route path={paths.crews} element={<Staff />} />
+            <Route path={paths.municipalProfile} element={<Profile />} />
             <Route path={paths.staff} element={<Staff />} />
             <Route path={paths.municipalNotes} element={<MunicipalNotifications />} />
             <Route path={paths.settings} element={<Settings />} />
