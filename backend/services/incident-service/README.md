@@ -397,6 +397,17 @@ docker compose --profile routing up -d --build --no-deps incident-service
 
 Si preparas una versión nueva fuera del directorio predeterminado, fija `OSRM_DATA_DIR` a ese directorio antes de iniciar Compose. OSRM accede al grafo en modo de solo lectura, con dos hilos, dos CPU y 2 GiB de memoria. El servicio está en una red interna sin puertos publicados. Incident inicia con su configuración habitual cuando OSRM está deshabilitado o indisponible.
 
+Para reactivar un grafo preparado en `.local/osrm/xalapa-coatepec-live` con Compose, utiliza estas variables de la sesión de PowerShell y conserva el mismo directorio en futuras actualizaciones.
+
+```powershell
+$env:OSRM_DATA_DIR = (Resolve-Path '.local/osrm/xalapa-coatepec-live').Path
+$env:INCIDENT_ROUTING_BASE_URL = 'http://osrm:5000'
+docker compose --profile routing up -d --no-deps osrm
+docker compose --profile routing up -d --no-deps incident-service
+```
+
+El recorte vial verificado incluye las vías y restricciones de giro dentro del rectángulo sur 19.28, oeste −97.19, norte 19.68 y este −96.70. El margen incluye accesos de Xalapa y Coatepec. Conserva el extracto y `graph-provenance.json` para reproducir el resultado. [OpenStreetMap y ODbL](https://www.openstreetmap.org/copyright).
+
 | Configuración .NET | Variable opcional de Compose | Valor predeterminado |
 |---|---|---|
 | `Routing:BaseUrl` | `INCIDENT_ROUTING_BASE_URL` | Vacío. Configura `http://osrm:5000` al habilitar el perfil |

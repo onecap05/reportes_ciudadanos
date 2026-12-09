@@ -4,11 +4,11 @@ UrbanGo utiliza React, TypeScript, Vite y MapLibre GL JS con la identidad visual
 
 ## Ejecución local
 
-Desde la raíz del repositorio, ejecuta `docker compose up -d --build`. Abre [UrbanGo](http://localhost:5173), el [Gateway](http://localhost:8080/health) y [Mailpit](http://localhost:8025) para consultar el correo de desarrollo.
+Desde la raíz del repositorio, ejecuta `docker compose up -d --build`. Abre [UrbanGo](http://localhost:5173), el [Gateway](http://localhost:8080/health) y [Mailpit](http://localhost:8025) para consultar el correo de desarrollo. Compose compila el frontend dentro de su imagen y sirve la compilación de producción con Vite Preview, pensada para este entorno local. El proxy de `/api` mantiene Identity y la reproducción privada en el mismo origen. El frontend solo se debe actualizar después de comprobar que Incident ya expone los contratos correspondientes.
 
 Para preparar Identity, Community y Notification en un entorno nuevo, ejecuta `powershell -File scripts/initialize-service-schemas.ps1` con .NET SDK 10 y `dotnet-ef` 10. El script puede repetirse sobre el mismo entorno. Geospatial usa su migración e importación territorial propias.
 
-Con el Gateway ya iniciado también puedes ejecutar `npm ci` y `npm run dev` en `frontend`. Si Compose ocupa el puerto 5173, ejecuta `npm run dev -- --port 5174`.
+Con el Gateway ya iniciado también puedes ejecutar `npm ci` y `npm run dev` en `frontend` para trabajar con recarga en caliente. Si Compose ocupa el puerto 5173, utiliza `npm run dev -- --port 5174`. Después de cambiar código o variables `VITE_*` incorporadas al código del navegador, reconstruye la imagen local con `docker compose up -d --build --no-deps frontend`.
 
 | Variable | Predeterminado |
 | --- | --- |
@@ -100,6 +100,8 @@ Desde `frontend`, ejecuta `npm exec tsc -- -b`, `npm run build` y `npm test`. La
 ## PWA y reportes sin conexión
 
 Ejecuta `npm ci`, `npm run build` y `npm run preview`. La PWA se registra en el build de producción y necesita HTTPS o localhost. Abre UrbanGo con conexión, inicia sesión con una cuenta verificada y espera a que el navegador termine de preparar la aplicación. Si el navegador ofrece instalación, usa **Instalar UrbanGo** en **Borradores y reportes pendientes** o el menú del navegador. En iPhone, usa **Añadir a pantalla de inicio** cuando Safari lo ofrezca.
+
+Tras desplegar una actualización, guarda tu trabajo, cierra las pestañas y ventanas instaladas de UrbanGo y vuelve a abrir la misma dirección con conexión. El Service Worker nuevo se activa al salir los clientes de la versión anterior y retira las cachés estáticas anteriores. IndexedDB se conserva. Usa el mismo origen y puerto para acceder a los borradores existentes.
 
 El formulario guarda los cambios en IndexedDB y confirma el guardado cuando termina la transacción. El catálogo de categorías forma parte del frontend. Sin conexión puedes utilizar las coordenadas ya guardadas, escribir otras o solicitar la ubicación del dispositivo. El mapa, la geocodificación, las sugerencias y la validación territorial dependen de la conexión. El Service Worker solo almacena el HTML y los recursos estáticos del build. Las APIs, las evidencias privadas y las teselas quedan fuera de la caché.
 
