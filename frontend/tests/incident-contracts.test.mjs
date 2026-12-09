@@ -63,6 +63,17 @@ test('El cliente de Incident respeta el transporte y las rutas del Gateway', asy
     assert.equal(last().credentials, 'same-origin')
   }
 
+  await t.test('El selector conserva solo los portales de personal autorizados', () => {
+    assert.deepEqual(account.staffPortals({ municipalRoles: [] }), [])
+    assert.deepEqual(account.staffPortals({ systemAdmin: true, municipalRoles: [] }), ['admin'])
+    assert.deepEqual(account.staffPortals({ systemAdmin: false, municipalRoles: [
+      { role: 'worker', municipalityId: municipality }, { role: 'worker', municipalityId: key },
+    ] }), ['worker'])
+    assert.deepEqual(account.staffPortals({ systemAdmin: true, municipalRoles: [
+      { role: 'worker', municipalityId: municipality }, { role: 'municipal', municipalityId: key },
+    ] }), ['admin', 'municipal', 'worker'])
+  })
+
   await t.test('La revisión exige descripción y categoría y vuelve a comprobar límites de evidencias', () => {
     assert.deepEqual(descriptionErrors(' ', '  ', ''), {
       title: 'Escribe un título para el reporte.', description: 'Describe el problema.', category: 'Selecciona una categoría.',
