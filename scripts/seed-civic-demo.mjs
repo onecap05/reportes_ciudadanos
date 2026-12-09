@@ -69,7 +69,7 @@ export async function request(path, { method = 'GET', token, body, key, statuses
     await response.body?.cancel()
     throw Error(method + ' ' + path + ' respondió HTTP ' + response.status)
   }
-  const data = response.status === 204 || response.status === 404 ? undefined
+  const data = response.status === 204 || response.status >= 400 ? undefined
     : binary ? await response.arrayBuffer() : await response.json()
   return { status: response.status, data }
 }
@@ -83,14 +83,34 @@ export async function diagnose(plan, tokens, call = request) {
   for (const service of ['identity','incidents','geo','community','notifications']) await get(call, '/api/' + service + '/health')
   const actors = {}
   const scopes = {}
-  for (const [name, token] of Object.entries(tokens)) {
+  for (const [name, credential] of Object.entries(tokens)) {
     const city = cities.find(item => name === item.key + 'Manager' || name === item.key + 'Worker')
     if (!city && name !== 'citizen' && name !== 'community') throw Error('Actor desconocido.')
-    const me = await get(call, '/api/identity/me', token)
+    const token = credential.trim()
+    const fail = reason => { throw Error(name + ': ' + reason) }
+    if (!token || /\s/.test(token)) fail('pega únicamente el access token, sin el prefijo Bearer.')
+    let response
+    try {
+      response = await call('/api/identity/me', { token, statuses: [200, 401, 403] })
+    } catch {
+      fail('Identity no pudo consultar el perfil. Comprueba que el servicio esté disponible.')
+    }
+    if (response.status === 401) fail('Identity rechazó la sesión o el perfil. Puede ser un token inválido o vencido, una sesión revocada, una cuenta inactiva o un correo sin verificar.')
+    if (response.status === 403) fail('Identity denegó el acceso al perfil.')
+    const me = response.data
     const role = name.endsWith('Manager') ? 'municipal' : 'worker'
-    if (!me.id || !me.emailVerified || me.systemAdmin ||
-      (city ? !me.roles?.some(item => item.municipalityId === city.id && item.role === role) : me.roles?.length !== 0)) {
-      throw Error('La cuenta dedicada no cumple las condiciones para ' + name)
+    if (!me?.id) fail('el perfil de Identity no contiene un identificador de usuario.')
+    if (me.emailVerified !== true) fail('el perfil no confirma la verificación del correo.')
+    if (me.systemAdmin === true) fail('el generador requiere una cuenta dedicada sin el rol system_admin.')
+    if (!Array.isArray(me.municipalRoles)) fail('el perfil no incluye la lista municipalRoles del contrato de Identity.')
+    if (city) {
+      const assignments = me.municipalRoles.filter(item => item.role === role)
+      if (!assignments.length) fail('la cuenta no tiene una asignación activa con el rol ' + role + '.')
+      if (!assignments.some(item => item.municipalityId === city.id)) {
+        fail('la asignación activa con el rol ' + role + ' no corresponde a ' + city.name + '.')
+      }
+    } else if (me.municipalRoles.length) {
+      fail('el actor ciudadano requiere una cuenta sin asignaciones de personal.')
     }
     actors[name] = me.id
   }
@@ -341,6 +361,7 @@ function printPlan(plan, scopes) {
 
 async function main() {
   const { batch, mode, tokens } = JSON.parse(readFileSync(0, 'utf8'))
+  for (const name of Object.keys(tokens)) tokens[name] = tokens[name].trim()
   if (mode !== 'plan' && mode !== 'apply') throw Error('Usa la entrada PowerShell del generador.')
   const plan = makePlan(batch)
   const { actors, scopes } = await diagnose(plan, tokens)

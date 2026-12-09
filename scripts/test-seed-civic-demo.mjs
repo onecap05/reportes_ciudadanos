@@ -26,7 +26,7 @@ test('el diagnóstico permanece en lectura y rechaza territorio y actores incomp
   const plan = makePlan('PRUEBA-01')
   function simulate({ mismatch = false, privileged = false } = {}) {
     return async (path, { method, body } = {}) => {
-      if (path === '/api/identity/me') return { data: { id: 'actor', emailVerified: true, roles: [], systemAdmin: privileged } }
+      if (path === '/api/identity/me') return { status: 200, data: { id: 'actor', emailVerified: true, municipalRoles: [], systemAdmin: privileged } }
       if (path.endsWith('/health')) return { data: {} }
       if (path.startsWith('/api/geo/municipalities/')) return { data: { id: path.split('/').at(-1), isActive: true } }
       assert.equal(path, '/api/geo/locations/validate')
@@ -38,8 +38,27 @@ test('el diagnóstico permanece en lectura y rechaza territorio y actores incomp
   const accepted = await diagnose(plan, { citizen: 'sesion' }, simulate())
   assert.deepEqual(accepted.actors, { citizen: 'actor' })
   await assert.rejects(diagnose(plan, {}, simulate({ mismatch: true })), /punto interior/)
-  await assert.rejects(diagnose(plan, { citizen: 'sesion' }, simulate({ privileged: true })), /condiciones/)
+  await assert.rejects(diagnose(plan, { citizen: 'sesion' }, simulate({ privileged: true })), /system_admin/)
   await assert.rejects(diagnose(plan, { citizen: 'sesion', community: 'sesion' }, simulate()), /distinto/)
+})
+
+test('Identity expone municipalRoles y el diagnóstico distingue sesión, correo, rol y municipio', async () => {
+  const [xalapa, coatepec] = cities
+  const profile = { id: 'actor', emailVerified: true, systemAdmin: false,
+    municipalRoles: [{ municipalityId: xalapa.id, role: 'municipal' }] }
+  const check = (data, status = 200, token = 'sesion') => diagnose([], { xalapaManager: token }, async path => {
+    if (path === '/api/identity/me') return { status, data }
+    return { data: { id: path.split('/').at(-1), isActive: true } }
+  })
+  assert.equal((await check(profile)).actors.xalapaManager, 'actor')
+  await assert.rejects(check(undefined, 401), /rechazó la sesión/)
+  await assert.rejects(check(undefined, 403), /denegó el acceso/)
+  await assert.rejects(check(profile, 200, 'Bearer sesion'), /sin el prefijo Bearer/)
+  await assert.rejects(check({ ...profile, id: undefined }), /identificador/)
+  await assert.rejects(check({ ...profile, emailVerified: false }), /verificación del correo/)
+  await assert.rejects(check({ ...profile, municipalRoles: undefined, roles: [] }), /lista municipalRoles/)
+  await assert.rejects(check({ ...profile, municipalRoles: [{ municipalityId: xalapa.id, role: 'worker' }] }), /no tiene.*rol municipal/)
+  await assert.rejects(check({ ...profile, municipalRoles: [{ municipalityId: coatepec.id, role: 'municipal' }] }), /no corresponde a Xalapa/)
 })
 
 test('un reintento consulta el reporte y su evidencia sin volver a escribir', async () => {
