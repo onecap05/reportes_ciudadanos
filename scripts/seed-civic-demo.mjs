@@ -115,6 +115,12 @@ const post = (call, path, token, body, statuses, key) => call(path, { method: 'P
 const municipal = city => api + '/municipalities/' + city.id
 const workerPath = city => api + '/worker/municipalities/' + city.id
 
+function responseArray(body, field, path) {
+  const rows = body?.[field]
+  if (!Array.isArray(rows)) throw Error('Respuesta incompatible de ' + path + ': se esperaba una lista en ' + field + '.')
+  return rows
+}
+
 export async function diagnose(plan, tokens, call = request) {
   for (const service of ['identity','incidents','geo','community','notifications']) await get(call, '/api/' + service + '/health')
   const actors = {}
@@ -171,7 +177,7 @@ async function allPages(call, path, token, limit = 20) {
   let offset = 0
   for (let pages = 0; pages < limit; pages++) {
     const page = await get(call, path + (path.includes('?') ? '&' : '?') + 'limit=50&offset=' + offset, token)
-    rows.push(...page.items)
+    rows.push(...responseArray(page, 'items', path))
     if (page.nextOffset == null) return rows
     if (page.nextOffset <= offset) break
     offset = page.nextOffset
@@ -190,12 +196,14 @@ function assertReport(report, fixture) {
 
 async function applyEvidence(call, path, token, batch, fixture) {
   const filename = 'DEMO-' + batch + '-' + fixture.label + '.png'
-  let item = (await get(call, path, token)).find(row => row.originalName === filename)
+  const rows = responseArray(await get(call, path, token), 'items', path)
+  let item = rows.find(row => row.originalName === filename)
   if (!item) {
     const form = new FormData()
     form.set('file', new Blob([readFileSync(new URL('civic-demo-card.png', import.meta.url))], { type: 'image/png' }), filename)
     item = (await post(call, path, token, form, [200, 201])).data
   }
+  if (!item?.id) throw Error('La API no devolvió el identificador de la evidencia DEMO.')
   const result = await call(path + '/' + item.id, { token, binary: true })
   if (!result.data?.byteLength) throw Error('La evidencia DEMO no pudo leerse desde MinIO.')
   return item.id
@@ -264,15 +272,17 @@ async function itineraries(call, plan, journal, city, tokens, persist) {
       const start = { latitude: city.latitude, longitude: city.longitude }
       const { data: preview } = await post(call, path + '/preview', managerToken,
         { start, orderIds, criterion: index ? 'efficient' : 'priority' })
-      if (preview.excludedOrders?.length || preview.stops?.length !== stops.length || preview.geometry?.type !== 'LineString') {
+      if (responseArray(preview, 'excludedOrders', path + '/preview').length ||
+          responseArray(preview, 'stops', path + '/preview').length !== stops.length || preview.geometry?.type !== 'LineString') {
         console.log(city.name + ': OSRM devolvió una ruta incompleta. Queda pendiente.')
         continue
       }
       await post(call, path, managerToken, { id, preview }, [200, 201])
       route = await get(call, path + '/' + id, managerToken)
     }
-    if (route.itinerary.id !== id || route.itinerary.workerId !== journal.actors[city.key + 'Worker'] ||
-        route.preview?.stops?.length !== orderIds.length || route.preview.stops.some(stop => !orderIds.includes(stop.orderId))) {
+    const savedStops = responseArray(route.preview, 'stops', path + '/' + id)
+    if (route.itinerary?.id !== id || route.itinerary.workerId !== journal.actors[city.key + 'Worker'] ||
+        savedStops.length !== orderIds.length || savedStops.some(stop => !orderIds.includes(stop.orderId))) {
       throw Error('El itinerario existente no coincide con las órdenes DEMO esperadas.')
     }
     const entry = journal.routes[id] = { municipalityId: city.id, status: route.itinerary.state, orderIds }
@@ -348,7 +358,7 @@ async function verifyProjections(plan, journal, tokens, call) {
       let cursor = null
       for (let page = 0; page < 20; page++) {
         const result = await get(call, path + (cursor ? '&after=' + encodeURIComponent(cursor) : ''))
-        publicRows.push(...result.items)
+        publicRows.push(...responseArray(result, 'items', path))
         cursor = result.nextCursor
         if (!cursor) break
       }
@@ -375,7 +385,8 @@ async function verifyProjections(plan, journal, tokens, call) {
     }
     console.log(JSON.stringify({ municipio: city.name, visiblesDelLote: visible.length,
       esperadosPublicos: entries.filter(entry => publicStates.has(entry.status)).length,
-      clustersMunicipales: cluster.clusters.length, hotspotsMunicipales: hotspots.hotspots.length, nivelesDelLote: priorities }))
+      clustersMunicipales: responseArray(cluster, 'clusters', spatial + 'clusters').length,
+      hotspotsMunicipales: responseArray(hotspots, 'hotspots', spatial + 'hotspots').length, nivelesDelLote: priorities }))
   }
 }
 

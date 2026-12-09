@@ -83,23 +83,19 @@ test('Identity expone municipalRoles y el diagnóstico distingue sesión, correo
   await assert.rejects(check({ ...profile, municipalRoles: [{ municipalityId: coatepec.id, role: 'municipal' }] }), /no corresponde a Xalapa/)
 })
 
-test('un reintento consulta el reporte y su evidencia sin volver a escribir', async () => {
+test('reanuda el reporte ya creado, lee { items } y sube la evidencia una sola vez', async () => {
   const [fixture] = makePlan('PRUEBA-01')
   const report = { ...fixture.payload, id: 'report-id', incidentId: 'incident-id', municipalityId: fixture.city.id,
     status: 'Pending', folio: 'folio' }
   const metadata = { id: 'evidence-id', originalName: 'DEMO-PRUEBA-01-xalapa-01.png' }
-  const journal = { batch: 'PRUEBA-01', actors: { citizen: 'citizen-id' }, reports: {}, routes: {} }
+  const journal = { batch: 'PRUEBA-01', actors: { citizen: 'citizen-id' },
+    reports: { [fixture.label]: { reportId: report.id, incidentId: report.incidentId, status: 'Pending' } }, routes: {} }
   let evidence
   let writes = 0
   const call = async (path, { token, method, body, key, binary } = {}) => {
     assert.equal(token, 'sesion')
     if (method === 'POST') {
       writes++
-      if (path === '/api/incidents/reports') {
-        assert.equal(key, keyFor('PRUEBA-01', fixture.label))
-        assert.deepEqual(body, fixture.payload)
-        return { data: report }
-      }
       assert.equal(path, '/api/incidents/reports/report-id/evidence')
       assert.equal(body.get('file').name, metadata.originalName)
       assert.deepEqual(new Uint8Array(await body.get('file').arrayBuffer()).slice(0, 4), Uint8Array.of(137, 80, 78, 71))
@@ -107,11 +103,28 @@ test('un reintento consulta el reporte y su evidencia sin volver a escribir', as
       return { data: evidence }
     }
     if (binary) return { data: new ArrayBuffer(100) }
-    return { data: path.endsWith('/evidence') ? evidence ? [evidence] : [] : report }
+    return { data: path.endsWith('/evidence') ? { items: evidence ? [evidence] : [] } : report }
   }
   for (let run = 0; run < 2; run++) await applyPlan([fixture], journal, { citizen: 'sesion' }, () => {}, call)
-  assert.equal(writes, 2)
+  assert.equal(writes, 1)
   assert.equal(journal.reports[fixture.label].evidenceId, metadata.id)
+})
+
+test('una lista de evidencias con estructura inesperada bloquea la subida e identifica el contrato', async () => {
+  const [fixture] = makePlan('PRUEBA-01')
+  const journal = { batch: 'PRUEBA-01', actors: {}, reports: {}, routes: {} }
+  const call = async (path, options) => {
+    if (path === '/api/incidents/reports') {
+      assert.equal(options.key, keyFor(journal.batch, fixture.label))
+      return { data: { ...fixture.payload, id: 'report-id', incidentId: 'incident-id',
+        municipalityId: fixture.city.id, status: 'Pending' } }
+    }
+    assert.equal(options.method, undefined)
+    return { data: { unexpected: [] } }
+  }
+  await assert.rejects(applyPlan([fixture], journal, { citizen: 'sesion' }, () => {}, call),
+    /\/reports\/report-id\/evidence: se esperaba una lista en items/)
+  assert.equal(journal.reports[fixture.label].reportId, 'report-id')
 })
 
 test('la resolución pasa por revisión, asignación, avance, finalización y resolución administrativa', async () => {
