@@ -47,13 +47,23 @@ esac
 
 if ($Apply -and 'citizen' -notin $Actors) { throw 'Para aplicar, selecciona el actor citizen dedicado a DEMO.' }
 $before = Get-SeedDeployment
-$inputData = @{ batch = $Batch.ToUpperInvariant(); tokens = @{}; mode = 'plan' }
+$inputData = @{ batch = $Batch.ToUpperInvariant(); sessions = @{}; mode = 'plan' }
 $engine = Join-Path $PSScriptRoot 'seed-civic-demo.mjs'
+$previousEncoding = $OutputEncoding
+$OutputEncoding = [Text.UTF8Encoding]::new($false)
 try {
     foreach ($actor in $Actors | Select-Object -Unique) {
-        $secret = Read-Host "Token Bearer vigente de la cuenta de prueba ($actor)" -AsSecureString
+        $email = Read-Host "Correo de la cuenta dedicada ($actor)"
+        $secret = Read-Host "Contraseña de la cuenta dedicada ($actor)" -AsSecureString
         $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
-        try { $inputData.tokens[$actor] = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
+        try {
+            $inputData.sessions[$actor] = @{
+                mode = 'login'; actor = $actor
+                credentials = @{ email = $email.Trim(); password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
+            } | ConvertTo-Json -Depth 4 -Compress | node $engine
+            if ($LASTEXITCODE -ne 0) { throw "Falló el inicio de sesión para $actor." }
+            $inputData.sessions[$actor] = $inputData.sessions[$actor] | ConvertFrom-Json
+        }
         finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer); $secret.Dispose() }
     }
     $inputData | ConvertTo-Json -Depth 4 -Compress | node $engine
@@ -67,5 +77,6 @@ try {
     $inputData | ConvertTo-Json -Depth 4 -Compress | node $engine
     if ($LASTEXITCODE -ne 0) { throw 'El lote no finalizó. Consulta el inventario y vuelve a usar el mismo identificador.' }
 } finally {
-    $inputData.tokens.Clear()
+    $inputData.sessions.Clear()
+    $OutputEncoding = $previousEncoding
 }

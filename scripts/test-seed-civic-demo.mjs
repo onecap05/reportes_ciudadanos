@@ -1,6 +1,28 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyPlan, cities, diagnose, keyFor, makePlan } from './seed-civic-demo.mjs'
+import { applyPlan, browserGrant, cities, diagnose, keyFor, makePlan } from './seed-civic-demo.mjs'
+
+test('login local y renovación por cookie rotada, sin incluir contraseña al renovar', async () => {
+  const response = (cookie, userId = 'u') => new Response(JSON.stringify({
+    accessToken: 'access', userId, sessionId: 'session', expiresIn: 900,
+  }), { headers: { 'Set-Cookie': 'urbango_refresh=' + cookie + '; HttpOnly' } })
+  const login = await browserGrant('citizen', 'login', { email: 'example@example.test', password: 'fixture' }, async (url, options) => {
+    assert.equal(url, 'http://127.0.0.1:8080/api/identity/browser/login')
+    assert.equal(options.redirect, 'error')
+    assert.equal(options.headers['X-UrbanGo-Browser'], '1')
+    assert.equal(JSON.parse(options.body).password, 'fixture')
+    return response('one')
+  })
+  const refresh = await browserGrant('citizen', 'refresh', login, async (url, options) => {
+    assert.ok(url.endsWith('/browser/refresh'))
+    assert.equal(options.headers.Cookie, 'urbango_refresh=one')
+    assert.equal(options.body, undefined)
+    return response('two')
+  })
+  assert.equal(refresh.cookie, 'urbango_refresh=two')
+  await assert.rejects(browserGrant('citizen', 'refresh', refresh, async () => response('three', 'other')), /sesión distinta/)
+  await assert.rejects(browserGrant('citizen', 'login', {}, async () => new Response(null, { status: 401 })), /rechazó el inicio/)
+})
 
 test('lote reproducible y etiquetado, con cinco estados y seis categorías por municipio', () => {
   const plan = makePlan('PRUEBA-01')

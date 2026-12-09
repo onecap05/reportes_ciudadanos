@@ -7,6 +7,42 @@ import { fileURLToPath } from 'node:url'
 const gateway = 'http://127.0.0.1:8080'
 const api = '/api/incidents'
 const reports = api + '/reports'
+
+export async function browserGrant(actor, action, input, send = fetch) {
+  let response
+  const headers = { Origin: 'http://127.0.0.1:5173', 'X-UrbanGo-Browser': '1' }
+  if (action === 'refresh') headers.Cookie = input.cookie
+  else headers['Content-Type'] = 'application/json'
+  try {
+    response = await send(gateway + '/api/identity/browser/' + action, {
+      method: 'POST', headers, redirect: 'error', signal: AbortSignal.timeout(18000),
+      body: action === 'login' ? JSON.stringify(input) : undefined,
+    })
+  } catch {
+    throw Error(actor + ': Identity no está disponible.')
+  }
+  if (!response.ok) {
+    await response.body?.cancel()
+    const reason = {
+      401: action === 'login' ? 'Identity rechazó el inicio de sesión. Revisa las credenciales y que la cuenta esté activa y verificada.'
+        : 'La sesión ya no puede renovarse. Vuelve a ejecutar el diagnóstico.',
+      403: 'Identity rechazó el origen local de la sesión.',
+      429: 'Identity limitó los intentos. Espera antes de reintentar.',
+    }[response.status] ?? 'Identity devolvió HTTP ' + response.status + '.'
+    throw Error(actor + ': ' + reason)
+  }
+  const data = await response.json().catch(() => null)
+  const cookie = response.headers.getSetCookie().map(value => value.split(';', 1)[0])
+    .find(value => /^urbango_refresh=[^;\s]+$/.test(value))
+  if (!cookie || !data?.accessToken || !data.userId || !data.sessionId || !(data.expiresIn > 0)) {
+    throw Error(actor + ': Identity devolvió una sesión incompleta.')
+  }
+  if (action === 'refresh' && (data.userId !== input.userId || data.sessionId !== input.sessionId)) {
+    throw Error(actor + ': Identity devolvió una sesión distinta al renovar.')
+  }
+  return { accessToken: data.accessToken, userId: data.userId, sessionId: data.sessionId,
+    expiresAt: Date.now() + data.expiresIn * 1000, cookie }
+}
 export const cities = [
   { key: 'xalapa', name: 'Xalapa', code: '30087', id: '758e8050-dd8a-4d87-b831-8a690b2cbe8c', latitude: 19.52745, longitude: -96.92330 },
   { key: 'coatepec', name: 'Coatepec', code: '30038', id: '7ae8b850-8739-430e-b72e-622007b66c8b', latitude: 19.45254, longitude: -96.96161 },
@@ -360,20 +396,46 @@ function printPlan(plan, scopes) {
 }
 
 async function main() {
-  const { batch, mode, tokens } = JSON.parse(readFileSync(0, 'utf8'))
+  const { batch, mode, tokens = {}, sessions = {}, actor, credentials } = JSON.parse(readFileSync(0, 'utf8'))
+  if (mode === 'login') {
+    console.log(JSON.stringify(await browserGrant(actor, 'login', credentials)))
+    return
+  }
   for (const name of Object.keys(tokens)) tokens[name] = tokens[name].trim()
   if (mode !== 'plan' && mode !== 'apply') throw Error('Usa la entrada PowerShell del generador.')
   const plan = makePlan(batch)
-  const { actors, scopes } = await diagnose(plan, tokens)
+  for (const [name, session] of Object.entries(sessions)) tokens[name] = session.accessToken
+  const names = new Map(Object.entries(tokens).map(([name, token]) => [token, name]))
+  const call = async (path, options = {}) => {
+    const name = names.get(options.token)
+    let session = sessions[name]
+    if (!session || mode === 'plan') return request(path, options)
+    if (session.expiresAt <= Date.now() + 30000) {
+      session = sessions[name] = await browserGrant(name, 'refresh', session)
+    }
+    return request(path, { ...options, token: session.accessToken })
+  }
+  const { actors, scopes } = await diagnose(plan, tokens, call)
+  const folder = fileURLToPath(new URL('../secrets/local-demo/', import.meta.url))
+  const inventory = resolve(folder, batch + '.json')
   if (mode === 'plan') {
     printPlan(plan, scopes)
+    if (existsSync(inventory)) {
+      const previous = JSON.parse(readFileSync(inventory, 'utf8'))
+      for (const [role, id] of Object.entries(actors)) {
+        if (previous.actors[role] && previous.actors[role] !== id) throw Error('El inventario pertenece a otra cuenta para ' + role)
+      }
+      console.log('Reportes registrados en el inventario del lote: ' + Object.keys(previous.reports).length)
+    }
+    if (tokens.citizen) {
+      const own = await allPages(call, reports, tokens.citizen)
+      console.log('Reportes del lote encontrados en Incident: ' + own.filter(row => row.title.startsWith('[DEMO ' + batch + ' ')).length)
+    }
     console.log(`${plan.length} reportes previstos. Diagnóstico de solo lectura; 0 registros creados.`)
     return
   }
   if (!actors.citizen) throw Error('Falta la cuenta ciudadana dedicada.')
-  const folder = fileURLToPath(new URL('../secrets/local-demo/', import.meta.url))
   mkdirSync(folder, { recursive: true })
-  const inventory = resolve(folder, batch + '.json')
   const lock = inventory + '.lock'
   const fd = openSync(lock, 'wx')
   try {
@@ -390,14 +452,14 @@ async function main() {
       renameSync(inventory + '.tmp', inventory)
     }
     persist()
-    await applyPlan(plan, journal, tokens, persist)
+    await applyPlan(plan, journal, tokens, persist, call)
     const results = Object.values(journal.reports)
     const states = Object.fromEntries([...new Set(results.map(row => row.status))]
       .map(state => [state, results.filter(row => row.status === state).length]))
     console.log(JSON.stringify({ reportes: results.length, estados: states,
       evidencias: results.filter(row => row.evidenceId).length, ordenes: results.filter(row => row.orderId).length,
       itinerarios: Object.values(journal.routes).map(route => route.status), inventario: inventory }))
-    await verifyProjections(plan, journal, tokens, request)
+    await verifyProjections(plan, journal, tokens, call)
   } finally {
     closeSync(fd)
     unlinkSync(lock)

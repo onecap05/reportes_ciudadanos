@@ -15,17 +15,15 @@ Requiere PowerShell 5.1 o posterior, Node.js 22 o posterior y el Docker Compose 
 node --test scripts/test-seed-civic-demo.mjs
 ```
 
-Cuando exista autorización expresa, inicia sesión con cuentas dedicadas. Usa el access token **vigente** que Identity devuelve a la sesión autenticada, consultado localmente en Network de las herramientas del navegador. Pégalo solo en la solicitud oculta de PowerShell. Conserva el token dentro del equipo y fuera de comandos, documentación y capturas. El token del autor debe pertenecer a un ciudadano verificado sin roles de personal. Si quieres registrar confirmaciones, usa otro ciudadano verificado. El token de un administrador general queda fuera del generador.
+Cuando exista autorización expresa, ejecuta el comando único para el ciudadano, encargado y trabajador de Xalapa. PowerShell solicita el correo y la contraseña de cada cuenta dedicada. La contraseña se introduce en un campo oculto. El script usa el inicio de sesión de Identity y renueva el acceso con su cookie de sesión. Las credenciales y los tokens permanecen en memoria durante la ejecución.
 
 ```powershell
-$demoActors = 'citizen','xalapaManager','xalapaWorker'
-.\scripts\seed-civic-demo.ps1 -Batch CIVICO-01 -Actors $demoActors
-.\scripts\seed-civic-demo.ps1 -Batch CIVICO-01 -Actors $demoActors -Apply
+.\scripts\run-demo-local.ps1 -Batch CIVICO-01
 ```
 
-El segundo comando con `-Apply` muestra el plan y pide escribir `APLICAR CIVICO-01`. Si hay cuentas dedicadas y autorizadas, agrega `community`, `coatepecManager` y `coatepecWorker` a la lista de actores. En un municipio con encargado pero sin trabajador, el script puede avanzar a InReview. El acceso ADMIN queda disponible mediante la cuenta dedicada aprovisionada independientemente.
+El comando muestra el plan y pide escribir `APLICAR CIVICO-01`. Para validar las cuentas sin aplicar el lote, ejecuta `.\scripts\seed-civic-demo.ps1 -Batch CIVICO-01 -Actors citizen,xalapaManager,xalapaWorker`. Ese diagnóstico inicia sesiones reales y deja intactos los reportes. Si hay cuentas dedicadas y autorizadas para `community`, `coatepecManager` y `coatepecWorker`, puedes incluirlas mediante `-Actors` en el script base. El autor debe ser un ciudadano verificado sin roles de personal. Las confirmaciones requieren otro ciudadano verificado.
 
-Al recuperar una ejecución interrumpida, conserva el identificador de lote, el inventario y las cuentas dedicadas. Solicita tokens vigentes si expiraron. Incident deduplica la creación de reportes y las actividades de trabajo mediante claves deterministas. El script consulta evidencias, órdenes e itinerarios existentes antes de repetir operaciones y usa las revisiones que devuelve el servidor. El inventario local `secrets/local-demo/<lote>.json` registra las cuentas por UUID, folios, identificadores de reportes, incidentes, órdenes, archivos, itinerarios y último estado observado. Git ignora el directorio. Si un cierre abrupto deja el archivo `.lock`, quítalo únicamente tras comprobar que el proceso ya terminó. Conserva el inventario para reintentar y para retirar el lote.
+Al recuperar una ejecución interrumpida, vuelve a ejecutar el comando con el mismo lote, inventario y cuentas dedicadas. Incident deduplica la creación de reportes y las actividades de trabajo mediante claves deterministas. El script consulta evidencias, órdenes e itinerarios existentes antes de repetir operaciones y usa las revisiones que devuelve el servidor. El inventario local `secrets/local-demo/<lote>.json` registra las cuentas por UUID, folios, identificadores de reportes, incidentes, órdenes, archivos, itinerarios y último estado observado. Git ignora el directorio. Si un cierre abrupto deja el archivo `.lock`, quítalo únicamente tras comprobar que el proceso ya terminó. Conserva el inventario para reintentar y para retirar el lote.
 
 ## Comprobar el lote
 
