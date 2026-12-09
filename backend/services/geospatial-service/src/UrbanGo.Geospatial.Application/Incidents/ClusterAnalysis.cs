@@ -4,12 +4,12 @@ using UrbanGo.Geospatial.Domain.Incidents;
 namespace UrbanGo.Geospatial.Application.Incidents;
 
 public sealed record ClusterQuery(Guid MunicipalityId, string? CategoryCode, string? Status,
-    DateTimeOffset From, DateTimeOffset To, double EpsMeters, int MinPoints);
+    DateTimeOffset From, DateTimeOffset To, double EpsMeters, int MinPoints, bool Operational = false);
 
 public sealed record ClusterGroup(int ClusterId, Guid MunicipalityId, int IncidentCount, double Longitude,
     double Latitude, Geometry Footprint, double ApproximateAreaSquareMeters,
     IReadOnlyDictionary<string, int> CategoryCounts, IReadOnlyDictionary<string, int> StatusCounts,
-    ClusterAge AgeDays)
+    ClusterAge AgeDays, IReadOnlyList<Guid> IncidentIds)
 {
     public double IncidentsPerSquareKilometer => IncidentCount * 1_000_000d / ApproximateAreaSquareMeters;
 }

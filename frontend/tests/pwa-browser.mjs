@@ -1,0 +1,426 @@
+// Production build, real Chrome network emulation and IndexedDB, local HTTP fixture for API failures.
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { extname, join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const workerMode = process.argv.includes('--worker')
+let owner = workerMode ? 'test-worker' : 'test-citizen'
+const municipality = 'xalapa-test'
+const planId = 'plan-xalapa'
+const fixtureOrders = new Map()
+const receipts = new Map()
+const workRequests = []
+const time = '2026-12-08T08:00:00Z'
+let visiblePlan = true
+let allowWorker = true
+function fixtureOrder(id) {
+  return {
+    id, incidentId: 'incident-' + id, municipalityId: municipality, workerId: 'test-worker', assignedBy: 'manager',
+    status: 'Assigned', assignedAt: time, startedAt: null, finishedAt: null, updatedAt: time, progress: 0, revision: 1,
+  }
+}
+fixtureOrders.set('order-active', fixtureOrder('order-active'))
+fixtureOrders.set('order-cancelled', fixtureOrder('order-cancelled'))
+fixtureOrders.set('order-reassigned', fixtureOrder('order-reassigned'))
+const workerRoles = () => workerMode && allowWorker && owner === 'test-worker' ? [{ municipalityId: municipality, role: 'worker' }] : []
+const submissions = []
+const uploads = []
+const profile = await mkdtemp(join(tmpdir(), 'urbango-pwa-'))
+const server = createServer(async (req, res) => {
+  const path = new URL(req.url, 'http://localhost').pathname
+  const json = (body, status = 200) =>
+    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
+  async function body() {
+    const parts = []
+    for await (const part of req) parts.push(part)
+    return Buffer.concat(parts)
+  }
+  if (path === '/api/identity/browser/refresh') return owner
+    ? json({ accessToken: 'test-grant', expiresIn: 3600, userId: owner, sessionId: 'test-session' }) : json({}, 401)
+  if (path === '/api/identity/me') return json({ id: owner, emailVerified: true, name: 'Cuenta', surname: 'Prueba', municipalRoles: workerRoles() })
+  if (path === '/api/identity/municipalities/' + municipality + '/access') return workerRoles().length
+    ? json({ municipalityId: municipality, roles: workerRoles() }) : json({}, 403)
+  if (path.startsWith('/api/incidents/worker/municipalities/')) {
+    const [, scope, resource, id, action] = /municipalities\/([^/]+)\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?/.exec(path)
+    if (scope !== municipality || !workerRoles().length) return json({}, 403)
+    if (resource === 'routes') {
+      const itinerary = { id: planId, municipalityId: municipality, workerId: owner, createdAt: time, publishedAt: time,
+        state: 'Published', revision: 2 }
+      if (!id) return json({ items: visiblePlan ? [itinerary] : [], nextOffset: null })
+      if (!visiblePlan || id !== planId) return json({}, 404)
+      const point = { latitude: 19.54, longitude: -96.92 }
+      return json({ itinerary, needsReview: false, currentOrders: [{ orderId: 'order-active', incidentId: 'incident-order-active',
+        categoryCode: 'pothole', status: 'Assigned' }], preview: { municipalityId: municipality, workerId: owner,
+        start: point, end: null, criterion: 'efficient', calculatedAt: time, status: 'complete', fixedOrder: false, warnings: [],
+        excludedOrders: [], legs: [{ distanceMeters: 200, travelDurationSeconds: 50 }], totalDistanceMeters: 200, travelDurationSeconds: 50,
+        geometry: { type: 'LineString', coordinates: [[-96.93, 19.54], [-96.92, 19.54]] },
+        stops: [{ sequence: 1, orderId: 'order-active', incidentId: 'incident-order-active', orderStatus: 'Assigned', position: point }],
+      } })
+    }
+    if (!id || id === 'history') return json({ items: id ? [] : [...fixtureOrders.values()], nextOffset: null })
+    const order = fixtureOrders.get(id)
+    if (!order) return json({}, 404)
+    if (req.method === 'GET' && action) return json({ items: [], nextOffset: null })
+    if (req.method === 'GET') return json({ order, incident: { id: order.incidentId, municipalityId: municipality, categoryCode: 'pothole',
+      status: order.status, latitude: 19.54, longitude: -96.92, createdAt: time, updatedAt: time, revision: 1 },
+      problem: { description: 'Bache con indicaciones para atención', address: { street: 'Calle de prueba' } },
+      latestObservation: 'Revisar acceso de peatones' })
+    const input = JSON.parse(await body())
+    const operation = req.headers['idempotency-key']
+    workRequests.push({ operation, id, action, input })
+    if (receipts.has(operation)) return json(order)
+    if (order.revision !== input.revision || order.status === 'Cancelled') return json({ title: 'Revisión distinta' }, 409)
+    order.status = action === 'complete' ? 'Completed' : 'InProgress'
+    order.progress = action === 'complete' ? 100 : action === 'progress' ? input.progress : order.progress
+    order.revision++
+    receipts.set(operation, input)
+    if (receipts.size === 1) {
+      res.writeHead(200, { 'content-type': 'application/json', 'content-length': 1000 })
+      res.write('{"id":')
+      await delay(80)
+      return res.destroy()
+    }
+    return json(order)
+  }
+  if (path.endsWith('/location')) return json({ municipalityId: 'xalapa-test', addressStatus: 'not_configured', address: null })
+  if (path.endsWith('/duplicate-candidates')) return json({ candidates: [] })
+  if (path.endsWith('/suggestions')) return json({ suggestions: [] })
+  if (path === '/api/geo/municipalities') return json([{ id: 'xalapa-test', name: 'Xalapa', isActive: true }])
+  if (path === '/api/incidents/reports' && req.method === 'POST') {
+    const input = JSON.parse(await body())
+    submissions.push({ key: req.headers['idempotency-key'], input, owner })
+    if (submissions.length === 1) {
+      // A truncated receipt prevents the browser from transparently replaying an unused connection.
+      res.writeHead(201, { 'content-type': 'application/json', 'content-length': 1000 })
+      res.write('{"id":')
+      await delay(80)
+      return res.destroy()
+    }
+    return json({ ...input, id: 'report-fixture', folio: 'FOLIO-PRUEBA-PWA', status: 'Pending' }, 201)
+  }
+  if (path === '/api/incidents/reports/report-fixture/evidence') {
+    uploads.push(/filename="([^"]+)"/.exec((await body()).toString('latin1'))?.[1])
+    return uploads.length === 2 ? json({}, 503) : json({ id: 'evidence-fixture' }, 201)
+  }
+  if (path.startsWith('/api/')) return json([])
+  const file = path.startsWith('/assets/') || extname(path) ? 'dist' + path : 'dist/index.html'
+  const types = { '.js': 'application/javascript', '.html': 'text/html', '.css': 'text/css', '.webmanifest': 'application/manifest+json', '.png': 'image/png' }
+  try { res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(await readFile(file)) }
+  catch { res.destroy() }
+})
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+const url = 'http://127.0.0.1:' + server.address().port
+const chromePath = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+const chrome = spawn(chromePath, ['--headless=new', '--no-first-run', '--disable-background-networking', '--disable-popup-blocking', '--enable-unsafe-swiftshader',
+  '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore', windowsHide: true })
+chrome.on('error', (error) => console.error(error.message))
+
+async function until(check, label) {
+  for (let attempt = 0; attempt < 150; attempt++) {
+    if (await check()) return
+    await delay(100)
+  }
+  throw new Error(label)
+}
+
+let socket
+let run
+try {
+  let debuggerPort
+  await until(async () => {
+    try { debuggerPort = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]; return debuggerPort }
+    catch { return false }
+  }, 'Chrome DevTools')
+  const tabs = await (await fetch('http://127.0.0.1:' + debuggerPort + '/json/list')).json()
+  socket = new WebSocket(tabs[0].webSocketDebuggerUrl)
+  await new Promise((resolve) => socket.addEventListener('open', resolve, { once: true }))
+  const pending = new Map()
+  let sequence = 0
+  socket.addEventListener('message', ({ data }) => {
+    const reply = JSON.parse(data)
+    if (!pending.has(reply.id)) return
+    const { resolve, reject } = pending.get(reply.id)
+    pending.delete(reply.id)
+    if (reply.error) reject(new Error(reply.error.message))
+    else resolve(reply.result)
+  })
+  const command = (method, params = {}) => new Promise((resolve, reject) => {
+    pending.set(++sequence, { resolve, reject })
+    socket.send(JSON.stringify({ id: sequence, method, params }))
+  })
+  run = async (expression) => {
+    const result = await command('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text)
+    return result.result?.value
+  }
+  const has = (value) => run('document.body?.innerText.includes(' + JSON.stringify(value) + ')')
+  const click = async (label) => {
+    const expression = '[...document.querySelectorAll("button")].find(e => !e.disabled && e.textContent.trim() === ' + JSON.stringify(label) + ')'
+    await until(() => run('!!(' + expression + ')'), 'Botón ' + label)
+    await run('(' + expression + ').click()')
+  }
+  const fill = (selector, value, type = 'HTMLInputElement') => run(`(() => {
+    const field = document.querySelector(${JSON.stringify(selector)})
+    Object.getOwnPropertyDescriptor(${type}.prototype, 'value').set.call(field, ${JSON.stringify(value)})
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
+  const network = (offline) => command('Network.emulateNetworkConditions',
+    { offline, latency: 0, downloadThroughput: offline ? 0 : -1, uploadThroughput: offline ? 0 : -1 })
+
+  await command('Page.enable')
+  await command('Network.enable')
+  await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+  if (workerMode) await runWorker()
+  else await runCitizen()
+
+  async function runCitizen() {
+  await command('Page.navigate', { url: url + '/ciudadano/reportar' })
+  await until(() => run('!!navigator.serviceWorker.controller && !!document.querySelector("[name=title]")'), 'Worker y formulario')
+  await network(true)
+  await until(() => run('!navigator.onLine'), 'Red deshabilitada en Chrome')
+  await command('Page.reload')
+  await delay(350)
+  await until(() => run('!!document.querySelector("[name=title]") && !!document.body.innerText.includes("Cerrar espacio local")'),
+    'Formulario abierto offline desde Cache Storage')
+  await fill('[name=title]', 'Bache guardado sin conexión')
+  await fill('textarea[name=description]', 'Hay un bache que dificulta el paso de peatones.', 'HTMLTextAreaElement')
+  await run(`(() => {
+    const field = document.querySelector('select[name=category]')
+    field.value = field.options[1].value
+    field.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
+  await click('Continuar')
+  await until(() => has('El mapa necesita conexión'), 'Ubicación sin mapa')
+  await fill('.report-location-coordinates input:first-of-type', '19.54')
+  await fill('.report-location-coordinates label:nth-child(2) input', '-96.92')
+  await click('Aplicar coordenadas')
+  await fill('.report-location-address input', 'Calle guardada')
+  await click('Continuar')
+  await until(() => run('!!document.querySelector("input[type=file]")'), 'Paso Evidencias')
+  await run('Object.defineProperty(navigator.storage, "estimate", { configurable: true, value: async () => ({ quota: 0, usage: 0 }) })')
+  await run(`(async () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 48; canvas.height = 48
+    const context = canvas.getContext('2d')
+    context.fillRect(0, 0, 48, 48)
+    const photo = await new Promise(resolve => canvas.toBlob(resolve))
+    const stream = canvas.captureStream(15)
+    const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' })
+    const video = await new Promise(resolve => {
+      const parts = []
+      recorder.ondataavailable = e => parts.push(e.data)
+      recorder.onstop = () => resolve(new Blob(parts, { type: 'video/webm' }))
+      recorder.start()
+      const frame = setInterval(() => context.fillRect(0, 0, 30, 30), 50)
+      setTimeout(() => { clearInterval(frame); recorder.stop() }, 400)
+    })
+    stream.getTracks().forEach(track => track.stop())
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([photo], 'foto-offline.png', { type: photo.type }))
+    transfer.items.add(new File([video], 'video-offline.webm', { type: video.type }))
+    const field = document.querySelector('input[type=file]')
+    field.files = transfer.files
+    field.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
+  await until(() => has('video-offline.webm'), 'Video adjunto offline')
+  await until(() => has('No hay espacio'), 'Cuota insuficiente sin confirmación falsa')
+  await run('delete navigator.storage.estimate')
+  await click('Reintentar guardado')
+  await until(() => has('Borrador guardado'), 'Guardado después de recuperar espacio')
+  await click('Continuar')
+  await click('Dejar pendiente de envío')
+  await until(() => has('Pendiente de envío. Revisa'), 'Transacción local confirmada')
+  assert.equal(submissions.length, 0)
+  const draftUrl = await run('location.href')
+  await command('Page.navigate', { url: url + '/ciudadano/borradores' })
+  await until(() => has('2 evidencias'), 'Lista offline con inventario')
+  await command('Page.navigate', { url: draftUrl })
+  await until(() => run('document.querySelector("[name=title]")?.value === "Bache guardado sin conexión"'), 'Borrador recuperado')
+  await click('Continuar')
+  await click('Continuar')
+  await until(() => has('foto-offline.png'), 'Foto y video restaurados de IndexedDB')
+  assert.ok(await has('video-offline.webm'))
+
+  await network(false)
+  await click('Comprobar sesión y conexión')
+  await until(() => run('document.querySelector("[name=title]")?.value === "Bache guardado sin conexión"'), 'Cuenta restaurada')
+  await click('Continuar')
+  await click('Continuar')
+  await click('Continuar')
+  await until(() => has('No hay coincidencias'), 'Validación territorial y búsqueda tras volver la conexión')
+  await click('Enviar reporte')
+  await until(() => has('Reintentar envío'), 'Pérdida de respuesta antes de confirmar folio')
+  await run(`new Promise(resolve => {
+    const id = new URLSearchParams(location.search).get('draft')
+    navigator.locks.request('urbango-report/test-citizen/' + id, () => new Promise(release => {
+      window.releaseTestLock = release
+      resolve()
+    }))
+  })`)
+  await click('Reintentar envío')
+  await until(() => has('otra pestaña'), 'Exclusión mutua en el envío')
+  assert.equal(submissions.length, 1)
+  await run('window.releaseTestLock()')
+  await click('Reintentar envío')
+  await until(() => has('Reintentar evidencias pendientes'), 'Folio confirmado y carga parcial')
+  assert.ok(await has('FOLIO-PRUEBA-PWA'))
+  await click('Reintentar evidencias pendientes')
+  await until(() => has('todas sus evidencias quedaron registrados'), 'Reintento de multimedia')
+  assert.equal(submissions.length, 2)
+  assert.ok(submissions[0].key)
+  assert.deepEqual(submissions[0], submissions[1])
+  assert.equal(submissions[1].input.address.street, 'Calle guardada')
+  assert.deepEqual(uploads, ['foto-offline.png', 'video-offline.webm', 'video-offline.webm'])
+  assert.ok(await run(`(async () => {
+    const cache = await caches.open((await caches.keys()).find(key => key.startsWith('urbango-shell-')))
+    return (await cache.keys()).every(req => !new URL(req.url).pathname.startsWith('/api/'))
+  })()`))
+  owner = 'other-test-citizen'
+  await command('Emulation.setDeviceMetricsOverride', { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false })
+  await run('localStorage.setItem("urbango-theme", "dark")')
+  await command('Page.navigate', { url: url + '/ciudadano/borradores' })
+  await until(() => has('Todavía no tienes borradores'), 'Borrador privado entre cuentas')
+  assert.ok(await run('!!document.querySelector(".app.dark")'))
+  assert.equal(await has('FOLIO-PRUEBA-PWA'), false)
+  owner = ''
+  await command('Page.navigate', { url: url + '/ciudadano/borradores' })
+  await until(() => run('location.pathname === "/iniciar-sesion"'), 'Sesión expirada requiere autenticación')
+  console.log('OK Chrome móvil, trabajador de servicio, red realmente deshabilitada, fotos y videos en IndexedDB, reconexión, idempotencia, carga parcial y aislamiento de cuentas.')
+  }
+
+  async function runWorker() {
+    const navigate = async (path) => { await command('Page.navigate', { url: url + path }); await delay(350) }
+    await navigate('/offline.html')
+    await run(`new Promise((resolve, reject) => {
+      localStorage.setItem('urbango-theme', 'dark')
+      const db = indexedDB.open('urbango-reports', 1)
+      db.onupgradeneeded = () => {
+        const drafts = db.result.createObjectStore('drafts', { keyPath: ['owner', 'id'] })
+        drafts.createIndex('owner', 'owner')
+        drafts.add({ owner: 'test-citizen', id: 'prior-draft', title: 'Borrador anterior' })
+        db.result.createObjectStore('files', { keyPath: ['owner', 'draftId', 'id'] })
+      }
+      db.onsuccess = () => { db.result.close(); resolve() }
+      db.onerror = reject
+    })`)
+    await navigate('/cuadrilla')
+    await until(() => run('!!navigator.serviceWorker.controller'), 'Service Worker instalado')
+    await click('Guardar mis trabajos para usar sin conexión')
+    await until(() => has('quedaron guardados'), 'Descarga confirmada por IndexedDB')
+    assert.ok(await run('!!document.querySelector(".app.dark")'))
+    await run(`(() => {
+      const put = IDBObjectStore.prototype.put
+      window.restoreWorkerPut = () => { IDBObjectStore.prototype.put = put }
+      IDBObjectStore.prototype.put = function (...args) {
+        if (this.name === 'workerOrders') throw new DOMException('Cuota agotada en la prueba', 'QuotaExceededError')
+        return put.apply(this, args)
+      }
+    })()`)
+    await click('Guardar mis trabajos para usar sin conexión')
+    await until(() => has('No hay espacio suficiente'), 'Una descarga sin espacio conserva la copia anterior')
+    await run('window.restoreWorkerPut()')
+    assert.equal(await run(`new Promise((resolve, reject) => {
+      const db = indexedDB.open('urbango-reports', 2)
+      db.onerror = reject
+      db.onsuccess = () => {
+        const read = db.result.transaction('drafts').objectStore('drafts').get(['test-citizen', 'prior-draft'])
+        read.onerror = reject
+        read.onsuccess = () => { db.result.close(); resolve(read.result.title) }
+      }
+    })`), 'Borrador anterior')
+    await network(true)
+    await until(() => run('!navigator.onLine'), 'Chrome sin conexión')
+    await navigate('/cuadrilla/ruta')
+    await until(() => has('Próxima parada según la copia: 1'), 'Itinerario y próxima parada sin conexión')
+    assert.ok(await has('El mapa necesita conexión'))
+    assert.equal(await run('!!document.querySelector("canvas")'), false)
+    await navigate('/cuadrilla/ordenes/desconocida')
+    await until(() => has('Esta orden no está disponible'), 'Orden sin descarga')
+    await navigate('/cuadrilla/ordenes/order-active')
+    await until(() => has('Calle de prueba'), 'Detalle offline')
+    await fill('textarea', 'Inicio guardado fuera de línea', 'HTMLTextAreaElement')
+    await click('Preparar inicio')
+    await until(() => has('Cambio guardado en este dispositivo'), 'Inicio persistido')
+    await fill('input[type=number]', '50')
+    await fill('textarea', 'Avance guardado fuera de línea', 'HTMLTextAreaElement')
+    await click('Guardar avance local')
+    await until(() => has('50 %'), 'Progreso proyectado')
+    await run('window.confirm = () => true')
+    await click('Preparar finalización')
+    await until(() => has('100 %'), 'Finalización proyectada')
+    await navigate('/cuadrilla/ordenes/order-cancelled')
+    await click('Preparar inicio')
+    await until(() => has('Cambio guardado en este dispositivo'), 'Otra orden en cola')
+    await navigate('/cuadrilla/ordenes/order-reassigned')
+    await click('Preparar inicio')
+    await until(() => has('Cambio guardado en este dispositivo'), 'Orden que se reasignará en cola')
+    await navigate('/cuadrilla/cambios')
+    await until(() => has('Avance guardado fuera de línea'), 'Cola persistida tras cambios de documento')
+    assert.equal(workRequests.length, 0)
+
+    fixtureOrders.get('order-cancelled').revision = 2
+    fixtureOrders.get('order-cancelled').status = 'Cancelled'
+    fixtureOrders.delete('order-reassigned')
+    visiblePlan = false
+    await network(false)
+    await click('Comprobar sesión y conexión')
+    await until(() => has('Sincronizar cambios'), 'Portal en línea')
+    await run(`new Promise(resolve => {
+      const secondTab = window.open('about:blank', 'worker-second-tab')
+      secondTab.navigator.locks.request('urbango-worker/test-worker/xalapa-test', () => new Promise(release => {
+        window.endWorkerLock = () => { release(); secondTab.close() }
+        resolve()
+      }))
+    })`)
+    await click('Sincronizar cambios')
+    await until(() => has('Otra pestaña está procesando'), 'Bloqueo real entre pestañas')
+    assert.equal(workRequests.length, 0)
+    await run('window.endWorkerLock()')
+    await click('Sincronizar cambios')
+    await until(() => has('Error recuperable') && has('Conflicto'), 'Respuesta perdida y cancelación detectadas')
+    assert.equal(workRequests.length, 1)
+    await click('Sincronizar cambios')
+    await until(() => has('3 actividades sincronizadas'), 'Tres actividades secuenciales recibidas')
+    assert.equal(receipts.size, 3)
+    assert.equal(workRequests.length, 4)
+    assert.deepEqual(workRequests[0], workRequests[1])
+    assert.deepEqual(workRequests.filter(({ id }) => id === 'order-active').map(({ action, input }) => [action, input.revision]),
+      [['start', 1], ['start', 1], ['progress', 2], ['complete', 3]])
+    assert.equal(fixtureOrders.get('order-active').status, 'Completed')
+    assert.equal(fixtureOrders.get('order-cancelled').status, 'Cancelled')
+    assert.ok(await has('La orden ya no está disponible'))
+    await network(true)
+    await navigate('/cuadrilla/ruta')
+    await until(() => has('No hay itinerarios disponibles en esta copia'), 'Se retiró el itinerario sustituido')
+    await navigate('/cuadrilla/ordenes/order-reassigned')
+    await until(() => has('Esta orden no está disponible'), 'Se retiró la copia de la orden reasignada')
+    await navigate('/cuadrilla/cambios')
+    await run('window.confirm = () => true')
+    await click('Eliminar copia local')
+    await until(() => has('Se eliminó la copia'), 'Eliminación local confirmada')
+    await network(false)
+    allowWorker = false
+    await navigate('/cuadrilla')
+    await until(() => has('Acceso no autorizado'), 'Permiso retirado')
+    owner = 'other-worker'
+    await navigate('/cuadrilla')
+    await until(() => has('Acceso no autorizado'), 'Otra cuenta sin acceso a la copia')
+    owner = ''
+    await navigate('/cuadrilla/cambios')
+    await until(() => run('location.pathname === "/iniciar-sesion"'), 'Sesión caducada requiere autenticación')
+    console.log('OK Cuadrillas en Chrome móvil: descarga, desconexión real, itinerarios, cola persistente, reintento idempotente, cancelación y retirada de acceso.')
+  }
+} catch (error) {
+  if (run) console.error(await run('document.body?.innerText').catch(() => undefined))
+  throw error
+} finally {
+  socket?.close()
+  chrome.kill()
+  server.closeAllConnections()
+  server.close()
+  await rm(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 }).catch(() => {})
+}

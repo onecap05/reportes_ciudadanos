@@ -12,8 +12,13 @@ internal static class WorkflowEndpoints
     {
         var municipal = app.MapGroup("/municipalities/{municipalityId:guid}")
             .AddEndpointFilter((context, next) => AuthorizeAsync(context, next, "municipal"));
+        municipal.MapPost("/routes/preview", RoutePlanningEndpoint.PreviewAsync);
+        municipal.MapGet("/overview", (HttpContext http, IWorkflowStore store, TimeProvider clock, CancellationToken ct) =>
+            store.OverviewAsync(Actor(http).MunicipalityId, clock.GetUtcNow(), ct));
+        municipal.MapRouteItineraries(app);
         var incidents = municipal.MapGroup("/incidents");
         incidents.MapGet("", ListIncidentsAsync);
+        incidents.MapGet("/priorities", ListPrioritiesAsync);
         incidents.MapGet("/{id:guid}", IncidentAsync);
         incidents.MapGet("/{id:guid}/reports", ReportsAsync);
         incidents.MapGet("/{id:guid}/history", HistoryAsync);
@@ -23,7 +28,7 @@ internal static class WorkflowEndpoints
         var photos = incidents.MapGroup("/{id:guid}/reports/{reportId:guid}/evidence");
         photos.MapGet("", (Guid id, Guid reportId, HttpContext http, IOperationalEvidence evidence, CancellationToken ct) =>
             ListEvidenceAsync(new EvidenceTarget.Municipal(Actor(http).MunicipalityId, id, reportId), http, evidence, ct));
-        photos.MapGet("/{evidenceId:guid}", (Guid id, Guid reportId, Guid evidenceId, HttpContext http, IOperationalEvidence evidence,
+        photos.MapMethods("/{evidenceId:guid}", ["GET", "HEAD"], (Guid id, Guid reportId, Guid evidenceId, HttpContext http, IOperationalEvidence evidence,
             CancellationToken ct) => EvidenceEndpoints.DownloadResultAsync(http, () =>
                 evidence.DownloadAsync(new EvidenceTarget.Municipal(Actor(http).MunicipalityId, id, reportId), evidenceId, ct)));
 
@@ -43,9 +48,17 @@ internal static class WorkflowEndpoints
         worker.MapPost("/{id:guid}/complete", CompleteAsync);
         worker.MapGet("/{id:guid}/evidence", (Guid id, HttpContext http, IOperationalEvidence evidence, CancellationToken ct) =>
             ListEvidenceAsync(new EvidenceTarget.Worker(Actor(http).MunicipalityId, id, Actor(http).Id), http, evidence, ct));
-        worker.MapGet("/{id:guid}/evidence/{evidenceId:guid}", (Guid id, Guid evidenceId, HttpContext http, IOperationalEvidence evidence,
+        worker.MapMethods("/{id:guid}/evidence/{evidenceId:guid}", ["GET", "HEAD"], (Guid id, Guid evidenceId, HttpContext http, IOperationalEvidence evidence,
             CancellationToken ct) => EvidenceEndpoints.DownloadResultAsync(http, () =>
                 evidence.DownloadAsync(new EvidenceTarget.Worker(Actor(http).MunicipalityId, id, Actor(http).Id), evidenceId, ct)));
+    }
+
+    private static async Task<IResult> ListPrioritiesAsync(HttpContext http, IncidentPriorities priorities, CancellationToken ct)
+    {
+        var parameters = new WorkflowParameters(http.Request.Query);
+        var filter = parameters.Priorities();
+        if (parameters.Errors.Count != 0) return Results.ValidationProblem(parameters.Errors);
+        return Results.Ok(await priorities.ListAsync(MunicipalAuthorization.Actor(http).MunicipalityId, filter, ct));
     }
 
     private static async Task<IResult> ListIncidentsAsync(HttpContext http, IWorkflowStore store, CancellationToken ct)
@@ -128,10 +141,17 @@ internal static class WorkflowEndpoints
         var errors = WorkflowParameters.MutationErrors(revision, observation);
         if (action == WorkOrderAction.Progress && (progress is null or < 0 or > 99))
             errors["progress"] = ["Envía un avance entero entre 0 y 99."];
+        Guid? operationId = null;
+        if (http.Request.Headers.TryGetValue("Idempotency-Key", out var keys))
+        {
+            if (keys.Count != 1 || !Guid.TryParse(keys[0], out var key) || key == Guid.Empty)
+                errors["idempotencyKey"] = ["Envía un UUID válido en Idempotency-Key."];
+            else operationId = key;
+        }
         if (errors.Count != 0) return Results.ValidationProblem(errors);
 
         var actor = Actor(http);
-        return Resource(await workflow.ChangeOrderAsync(actor.WorkScope, id, actor.Id, revision, action, progress, observation, ct));
+        return Resource(await workflow.ChangeOrderAsync(actor.WorkScope, id, actor.Id, revision, action, progress, observation, ct, operationId));
     }
 
     private static Task<IResult> ListEvidenceAsync(EvidenceTarget target, HttpContext http, IOperationalEvidence evidence,

@@ -5,9 +5,8 @@ namespace UrbanGo.Incident.Api.Reports;
 
 internal sealed class EvidenceImageReader(EvidenceLimits limits)
 {
-    public async Task<EvidenceImage?> ReadAsync(IFormFile file, CancellationToken cancellationToken)
+    public async Task<EvidenceImage?> ReadAsync(Stream source, string fileName, CancellationToken cancellationToken)
     {
-        await using var source = file.OpenReadStream();
         using var buffer = new MemoryStream();
         await source.CopyToAsync(buffer, cancellationToken);
         buffer.Position = 0;
@@ -36,15 +35,15 @@ internal sealed class EvidenceImageReader(EvidenceLimits limits)
         if (encoded is null || encoded.Size > limits.MaxBytes) return null;
         cancellationToken.ThrowIfCancellationRequested();
 
-        return new(SafeName(file.FileName, extension!), mime, encoded.ToArray());
+        return new(SafeName(fileName, $"foto.{extension}"), mime, encoded.ToArray());
     }
 
-    private static string SafeName(string suppliedName, string extension)
+    internal static string SafeName(string suppliedName, string fallback)
     {
         var leaf = suppliedName.Replace('\\', '/').Split('/')[^1];
         var name = string.Concat(leaf.Where(c => !char.IsControl(c) && c is not ('"' or ':' or '<' or '>' or '|' or '*' or '?')))
             .Trim().Trim('.');
-        if (name.Length == 0) return $"foto.{extension}";
+        if (name.Length == 0) return fallback;
         return name.Length <= 180 ? name : name[..180].TrimEnd();
     }
 }

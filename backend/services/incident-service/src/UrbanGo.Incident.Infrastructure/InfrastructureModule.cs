@@ -23,6 +23,9 @@ public static class InfrastructureModule
         services.AddScoped<IReportRepository, ReportRepository>();
         services.AddScoped<IReportSubmissionStore, ReportSubmissionStore>();
         services.AddScoped<IWorkflowStore, WorkflowStore>();
+        services.AddScoped<IIncidentPriorityStore, IncidentPriorityStore>();
+        services.AddScoped<IRouteOrderReader, RouteOrderReader>();
+        services.AddScoped<IRouteItineraries, RouteItineraryStore>();
         services.AddScoped<IIncidentOutbox, IncidentOutbox>();
         services.AddScoped<IncidentEvents>();
         return services;

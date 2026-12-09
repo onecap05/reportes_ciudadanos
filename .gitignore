@@ -13,4 +13,5 @@
 *.suo
 *.log
 secrets/
+/.local/osrm/
 *.tsbuildinfo

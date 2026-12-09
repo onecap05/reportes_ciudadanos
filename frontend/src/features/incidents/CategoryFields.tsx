@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Check, Construction, Plus, Sparkles } from 'lucide-react'
 import { ErrorMessage, errorText } from '../../components/ui'
 import { gateway } from '../../services/gateway'
 import { categories, type Category, type Suggestion } from '../../types/civic'
+import { reportLimits } from './reportWizardValidation'
+import { VoiceDictationField, type ReportDictation } from './VoiceDictation'
+import { citizenError } from './citizenFeedback'
 
 export function isCategory(value: string): value is Category {
   return Object.hasOwn(categories, value)
@@ -12,21 +15,31 @@ export function CategoryFields({
   category,
   onDescription,
   onCategory,
+  validation,
+  dictation,
+  suggestionsPaused = false,
+  offline = false,
 }: {
   description: string
   category: Category | ''
   onDescription: (value: string) => void
   onCategory: (value: Category | '') => void
+  validation?: { description: string; category: string }
+  dictation?: ReportDictation
+  suggestionsPaused?: boolean
+  offline?: boolean
 }) {
+  const id = useId()
   const [results, setResults] = useState<Suggestion[]>([])
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
+  const citizen = Boolean(validation)
   useEffect(() => {
     const search = description.trim()
     setResults([])
     setError('')
-    if (search.length < 3) {
+    if (offline || suggestionsPaused || search.length < 3) {
       setStatus('')
       return
     }
@@ -45,7 +58,8 @@ export function CategoryFields({
         }
       } catch (failure) {
         if (!controller.signal.aborted) {
-          setError(errorText(failure))
+          setError(citizen ? citizenError(failure, 'No pudimos consultar las sugerencias. Puedes elegir una categoría.')
+            : errorText(failure))
           setStatus('')
         }
       }
@@ -54,35 +68,45 @@ export function CategoryFields({
       clearTimeout(timer)
       controller.abort()
     }
-  }, [description, retry])
+  }, [citizen, description, retry, suggestionsPaused, offline])
 
   return (
     <>
-      <label>
-        Descripción del problema
-        <textarea
-          value={description}
-          onChange={(e) => onDescription(e.target.value)}
-          maxLength={500}
-          placeholder="Ej. Hay un bache profundo que pone en riesgo a quienes pasan por la avenida."
-        />
-        <small>{description.length}/500 caracteres</small>
-      </label>
-      {status && (
+      <VoiceDictationField field="description" value={description} dictation={dictation}>
+        <label className={validation ? 'report-text-field' : undefined}>
+          <span id={id + '-description'}>Descripción del problema {validation && <span className="report-required" aria-hidden="true">Obligatorio</span>}</span>
+          <textarea
+            name="description"
+            required={Boolean(validation)}
+            aria-labelledby={id + '-description'}
+            aria-invalid={validation?.description ? true : undefined}
+            aria-describedby={id + '-count' + (validation?.description ? ' ' + id + '-description-error' : '')}
+            value={description}
+            onChange={(e) => onDescription(e.target.value)}
+            maxLength={reportLimits.description}
+            placeholder="Ej. Hay un bache profundo que pone en riesgo a quienes pasan por la avenida."
+          />
+          <small id={id + '-count'}>{description.length}/{reportLimits.description} caracteres</small>
+        </label>
+      </VoiceDictationField>
+      {validation?.description && <p id={id + '-description-error'} className="form-error" role="alert">{validation.description}</p>}
+      {suggestionsPaused && <p className="field-status">Selecciona la categoría de tu descripción dictada.</p>}
+      {!suggestionsPaused && status && (
         <p role="status" className="field-status">
           {status}
         </p>
       )}
-      <ErrorMessage error={error} />
-      {error && (
+      {!suggestionsPaused && <ErrorMessage error={error} />}
+      {!suggestionsPaused && error && (
         <button
           className="text-action"
+          type="button"
           onClick={() => setRetry((value) => value + 1)}
         >
           Reintentar sugerencias
         </button>
       )}
-      {results.map((item) => (
+      {!suggestionsPaused && results.map((item) => (
         <div className="suggestion" key={item.code}>
           <div>
             <Sparkles />
@@ -94,6 +118,7 @@ export function CategoryFields({
           </div>
           {isCategory(item.code) && (
             <button
+              type="button"
               className={category === item.code ? 'selected' : ''}
               onClick={() => onCategory(item.code as Category)}
             >
@@ -106,8 +131,14 @@ export function CategoryFields({
       <label className="category-select">
         <Construction size={19} />
         <span>
-          Categoría
+          {validation
+            ? <span className="report-category-label">Categoría <span className="report-required" aria-hidden="true">Obligatorio</span></span>
+            : 'Categoría'}
           <select
+            name="category"
+            required={Boolean(validation)}
+            aria-invalid={validation?.category ? true : undefined}
+            aria-describedby={validation?.category ? id + '-category-error' : undefined}
             value={category}
             onChange={(event) =>
               onCategory(
@@ -124,6 +155,7 @@ export function CategoryFields({
           </select>
         </span>
       </label>
+      {validation?.category && <p id={id + '-category-error'} className="form-error" role="alert">{validation.category}</p>}
     </>
   )
 }

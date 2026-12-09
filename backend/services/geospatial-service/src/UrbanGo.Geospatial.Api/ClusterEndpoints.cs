@@ -14,6 +14,33 @@ internal static class ClusterEndpoints
             AnalyzeAsync(request, analysis, clock, false, token));
         app.MapGet("/hotspots", (HttpRequest request, ClusterAnalysis analysis, TimeProvider clock, CancellationToken token) =>
             AnalyzeAsync(request, analysis, clock, true, token));
+        app.MapGet("/internal/priority/concentration", OperationalAsync);
+    }
+
+    private static async Task<IResult> OperationalAsync(HttpContext context, InternalServiceCredential credential,
+        ClusterAnalysis analysis, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!credential.Allows(context.Request.Headers)) return Results.Unauthorized();
+
+        var input = new AnalysisInput(context.Request.Query);
+        var query = input.Read(clock.GetUtcNow());
+        if (input.Errors.Count > 0) return Results.ValidationProblem(input.Errors);
+        var snapshot = await analysis.AnalyzeAsync(query with { Operational = true }, cancellationToken);
+        if (snapshot is null) return Results.NotFound();
+        if (snapshot.ExceedsInputLimit) return InputLimit();
+
+        var hotspots = ClusterAnalysis.Hotspots(snapshot).ToDictionary(item => item.Group.ClusterId, item => item.Level);
+        return Results.Ok(new
+        {
+            query.MunicipalityId, query.From, query.To, query.EpsMeters, query.MinPoints,
+            snapshot.IsolatedIncidentIds,
+            clusters = snapshot.Clusters.Select(group => new
+            {
+                group.ClusterId, group.IncidentCount, group.IncidentIds,
+                level = hotspots.GetValueOrDefault(group.ClusterId).ToString().ToLowerInvariant()
+            })
+        });
     }
 
     private static async Task<IResult> AnalyzeAsync(HttpRequest request, ClusterAnalysis analysis, TimeProvider clock,
@@ -29,14 +56,7 @@ internal static class ClusterEndpoints
         var snapshot = await analysis.AnalyzeAsync(query, cancellationToken);
         if (snapshot is null)
             return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Municipio activo no disponible.");
-        if (snapshot.ExceedsInputLimit)
-            return Results.Problem(
-                statusCode: StatusCodes.Status422UnprocessableEntity,
-                title: "Demasiados incidentes para el análisis. Reduce el período o filtra por categoría o estado.",
-                extensions: new Dictionary<string, object?>
-                {
-                    ["reason"] = "analysis_input_limit", ["maximumIncidents"] = ClusterPolicy.MaximumInput
-                });
+        if (snapshot.ExceedsInputLimit) return InputLimit();
 
         var matchingHotspots = hotspots ? ClusterAnalysis.Hotspots(snapshot) : [];
         var visible = hotspots
@@ -69,6 +89,14 @@ internal static class ClusterEndpoints
             : Results.Json(new { parameters, metrics, clusters = items, isolatedIncidentIds = isolated },
                 GeospatialEndpoints.GeoJsonOptions);
     }
+
+    private static IResult InputLimit() => Results.Problem(
+        statusCode: StatusCodes.Status422UnprocessableEntity,
+        title: "Demasiados incidentes para el análisis. Reduce el período o filtra por categoría o estado.",
+        extensions: new Dictionary<string, object?>
+        {
+            ["reason"] = "analysis_input_limit", ["maximumIncidents"] = ClusterPolicy.MaximumInput
+        });
 
     private sealed record AnalysisMetrics(int IncidentCount, int ClusterCount, int ClusteredIncidentCount,
         int IsolatedIncidentCount,

@@ -1,11 +1,13 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { paths } from '../../app/routes'
 import { BarChart3, Bell, HardHat, Home, User } from 'lucide-react'
-import { Button, ErrorMessage, errorText } from '../../components/ui'
+import { Button, ErrorMessage } from '../../components/ui'
 import { authed, clearSession, logout, updateAccount, useAccount, type Profile as UserProfile } from '../../services/connectedAccount'
 import { NewPasswordFields, PasswordField } from './PasswordField'
 import { confirmationError, credentialError, passwordError } from './passwordPolicy'
+import { AccountField } from './AccountField'
+import { accountError, nameIssue } from './authFeedback'
 
 export function Profile() {
   const account = useAccount()
@@ -18,6 +20,9 @@ function ProfileForm({ account }: { account: UserProfile }) {
   const [surname, setSurname] = useState(account.surname)
   const [updates, setUpdates] = useState(account.updates)
   const [busy, setBusy] = useState(false)
+  const inFlight = useRef(false)
+  const [profileAttempted, setProfileAttempted] = useState(false)
+  const [passwordAttempted, setPasswordAttempted] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [feedbackArea, setFeedbackArea] = useState<'profile' | 'password' | 'logout'>('profile')
@@ -32,21 +37,36 @@ function ProfileForm({ account }: { account: UserProfile }) {
     ?? confirmationError(newPassword, confirmation)
 
   async function perform(area: 'profile' | 'password' | 'logout', action: () => Promise<void>) {
+    if (inFlight.current) return
+    inFlight.current = true
     setFeedbackArea(area)
     setBusy(true)
     setError('')
     setMessage('')
-    try { await action() } catch (failure) { setError(errorText(failure)) }
-    finally { setBusy(false) }
+    try { await action() } catch (failure) { setError(accountError(failure, area)) }
+    finally { inFlight.current = false; setBusy(false) }
+  }
+
+  function focusField(form: HTMLFormElement, name: string) {
+    const field = form.elements.namedItem(name)
+    if (field instanceof HTMLElement) field.focus()
   }
 
   function changePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || invalidPassword) return
+    if (inFlight.current) return
+    setPasswordAttempted(true)
+    if (invalidPassword) {
+      setFeedbackArea('password')
+      setError('')
+      setMessage('')
+      focusField(event.currentTarget, credentialError(currentPassword) ? 'currentPassword'
+        : samePassword || passwordError(newPassword) ? 'newPassword' : 'confirmPassword')
+      return
+    }
     void perform('password', async () => {
       await authed('/identity/change-password', 'POST', { currentPassword, newPassword })
-      clearSession()
-      navigate(paths.login, { replace: true, state: { message: 'Contraseña actualizada. Inicia sesión nuevamente.' } })
+      clearSession('password-changed')
     })
   }
 
@@ -57,7 +77,7 @@ function ProfileForm({ account }: { account: UserProfile }) {
         <Button variant="secondary" disabled={busy} onClick={() => void perform('logout', async () => {
           await logout()
           navigate(paths.login, { replace: true })
-        })}>Cerrar sesión</Button>
+        })}>{busy && feedbackArea === 'logout' ? 'Cerrando sesión…' : 'Cerrar sesión'}</Button>
       </div>
       {feedbackArea === 'logout' && <ErrorMessage error={error} />}
       <nav className="account-portals" aria-label="Accesos a tus portales">
@@ -70,8 +90,18 @@ function ProfileForm({ account }: { account: UserProfile }) {
           <Link className="btn secondary" to={paths.citizenNotes}><Bell size={18} aria-hidden="true" /> Notificaciones</Link>
         </div>
       </nav>
-      <form className="card profile-form" onSubmit={(event) => {
+      <form className="card profile-form" noValidate onSubmit={(event) => {
         event.preventDefault()
+        if (inFlight.current) return
+        setProfileAttempted(true)
+        const invalid = nameIssue('name', name) ? 'name' : nameIssue('surname', surname) ? 'surname' : ''
+        if (invalid) {
+          setFeedbackArea('profile')
+          setError('')
+          setMessage('')
+          focusField(event.currentTarget, invalid)
+          return
+        }
         void perform('profile', async () => {
           const value = await authed<UserProfile>('/identity/me', 'PUT', {
             name, surname, updates, preferredMunicipalityId: account.preferredMunicipalityId,
@@ -80,29 +110,33 @@ function ProfileForm({ account }: { account: UserProfile }) {
           setName(value.name)
           setSurname(value.surname)
           setUpdates(value.updates)
-          setMessage('Perfil guardado.')
+          setMessage('Cambios del perfil guardados.')
         })
       }}>
         <h2>Información personal</h2>
         <div className="two-cols">
-          <label>Nombre<input required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} /></label>
-          <label>Apellidos<input required maxLength={150} value={surname} onChange={(event) => setSurname(event.target.value)} /></label>
+          <AccountField label="Nombre" name="name" required maxLength={100} value={name}
+            issue={profileAttempted ? nameIssue('name', name) : ''} onChange={(event) => setName(event.target.value)} />
+          <AccountField label="Apellidos" name="surname" required maxLength={150} value={surname}
+            issue={profileAttempted ? nameIssue('surname', surname) : ''} onChange={(event) => setSurname(event.target.value)} />
         </div>
         <label>Correo electrónico<input readOnly value={account.email} /></label>
         <p>Correo verificado</p>
         <label className="check"><input type="checkbox" checked={updates} onChange={(event) => setUpdates(event.target.checked)} /> Preferencia de actualizaciones del perfil</label>
         {feedbackArea === 'profile' && <ErrorMessage error={error} />}
         {feedbackArea === 'profile' && message && <p className="account-success" role="status">{message}</p>}
-        <Button type="submit" disabled={busy}>Guardar perfil</Button>
+        <Button type="submit" disabled={busy}>{busy && feedbackArea === 'profile' ? 'Guardando perfil…' : 'Guardar perfil'}</Button>
       </form>
-      <form className="card profile-form" onSubmit={changePassword}>
+      <form className="card profile-form" noValidate onSubmit={changePassword}>
         <h2>Seguridad</h2>
         <p>Al cambiar tu contraseña se cerrarán tus sesiones.</p>
-        <PasswordField label="Contraseña actual" name="currentPassword" value={currentPassword} onChange={setCurrentPassword} autoComplete="current-password" />
-        <NewPasswordFields password={newPassword} confirmation={confirmation} onPassword={setNewPassword} onConfirmation={setConfirmation} />
-        {samePassword && <p className="form-error" role="status">La nueva contraseña debe ser diferente de la actual.</p>}
+        <PasswordField label="Contraseña actual" name="currentPassword" value={currentPassword} onChange={setCurrentPassword}
+          autoComplete="current-password" revealErrors={passwordAttempted} />
+        <NewPasswordFields password={newPassword} confirmation={confirmation} onPassword={setNewPassword}
+          onConfirmation={setConfirmation} revealErrors={passwordAttempted}
+          passwordIssue={samePassword ? 'La nueva contraseña debe ser diferente de la actual.' : undefined} />
         {feedbackArea === 'password' && <ErrorMessage error={error} />}
-        <Button type="submit" disabled={busy || Boolean(invalidPassword)}>Cambiar contraseña</Button>
+        <Button type="submit" disabled={busy}>{busy && feedbackArea === 'password' ? 'Actualizando contraseña…' : 'Cambiar contraseña'}</Button>
       </form>
     </main>
   )

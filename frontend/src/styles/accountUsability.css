@@ -39,7 +39,15 @@
 .profile-page .account-portal-main:hover { background: var(--accent-soft); }
 .profile-page > .profile-form + .profile-form { margin-top: 1rem; }
 .profile-page .profile-form .form-error { margin: 0; }
-.profile-page .account-success { color: var(--text); background: var(--success-soft); border: 1px solid var(--border); padding: .75rem; border-radius: 9px; font-size: .875rem; }
+.account-success { color: var(--text); background: var(--success-soft); border: 1px solid var(--border); padding: .75rem; border-radius: 9px; font-size: .875rem; line-height: 1.45; }
+.account-field { display: grid; gap: .35rem; min-width: 0; }
+.account-field small { color: var(--muted); font-size: .8rem; }
+.account-field input[aria-invalid="true"] { border-color: var(--danger); }
+.account-field .form-error { margin: 0; }
+:is(.auth-card, .profile-page, .incident-report-form, .report-confirmation, .citizen-report-detail, .citizen-notifications) .form-error {
+  color: color-mix(in srgb, var(--danger) 62%, var(--text));
+  overflow-wrap: anywhere;
+}
 .profile-page .two-cols > * { min-width: 0; }
 .signed-in-topbar { gap: .75rem; }
 .signed-in-topbar nav { gap: 1rem; }

@@ -92,6 +92,14 @@ try {
   const rejectedShared = await request(reportsRoute, 409, { token, body: input(shared) })
   assert.equal(rejectedShared.body.reason, 'ambiguous_territory')
   assert.equal(rejectedShared.body.matchType, 'boundary')
+  const locationRoute = reportsRoute + '/location'
+  const coordinates = ({ latitude, longitude }) => ({ latitude, longitude })
+  await request(locationRoute, 401, { body: coordinates(xalapa) })
+  await request(locationRoute, 400, { token, body: { latitude: '19.53', longitude: -96.92 } })
+  const location = await request(locationRoute, 200, { token, body: coordinates(xalapa) })
+  assert.equal(location.body.municipalityId, xalapa.municipalityId)
+  assert.ok(['suggested', 'no_address', 'not_configured', 'busy', 'unavailable'].includes(location.body.addressStatus))
+  assert.equal((await request(locationRoute, 422, { token, body: coordinates(outside) })).body.reason, 'outside_coverage')
   if (process.env.INCIDENT_TEST_OFFLINE_URL) {
     const base = process.env.INCIDENT_TEST_OFFLINE_URL.replace(/\/$/, '')
     const unavailable = await request('/reports', 503, { token, body: input(), base })
@@ -101,9 +109,14 @@ try {
   assert.equal(db('incident_db', 'SELECT count(*) FROM reports WHERE ' + reportFilter), '0')
 
   const created = []
+  const address = { street: 'Avenida Xalapa', exteriorNumber: null, neighborhood: 'Macuiltépetl',
+    postalCode: '91000', municipality: 'Municipio escrito por el ciudadano', state: 'Veracruz', reference: 'Frente a una farmacia' }
   for (const point of [xalapa, coatepec, boundary]) {
-    const response = await request(reportsRoute, 201, { token, body: input(point) })
+    const withAddress = point === xalapa
+    const response = await request(reportsRoute, 201, { token,
+      body: { ...input(point), ...(withAddress ? { address: { ...address, street: '  Avenida Xalapa  ' } } : {}) } })
     assert.equal(response.body.municipalityId, point.municipalityId)
+    assert.deepEqual(response.body.address, withAddress ? address : null)
     assert.equal(response.body.status, 'Pending')
     assert.equal(response.body.title, prefix)
     assert.equal(response.body.description, input().description)
@@ -155,7 +168,7 @@ try {
   await request(reportsRoute, 401, { token: otherToken, body: input() })
   const suggestions = await request('/api/incidents/categories/suggestions?text=se%20fue%20la%20luz', 200)
   assert.equal(suggestions.body.suggestions[0].code, 'power-outage')
-  console.log('Compose: registro, Identity, Xalapa, Coatepec, fronteras, rechazo territorial, folios concurrentes, consultas privadas y sugerencias verificados.')
+  console.log('Compose: registro, dirección por reporte, Identity, Xalapa, Coatepec, fronteras, rechazo territorial, folios concurrentes, consultas privadas y sugerencias verificados.')
 } finally {
   if (fixturesCreated) {
     try {

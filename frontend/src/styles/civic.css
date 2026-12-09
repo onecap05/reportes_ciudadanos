@@ -3537,7 +3537,7 @@ tbody tr:hover {
   background: var(--surface);
   border-top: 1px solid var(--border);
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   z-index: 5;
 }
 .worker-nav button {

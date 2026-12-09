@@ -1,4 +1,4 @@
-export type PortalRole = 'citizen' | 'municipal' | 'worker'
+export type PortalRole = 'citizen' | 'admin' | 'municipal' | 'worker'
 
 export const categories = {
   pothole: 'Bache',

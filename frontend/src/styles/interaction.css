@@ -325,6 +325,50 @@ button:disabled {
   object-fit: cover;
   border-radius: 8px;
 }
+.incident-report-form .button-row,
+.incident-workflow-controls .button-row {
+  flex-wrap: wrap;
+}
+.incident-candidate-options {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  margin-bottom: 12px;
+}
+.incident-candidate-options label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.incident-candidate-options input[type="radio"] {
+  width: auto;
+  flex: 0 0 auto;
+}
+.incident-filters {
+  flex-wrap: wrap;
+  align-items: end;
+}
+.incident-filters label,
+.incident-workflow-controls {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+.incident-evidence-list {
+  list-style: none;
+  padding: 0;
+}
+.incident-evidence-list > li {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.incident-evidence-list img {
+  object-fit: contain;
+}
 .geographic-map {
   isolation: isolate;
   background-image: none;

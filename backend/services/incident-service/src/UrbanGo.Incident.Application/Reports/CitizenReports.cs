@@ -31,6 +31,7 @@ public sealed class CitizenReports(ITerritoryValidator territory, IReportReposit
         if (errors.Count != 0)
             return new(Errors: errors);
 
+        input = input with { Address = input.Address?.Normalize() };
         var fingerprint = submissionId.HasValue ? Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(input))) : null;
         if (submissionId is { } key && await submissions!.FindAsync(citizenId, key, cancellationToken) is { } previous)
             return Replay(previous, fingerprint!);
@@ -73,7 +74,7 @@ public sealed class CitizenReports(ITerritoryValidator territory, IReportReposit
             }
 
             var report = incident.AddReport(Guid.NewGuid(), folio, citizenId, input.Title!, input.Description!, now,
-                submissionId, fingerprint);
+                submissionId, fingerprint, input.Latitude, input.Longitude, input.Address);
             events.ReportAdded(incident, created: input.ExistingIncidentId is null);
             if (submissionId is not { } retryKey)
             {

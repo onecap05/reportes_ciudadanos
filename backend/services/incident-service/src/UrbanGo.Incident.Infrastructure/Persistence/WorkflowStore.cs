@@ -11,11 +11,39 @@ internal sealed class WorkflowStore(IncidentDbContext db) : IWorkflowStore
 {
     private static readonly Expression<Func<IncidentAggregate, IncidentSummary>> IncidentView =
         row => new(row.Id, row.MunicipalityId, row.CategoryCode, row.Latitude, row.Longitude,
-            row.Status, row.CreatedAt, row.UpdatedAt, row.Revision);
+            row.Status, row.CreatedAt, row.UpdatedAt, row.Revision,
+            row.Reports.OrderBy(report => report.CreatedAt).ThenBy(report => report.Id)
+                .Select(report => new ReportHeading(report.Folio, report.Title, report.Address)).FirstOrDefault());
 
     private static readonly Expression<Func<WorkOrder, OrderSummary>> OrderView =
         row => new(row.Id, row.IncidentId, row.MunicipalityId, row.WorkerId, row.AssignedBy,
             row.Status, row.Progress, row.AssignedAt, row.StartedAt, row.FinishedAt, row.UpdatedAt, row.Revision);
+
+    public async Task<MunicipalOverview> OverviewAsync(Guid municipality, DateTimeOffset now, CancellationToken ct)
+    {
+        now = now.ToUniversalTime();
+        var incidents = Incidents(municipality).AsNoTracking();
+        var breakdown = await incidents.GroupBy(row => new { row.Status, row.CategoryCode })
+            .Select(group => new { group.Key, Count = group.Count() }).ToArrayAsync(ct);
+        var cutoff = new DateTimeOffset(now.UtcDateTime.Date.AddDays(-29), TimeSpan.Zero);
+        var daily = await db.Database.SqlQuery<DailyIncidentCount>($"""
+            SELECT date_trunc('day', "CreatedAt", 'UTC') AS "Day", count(*)::integer AS "Count"
+            FROM incidents
+            WHERE "MunicipalityId" = {municipality} AND "CreatedAt" >= {cutoff} AND "CreatedAt" <= {now}
+            GROUP BY 1
+            ORDER BY 1
+            """).ToArrayAsync(ct);
+        var orders = await db.WorkOrders.AsNoTracking().Where(row => row.MunicipalityId == municipality)
+            .GroupBy(row => new { row.WorkerId, row.Status })
+            .Select(group => new { group.Key, Count = group.Count() }).ToArrayAsync(ct);
+        return new(
+            breakdown.GroupBy(row => row.Key.Status).Select(group => new CountByKey(group.Key.ToString(), group.Sum(row => row.Count))).ToArray(),
+            breakdown.GroupBy(row => row.Key.CategoryCode).Select(group => new CountByKey(group.Key, group.Sum(row => row.Count))).ToArray(),
+            daily,
+            orders.GroupBy(row => row.Key.Status).Select(group => new CountByKey(group.Key.ToString(), group.Sum(row => row.Count))).ToArray(),
+            orders.GroupBy(row => row.Key.WorkerId).Select(group => new WorkerOrderCounts(group.Key,
+                group.Select(row => new CountByKey(row.Key.Status.ToString(), row.Count)).ToArray())).ToArray());
+    }
 
     public Task<Page<IncidentSummary>> ListIncidentsAsync(Guid municipality, IncidentFilter filter, CancellationToken ct)
     {
@@ -70,7 +98,17 @@ internal sealed class WorkflowStore(IncidentDbContext db) : IWorkflowStore
         var order = await Orders(scope).AsNoTracking().Where(row => row.Id == id).Select(OrderView).SingleOrDefaultAsync(ct);
         if (order is null) return null;
         var incident = await FindIncidentAsync(scope.MunicipalityId, order.IncidentId, ct);
-        return incident is null ? null : new(order, incident);
+        if (incident is null) return null;
+        var problem = scope.WorkerId.HasValue
+            ? await db.Reports.AsNoTracking().Where(row => row.IncidentId == order.IncidentId)
+                .OrderBy(row => row.CreatedAt).ThenBy(row => row.Id)
+                .Select(row => new WorkProblem(row.Description, row.Address)).FirstOrDefaultAsync(ct)
+            : null;
+        var observation = scope.WorkerId.HasValue
+            ? await db.WorkOrderActivity.AsNoTracking().Where(row => row.OrderId == id && row.Revision <= order.Revision
+                && row.Observation != null).OrderByDescending(row => row.Revision).Select(row => row.Observation).FirstOrDefaultAsync(ct)
+            : null;
+        return new(order, incident, problem, observation);
     }
 
     public async Task<Page<WorkOrderActivity>?> ListActivityAsync(WorkScope scope, Guid id, PageRequest page, CancellationToken ct)
@@ -85,6 +123,9 @@ internal sealed class WorkflowStore(IncidentDbContext db) : IWorkflowStore
 
     public Task<WorkOrder?> LoadOrderAsync(WorkScope scope, Guid id, CancellationToken ct) =>
         Orders(scope).SingleOrDefaultAsync(row => row.Id == id, ct);
+
+    public Task<WorkOrderActivity?> FindActivityAsync(Guid orderId, Guid activityId, CancellationToken ct) =>
+        db.WorkOrderActivity.AsNoTracking().SingleOrDefaultAsync(row => row.OrderId == orderId && row.Id == activityId, ct);
 
     public Task<WorkOrder?> LoadOrderForIncidentAsync(Guid municipality, Guid incidentId, CancellationToken ct) =>
         db.WorkOrders.SingleOrDefaultAsync(row => row.MunicipalityId == municipality && row.IncidentId == incidentId, ct);
@@ -104,7 +145,8 @@ internal sealed class WorkflowStore(IncidentDbContext db) : IWorkflowStore
         }
         catch (DbUpdateException error) when (error.InnerException is PostgresException
             { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: WorkOrderConfiguration.UniqueIncidentOrder
-                or "IX_work_order_activity_OrderId_Revision" or "IX_incident_status_history_IncidentId_IncidentRevision" })
+                or "PK_work_order_activity" or "IX_work_order_activity_OrderId_Revision"
+                or "IX_incident_status_history_IncidentId_IncidentRevision" })
         {
             throw new WorkflowConflict("El recurso cambió. Consulta la revisión vigente.");
         }

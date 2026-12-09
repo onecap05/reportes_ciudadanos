@@ -1,5 +1,6 @@
 import type { Feature, FeatureCollection, MultiPolygon, Point, Polygon } from 'geojson'
 import { getJson } from './http'
+import type { PriorityLevel } from './incidents'
 
 export type GeoMunicipality = {
   id: string
@@ -34,9 +35,14 @@ export type GeoAnalysis = FeatureCollection<Polygon | MultiPolygon, {
   predominantCategory?: string
   level?: 'low' | 'medium' | 'high'
 }> & {
-  parameters: { from: string; to: string; epsMeters: number; minPoints: number }
-  metrics: { incidentCount: number; isolatedIncidentCount: number }
+  parameters: { municipalityId: string; from: string; to: string; epsMeters: number; minPoints: number }
+  metrics: {
+    incidentCount: number; isolatedIncidentCount: number; clusterCount: number
+    hotspotCount?: number; returnedHotspotCount?: number
+  }
 }
+
+export type GeoPriorityPoints = FeatureCollection<Point, { incidentId: string; level: PriorityLevel }>
 
 export type GeoFilters = { municipalityId: string; categoryCode?: string; status?: GeoStatus }
 

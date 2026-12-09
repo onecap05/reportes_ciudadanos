@@ -33,6 +33,7 @@ internal sealed class ReportRepository(IncidentDbContext db) : IReportRepository
 
         return rows.Select(row => new CitizenReport(row.Report.Id, row.Incident.Id, row.Report.Folio,
             row.Report.Title, row.Report.Description, row.Incident.CategoryCode, row.Incident.MunicipalityId,
-            row.Incident.Latitude, row.Incident.Longitude, row.Report.CreatedAt, row.Incident.Status));
+            row.Report.Latitude ?? row.Incident.Latitude, row.Report.Longitude ?? row.Incident.Longitude,
+            row.Report.CreatedAt, row.Incident.Status, row.Report.Address));
     }
 }

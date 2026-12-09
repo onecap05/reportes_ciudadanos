@@ -7,6 +7,9 @@ public sealed class MunicipalRoleAssignment
     public string Role { get; private set; } = null!;
     public DateTimeOffset AssignedAt { get; private set; }
     public Guid? AssignedBy { get; private set; }
+    public bool IsSuspended { get; private set; }
+    public void Suspend() => IsSuspended = true;
+    public void Resume() => IsSuspended = false;
     private MunicipalRoleAssignment() { }
     public MunicipalRoleAssignment(Guid userId, Guid municipalityId, string role, Guid assignedBy)
     {

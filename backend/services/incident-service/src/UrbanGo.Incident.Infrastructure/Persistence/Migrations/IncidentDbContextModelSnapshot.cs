@@ -122,7 +122,7 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
 
                     b.ToTable("incident_status_history", null, t =>
                         {
-                            t.HasCheckConstraint("CK_incident_status_history_ids", "\"Id\" <> '00000000-0000-0000-0000-000000000000' AND\n(\"ActorId\" IS NULL OR \"ActorId\" <> '00000000-0000-0000-0000-000000000000')");
+                            t.HasCheckConstraint("CK_incident_status_history_ids", "\"Id\" <> '00000000-0000-0000-0000-000000000000' AND\r\n(\"ActorId\" IS NULL OR \"ActorId\" <> '00000000-0000-0000-0000-000000000000')");
 
                             t.HasCheckConstraint("CK_incident_status_history_occurred", " isfinite(\"OccurredAt\") ");
 
@@ -154,6 +154,12 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("IncidentId")
                         .HasColumnType("uuid");
 
+                    b.Property<double?>("Latitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("Longitude")
+                        .HasColumnType("double precision");
+
                     b.Property<string>("SubmissionFingerprint")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
@@ -180,6 +186,8 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
 
                     b.ToTable("reports", null, t =>
                         {
+                            t.HasCheckConstraint("CK_reports_coordinates", "(\"Latitude\" IS NULL AND \"Longitude\" IS NULL) OR\r\n(\"Latitude\" IS NOT NULL AND \"Longitude\" IS NOT NULL AND\r\n \"Latitude\" BETWEEN -90 AND 90 AND \"Longitude\" BETWEEN -180 AND 180)");
+
                             t.HasCheckConstraint("CK_reports_created", " isfinite(\"CreatedAt\") ");
 
                             t.HasCheckConstraint("CK_reports_ids", "\"Id\" <> '00000000-0000-0000-0000-000000000000' AND \"CitizenId\" <> '00000000-0000-0000-0000-000000000000'");
@@ -200,6 +208,13 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasDefaultValue("Image");
 
                     b.Property<string>("MimeType")
                         .IsRequired()
@@ -239,9 +254,11 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
                     b.HasIndex("ReportId", "ContentHash")
                         .IsUnique();
 
+                    b.HasIndex("ReportId", "Kind");
+
                     b.ToTable("report_evidence", null, t =>
                         {
-                            t.HasCheckConstraint("CK_report_evidence_mime", " \"MimeType\" IN ('image/jpeg','image/png','image/webp') ");
+                            t.HasCheckConstraint("CK_report_evidence_mime", "(\"Kind\" = 'Image' AND \"MimeType\" IN ('image/jpeg','image/png','image/webp')) OR (\"Kind\" = 'Video' AND \"MimeType\" IN ('video/mp4','video/webm'))");
 
                             t.HasCheckConstraint("CK_report_evidence_size", " \"Size\" > 0 ");
                         });
@@ -302,11 +319,11 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
 
                     b.ToTable("work_orders", null, t =>
                         {
-                            t.HasCheckConstraint("CK_work_orders_dates", "isfinite(\"AssignedAt\") AND isfinite(\"UpdatedAt\") AND \"UpdatedAt\" >= \"AssignedAt\"\nAND (\"StartedAt\" IS NULL OR (isfinite(\"StartedAt\") AND \"StartedAt\" BETWEEN \"AssignedAt\" AND \"UpdatedAt\"))\nAND (\"FinishedAt\" IS NULL OR (isfinite(\"FinishedAt\") AND \"StartedAt\" IS NOT NULL\n    AND \"FinishedAt\" BETWEEN \"StartedAt\" AND \"UpdatedAt\"))");
+                            t.HasCheckConstraint("CK_work_orders_dates", "isfinite(\"AssignedAt\") AND isfinite(\"UpdatedAt\") AND \"UpdatedAt\" >= \"AssignedAt\"\r\nAND (\"StartedAt\" IS NULL OR (isfinite(\"StartedAt\") AND \"StartedAt\" BETWEEN \"AssignedAt\" AND \"UpdatedAt\"))\r\nAND (\"FinishedAt\" IS NULL OR (isfinite(\"FinishedAt\") AND \"StartedAt\" IS NOT NULL\r\n    AND \"FinishedAt\" BETWEEN \"StartedAt\" AND \"UpdatedAt\"))");
 
                             t.HasCheckConstraint("CK_work_orders_revision", " \"Revision\" > 0 ");
 
-                            t.HasCheckConstraint("CK_work_orders_status", "(\"Status\" = 'Assigned' AND \"StartedAt\" IS NULL AND \"FinishedAt\" IS NULL AND \"Progress\" = 0)\nOR (\"Status\" = 'InProgress' AND \"StartedAt\" IS NOT NULL AND \"FinishedAt\" IS NULL AND \"Progress\" BETWEEN 0 AND 99)\nOR (\"Status\" = 'Completed' AND \"StartedAt\" IS NOT NULL AND \"FinishedAt\" IS NOT NULL AND \"Progress\" = 100)\nOR (\"Status\" = 'Cancelled' AND \"FinishedAt\" IS NULL AND \"Progress\" BETWEEN 0 AND 99)");
+                            t.HasCheckConstraint("CK_work_orders_status", "(\"Status\" = 'Assigned' AND \"StartedAt\" IS NULL AND \"FinishedAt\" IS NULL AND \"Progress\" = 0)\r\nOR (\"Status\" = 'InProgress' AND \"StartedAt\" IS NOT NULL AND \"FinishedAt\" IS NULL AND \"Progress\" BETWEEN 0 AND 99)\r\nOR (\"Status\" = 'Completed' AND \"StartedAt\" IS NOT NULL AND \"FinishedAt\" IS NOT NULL AND \"Progress\" = 100)\r\nOR (\"Status\" = 'Cancelled' AND \"FinishedAt\" IS NULL AND \"Progress\" BETWEEN 0 AND 99)");
                         });
                 });
 
@@ -346,7 +363,7 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
 
                     b.ToTable("work_order_activity", null, t =>
                         {
-                            t.HasCheckConstraint("CK_work_order_activity_values", "\"Action\" IN ('Assigned','Started','Progress','Completed','Cancelled')\nAND \"Progress\" BETWEEN 0 AND 100 AND \"Revision\" > 0 AND isfinite(\"OccurredAt\")");
+                            t.HasCheckConstraint("CK_work_order_activity_values", "\"Action\" IN ('Assigned','Started','Progress','Completed','Cancelled')\r\nAND \"Progress\" BETWEEN 0 AND 100 AND \"Revision\" > 0 AND isfinite(\"OccurredAt\")");
                         });
                 });
 
@@ -465,6 +482,58 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("UrbanGo.Incident.Infrastructure.Persistence.RouteItinerary", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Digest")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("MunicipalityId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Snapshot")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("WorkerId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MunicipalityId", "CreatedAt", "Id");
+
+                    b.HasIndex("MunicipalityId", "WorkerId", "State", "CreatedAt");
+
+                    b.ToTable("route_itineraries", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_route_itineraries_revision", " \"Revision\" > 0 ");
+
+                            t.HasCheckConstraint("CK_route_itineraries_state", "(\"State\" = 'Draft' AND \"PublishedAt\" IS NULL) OR\r\n(\"State\" = 'Published' AND \"PublishedAt\" IS NOT NULL) OR \"State\" = 'Cancelled'");
+                        });
+                });
+
             modelBuilder.Entity("UrbanGo.Incident.Domain.Incidents.IncidentStatusHistory", b =>
                 {
                     b.HasOne("UrbanGo.Incident.Domain.Incidents.Incident", null)
@@ -481,6 +550,49 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
                         .HasForeignKey("IncidentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.OwnsOne("UrbanGo.Incident.Domain.Incidents.ReportAddress", "Address", b1 =>
+                        {
+                            b1.Property<Guid>("ReportId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("ExteriorNumber")
+                                .HasMaxLength(32)
+                                .HasColumnType("character varying(32)");
+
+                            b1.Property<string>("Municipality")
+                                .HasMaxLength(160)
+                                .HasColumnType("character varying(160)");
+
+                            b1.Property<string>("Neighborhood")
+                                .HasMaxLength(160)
+                                .HasColumnType("character varying(160)");
+
+                            b1.Property<string>("PostalCode")
+                                .HasMaxLength(16)
+                                .HasColumnType("character varying(16)");
+
+                            b1.Property<string>("Reference")
+                                .HasMaxLength(300)
+                                .HasColumnType("character varying(300)");
+
+                            b1.Property<string>("State")
+                                .HasMaxLength(160)
+                                .HasColumnType("character varying(160)");
+
+                            b1.Property<string>("Street")
+                                .HasMaxLength(160)
+                                .HasColumnType("character varying(160)");
+
+                            b1.HasKey("ReportId");
+
+                            b1.ToTable("reports");
+
+                            b1.WithOwner()
+                                .HasForeignKey("ReportId");
+                        });
+
+                    b.Navigation("Address");
                 });
 
             modelBuilder.Entity("UrbanGo.Incident.Domain.Incidents.ReportEvidence", b =>

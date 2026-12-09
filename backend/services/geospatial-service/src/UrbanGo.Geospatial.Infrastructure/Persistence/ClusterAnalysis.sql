@@ -28,6 +28,7 @@ WITH municipality AS MATERIALIZED (
     WHERE cluster_id IS NULL
 ), shapes AS (
     SELECT cluster_id, count(*)::integer AS incident_count,
+        array_agg("IncidentId" ORDER BY "IncidentId") AS incident_ids,
         ST_Collect(metric ORDER BY "IncidentId") AS locations,
         EXTRACT(EPOCH FROM (@periodEnd - max("CreatedAt")))::double precision / 86400 AS youngest,
         avg(EXTRACT(EPOCH FROM (@periodEnd - "CreatedAt")))::double precision / 86400 AS mean_age,
@@ -55,6 +56,7 @@ WITH municipality AS MATERIALIZED (
 SELECT m.srid AS "ProjectedSrid", n.total AS "InputCount",
     CASE WHEN row_number() OVER (ORDER BY s.cluster_id) = 1 THEN noise.ids END AS "IsolatedIncidentIds",
     s.cluster_id AS "ClusterId", s.incident_count AS "IncidentCount",
+    s.incident_ids AS "IncidentIds",
     ST_X(ST_Transform(s.center, 4326)) AS "Longitude",
     ST_Y(ST_Transform(s.center, 4326)) AS "Latitude",
     ST_AsEWKB(ST_Transform(s.footprint, 4326)) AS "Footprint",

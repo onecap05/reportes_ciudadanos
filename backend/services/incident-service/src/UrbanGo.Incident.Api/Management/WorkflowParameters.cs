@@ -41,6 +41,17 @@ internal sealed class WorkflowParameters(IQueryCollection query)
 
     public OrderFilter OrderFilter(bool history) => new(Status<WorkOrderStatus>("status"), history, Page());
 
+    public PriorityFilter Priorities()
+    {
+        var category = Text("categoryCode");
+        if (category is not null && !IncidentCategory.Contains(category)) Error("categoryCode", "Selecciona una categoría del catálogo.");
+        var level = Text("level");
+        if (level is not (null or "low" or "medium" or "high")) Error("level", "Envía low, medium o high.");
+        var order = Text("order");
+        if (order is not (null or "asc" or "desc")) Error("order", "Envía asc o desc.");
+        return new(Status<IncidentStatus>("status"), category, level, order == "asc", Page());
+    }
+
     public static bool ReadStatus<T>(string? value, out T status) where T : struct, Enum
     {
         return Enum.TryParse(value, ignoreCase: true, out status) &&

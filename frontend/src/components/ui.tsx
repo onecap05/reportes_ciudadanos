@@ -138,7 +138,7 @@ export function Modal({
     >
       <header className="dialog-header">
         <h2>{title}</h2>
-        <button className="icon-btn" onClick={onClose} aria-label="Cerrar">
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Cerrar">
           <X size={19} />
         </button>
       </header>

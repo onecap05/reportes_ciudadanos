@@ -13,6 +13,7 @@ builder.Services.AddSingleton(new SmtpVerificationSender(
     builder.Configuration["Smtp:Username"],
     builder.Configuration["Smtp:Password"]));
 builder.Services.AddHostedService<VerificationEmailWorker>();
+builder.Services.AddSingleton<PersonnelInvitationDelivery>();
 builder.Services.AddSingleton(new SmtpPasswordResetSender(
     builder.Configuration["Smtp:Host"] ?? "mailpit",
     builder.Configuration.GetValue<int>("Smtp:Port", 1025),
@@ -36,5 +37,8 @@ app.MapGet("/health", () => Results.Ok(new { service = "notification-service", s
 app.MapGet("/info", () => Results.Ok(new { service = "notification-service", description = "Notificaciones de la plataforma" }));
 
 app.MapInbox();
+app.MapPost("/internal/personnel-invitations", (HttpContext http, PersonnelInvitationDelivery delivery,
+    MailRequestProtector protector, SmtpVerificationSender sender, ILogger<PersonnelInvitationDelivery> logs, CancellationToken ct) =>
+    delivery.Send(http, protector, sender, logs, ct));
 app.Run();
 public partial class Program { }

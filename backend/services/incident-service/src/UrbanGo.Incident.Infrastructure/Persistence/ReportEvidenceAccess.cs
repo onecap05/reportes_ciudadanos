@@ -26,7 +26,7 @@ public sealed class ReportEvidenceAccess(IncidentDbContext db, IEvidenceObjectSt
         CancellationToken cancellationToken)
     {
         var row = await ReadyForOwner(citizenId, reportId).SingleOrDefaultAsync(item => item.Id == evidenceId, cancellationToken);
-        return await ReadObjectAsync(row, cancellationToken);
+        return Describe(row);
     }
 
     public async Task<Page<EvidenceMetadata>?> ListAsync(EvidenceTarget target, PageRequest page, CancellationToken ct)
@@ -43,14 +43,11 @@ public sealed class ReportEvidenceAccess(IncidentDbContext db, IEvidenceObjectSt
         var incident = await AuthorizedIncidentAsync(target, ct);
         if (incident is null) return null;
         var row = await ReadyForIncident(incident.Value, target).SingleOrDefaultAsync(item => item.Id == evidenceId, ct);
-        return await ReadObjectAsync(row, ct);
+        return Describe(row);
     }
 
-    private async Task<EvidenceDownload?> ReadObjectAsync(ReportEvidence? row, CancellationToken cancellationToken)
-    {
-        if (row is null) return null;
-        return new(Metadata(row), await objects.GetAsync(row.ObjectKey, row.Size, cancellationToken));
-    }
+    private EvidenceDownload? Describe(ReportEvidence? row) => row is null ? null
+        : new(Metadata(row), (range, ct) => objects.OpenAsync(row.ObjectKey, row.Size, range, ct));
 
     private async Task<Guid?> AuthorizedIncidentAsync(EvidenceTarget target, CancellationToken ct) => target switch
     {
@@ -71,10 +68,15 @@ public sealed class ReportEvidenceAccess(IncidentDbContext db, IEvidenceObjectSt
         return target is EvidenceTarget.Municipal municipal ? query.Where(row => row.ReportId == municipal.ReportId) : query;
     }
 
-    public async Task<EvidenceUpload> UploadAsync(Guid citizenId, Guid reportId, EvidenceImage image,
+    public async Task<EvidenceUpload> UploadAsync(Guid citizenId, Guid reportId, EvidenceMedia media,
         CancellationToken cancellationToken)
     {
-        var hash = Convert.ToHexString(SHA256.HashData(image.Content));
+        if (media.Size <= 0 || media.Size > limits.Bytes(media.Kind) ||
+            !media.Content.CanSeek || media.Content.Length != media.Size)
+            throw new ArgumentException("El tamaño de la evidencia no es válido.", nameof(media));
+        media.Content.Position = 0;
+        var hash = media.SourceHash ?? Convert.ToHexString(await SHA256.HashDataAsync(media.Content, cancellationToken));
+        media.Content.Position = 0;
         Guid evidenceId;
         // Commit the reservation before touching MinIO so recovery always has the object's key.
         await using (var reservation = await db.Database.BeginTransactionAsync(cancellationToken))
@@ -87,11 +89,11 @@ public sealed class ReportEvidenceAccess(IncidentDbContext db, IEvidenceObjectSt
             if (row is { Ready: true }) return new(EvidenceUploadOutcome.Existing, Metadata(row));
             if (row is null)
             {
-                var count = await db.ReportEvidence.CountAsync(item => item.ReportId == reportId, cancellationToken);
-                if (count >= limits.MaxPerReport) return new(EvidenceUploadOutcome.LimitReached);
+                var count = await db.ReportEvidence.CountAsync(item => item.ReportId == reportId && item.Kind == media.Kind, cancellationToken);
+                if (count >= limits.Count(media.Kind)) return new(EvidenceUploadOutcome.LimitReached);
 
-                row = new ReportEvidence(Guid.NewGuid(), reportId, image.OriginalName, image.MimeType,
-                    image.Content.Length, hash, clock.GetUtcNow());
+                row = new ReportEvidence(Guid.NewGuid(), reportId, media.OriginalName, media.MimeType,
+                    media.Size, hash, clock.GetUtcNow());
                 db.ReportEvidence.Add(row);
             }
             else
@@ -112,10 +114,10 @@ public sealed class ReportEvidenceAccess(IncidentDbContext db, IEvidenceObjectSt
         if (pending is null) return new(EvidenceUploadOutcome.Unavailable);
         if (pending.Ready) return new(EvidenceUploadOutcome.Existing, Metadata(pending));
 
-        try { await objects.PutAsync(pending.ObjectKey, pending.MimeType, image.Content, cancellationToken); }
+        try { await objects.PutAsync(pending.ObjectKey, pending.MimeType, media.Content, media.Size, cancellationToken); }
         catch (EvidenceStorageException) { return new(EvidenceUploadOutcome.Unavailable); }
 
-        pending.Complete();
+        pending.Complete(media.Size);
         await db.SaveChangesAsync(cancellationToken);
         await publication.CommitAsync(cancellationToken);
         return new(EvidenceUploadOutcome.Created, Metadata(pending));
@@ -159,5 +161,6 @@ public sealed class ReportEvidenceAccess(IncidentDbContext db, IEvidenceObjectSt
             db.Reports.Any(report => report.Id == row.ReportId && report.CitizenId == citizenId));
 
     private static EvidenceMetadata Metadata(ReportEvidence row) =>
-        new(row.Id, row.ReportId, row.OriginalName, row.MimeType, row.Size, row.CreatedAt);
+        new(row.Id, row.ReportId, row.OriginalName, row.MimeType, row.Size, row.CreatedAt,
+            row.Kind == EvidenceKind.Video ? "video" : "image");
 }

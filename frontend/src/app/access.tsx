@@ -1,9 +1,10 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Link, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { Button, Empty, ErrorMessage, errorText } from '../components/ui'
-import { ApiError, authed, useAccount, type MunicipalRole, type RoleAssignment } from '../services/connectedAccount'
+import { ApiError, authed, staffPortals, useAccount, useSessionExit, type MunicipalRole, type RoleAssignment } from '../services/connectedAccount'
 import { geospatial } from '../services/geospatial'
-import { paths } from './routes'
+import { restrictWorkerCopy } from '../services/workerOfflineStore'
+import { paths, roleHome } from './routes'
 import { useApiQuery } from './useApiQuery'
 
 type Scope = {
@@ -13,6 +14,9 @@ type Scope = {
   select: (id: string) => void
 }
 const ScopeContext = createContext<Scope | null>(null)
+export function LocalMunicipalScope({ value, children }: { value: Scope; children: ReactNode }) {
+  return <ScopeContext.Provider value={value}>{children}</ScopeContext.Provider>
+}
 export function useMunicipalScope() {
   const scope = useContext(ScopeContext)
   if (!scope) throw new Error('El portal requiere un municipio autorizado.')
@@ -20,10 +24,12 @@ export function useMunicipalScope() {
 }
 
 export function RestrictedAccess() {
+  const user = useAccount()
+  const portals = user ? staffPortals(user) : []
   return <main className="page-shell">
     <h1>Acceso no autorizado</h1>
     <p role="alert">Tu cuenta no tiene permiso para acceder a este portal o municipio.</p>
-    <Link className="btn secondary" to={paths.citizen}>Volver a mi portal</Link>
+    <Link className="btn secondary" to={portals.length > 1 ? paths.portals : roleHome[portals[0] ?? "citizen"]}>Volver a mi portal</Link>
   </main>
 }
 
@@ -41,39 +47,62 @@ function MunicipalAccess({ role, ids, accountId }: { role: MunicipalRole; ids: s
     ),
   }))
   const scope = { id, label: options.find((option) => option.id === id)?.label ?? 'Municipio asignado', options, select }
-  return <MunicipalAuthorization key={`${accountId}/${id}/${role}/${pathname}`} role={role} scope={scope} />
+  return <MunicipalAuthorization key={`${accountId}/${id}/${role}/${pathname}`} role={role} scope={scope} accountId={accountId} />
 }
 
-function MunicipalAuthorization({ role, scope }: { role: MunicipalRole; scope: Scope }) {
+function MunicipalAuthorization({ role, scope, accountId }: { role: MunicipalRole; scope: Scope; accountId: string }) {
   const { id } = scope
+  const { pathname } = useLocation()
   const access = useApiQuery(id, (signal) =>
     authed<{ municipalityId: string; roles: RoleAssignment[] }>(
       `/identity/municipalities/${id}/access`, 'GET', undefined, signal,
     ))
+  const forbidden = access.state.status === 'error' && access.state.error instanceof ApiError && access.state.error.status === 403
+  const mismatch = access.state.status === 'success' && (access.state.data.municipalityId !== id ||
+    !access.state.data.roles.some((item) => item.role === role && item.municipalityId === id))
+  useEffect(() => {
+    if (role === 'worker' && (forbidden || mismatch))
+      void restrictWorkerCopy({ owner: accountId, municipality: id }).catch(() => {})
+  }, [role, forbidden, mismatch, accountId, id])
   if (access.state.status === 'loading') return <main className="page-shell"><Empty>Comprobando acceso…</Empty></main>
   if (access.state.status === 'error') {
-    if (access.state.error instanceof ApiError && access.state.error.status === 403) return <RestrictedAccess />
+    if (forbidden) return <RestrictedAccess />
     return <main className="page-shell">
       <h1>No se pudo comprobar el acceso</h1>
       <ErrorMessage error={errorText(access.state.error)} />
       <Button variant="secondary" onClick={access.retry}>Reintentar</Button>
+      {role === 'worker' && <Link className="btn secondary" to={pathname + '?copia=1'}>Consultar copia guardada</Link>}
     </main>
   }
-  if (access.state.data.municipalityId !== id || !access.state.data.roles.some((item) => item.role === role && item.municipalityId === id)) {
-    return <RestrictedAccess />
-  }
+  if (mismatch) return <RestrictedAccess />
   return <ScopeContext.Provider value={scope}>
     <Outlet />
   </ScopeContext.Provider>
 }
 
-export function RequireRole({ role }: { role: 'citizen' | MunicipalRole }) {
+export function RequireRole({ role }: { role: 'citizen' | 'admin' | 'account' | MunicipalRole }) {
   const user = useAccount()
+  const exit = useSessionExit()
   const location = useLocation()
-  if (!user) return <Navigate replace to={paths.login} state={{ returnTo: location.pathname + location.search }} />
+  if (!user) return <Navigate replace to={paths.login} state={exit === 'password-changed'
+    ? { message: 'Contraseña actualizada. Inicia sesión nuevamente.' }
+    : { returnTo: location.pathname + location.search, expired: exit === 'expired' }} />
   if (!user.emailVerified) return <RestrictedAccess />
-  if (role === 'citizen') return <Outlet />
+  if (role === 'account') return <Outlet />
+  if (role === 'citizen') return staffPortals(user).length ? <RestrictedAccess /> : <Outlet />
+  if (role === 'admin') return user.systemAdmin ? <VerifySystemAdmin key={user.id} /> : <RestrictedAccess />
   const ids = user.municipalRoles.filter((assignment) => assignment.role === role).map((assignment) => assignment.municipalityId)
   if (!ids.length) return <RestrictedAccess />
   return <MunicipalAccess key={user.id} role={role} ids={ids} accountId={user.id} />
+}
+
+function VerifySystemAdmin() {
+  const access = useApiQuery('system-admin', (signal) => authed<void>('/identity/admin/access', 'GET', undefined, signal))
+  if (access.state.status === 'loading') return <main className="page-shell"><Empty>Comprobando acceso administrativo…</Empty></main>
+  if (access.state.status === 'error') {
+    if (access.state.error instanceof ApiError && [401, 403].includes(access.state.error.status)) return <RestrictedAccess />
+    return <main className="page-shell"><ErrorMessage error="No se pudo comprobar el acceso administrativo." />
+      <Button onClick={access.retry}>Reintentar</Button></main>
+  }
+  return <Outlet />
 }

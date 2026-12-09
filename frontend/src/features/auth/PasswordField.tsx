@@ -11,13 +11,14 @@ type PasswordFieldProps = {
   error?: string | null
   hint?: string
   success?: string
+  revealErrors?: boolean
 }
 
-export function PasswordField({ label, name, value, onChange, autoComplete, error, hint, success }: PasswordFieldProps) {
+export function PasswordField({ label, name, value, onChange, autoComplete, error, hint, success, revealErrors }: PasswordFieldProps) {
   const id = useId()
   const [visible, setVisible] = useState(false)
   const [touched, setTouched] = useState(false)
-  const showFeedback = touched || value.length > 0
+  const showFeedback = revealErrors || touched || value.length > 0
   const issue = error === undefined ? credentialError(value) : error
   const invalid = showFeedback && Boolean(issue)
   const valid = showFeedback && error === null
@@ -65,12 +66,14 @@ export function PasswordField({ label, name, value, onChange, autoComplete, erro
   )
 }
 
-export function NewPasswordFields({ password, confirmation, onPassword, onConfirmation, label = 'Nueva contraseña' }: {
+export function NewPasswordFields({ password, confirmation, onPassword, onConfirmation, label = 'Nueva contraseña', revealErrors, passwordIssue }: {
   password: string
   confirmation: string
   onPassword: (value: string) => void
   onConfirmation: (value: string) => void
   label?: string
+  revealErrors?: boolean
+  passwordIssue?: string
 }) {
   return <>
     <PasswordField
@@ -80,8 +83,9 @@ export function NewPasswordFields({ password, confirmation, onPassword, onConfir
       value={password}
       onChange={onPassword}
       hint={passwordHint}
-      error={passwordError(password)}
+      error={passwordIssue ?? passwordError(password)}
       success="Contraseña válida."
+      revealErrors={revealErrors}
     />
     <PasswordField
       label="Confirmar contraseña"
@@ -91,6 +95,7 @@ export function NewPasswordFields({ password, confirmation, onPassword, onConfir
       onChange={onConfirmation}
       error={confirmationError(password, confirmation)}
       success="Las contraseñas coinciden."
+      revealErrors={revealErrors}
     />
   </>
 }

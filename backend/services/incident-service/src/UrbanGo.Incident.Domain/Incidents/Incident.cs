@@ -109,9 +109,11 @@ public sealed class Incident
     private static DateTimeOffset Latest(DateTimeOffset value, DateTimeOffset minimum) => value >= minimum ? value : minimum;
 
     public Report AddReport(Guid id, string folio, Guid citizenId, string title, string description,
-        DateTimeOffset createdAt, Guid? submissionId = null, string? submissionFingerprint = null)
+        DateTimeOffset createdAt, Guid? submissionId = null, string? submissionFingerprint = null,
+        double? latitude = null, double? longitude = null, ReportAddress? address = null)
     {
-        var report = new Report(id, folio, citizenId, Id, title, description, createdAt, submissionId, submissionFingerprint);
+        var report = new Report(id, folio, citizenId, Id, title, description, createdAt, submissionId, submissionFingerprint,
+            latitude, longitude, address);
         if (_reports.Any(existing => existing.Id == report.Id))
             throw new ArgumentException("El reporte ya está asociado al incidente.", nameof(id));
 

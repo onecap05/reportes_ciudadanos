@@ -8,7 +8,8 @@ public sealed class Report
     private Report() { }
 
     internal Report(Guid id, string folio, Guid citizenId, Guid incidentId, string title, string description,
-        DateTimeOffset createdAt, Guid? submissionId, string? submissionFingerprint)
+        DateTimeOffset createdAt, Guid? submissionId, string? submissionFingerprint,
+        double? latitude, double? longitude, ReportAddress? address)
     {
         Id = IncidentData.RequiredId(id, nameof(id));
         Folio = IncidentData.RequiredText(folio, nameof(folio));
@@ -26,6 +27,14 @@ public sealed class Report
             throw new ArgumentException("La clave de envío requiere su huella.", nameof(submissionId));
         SubmissionId = submissionId;
         SubmissionFingerprint = submissionFingerprint;
+        if (latitude.HasValue != longitude.HasValue ||
+            (latitude is { } lat && (!Incident.IsValidLatitude(lat) || !Incident.IsValidLongitude(longitude!.Value))))
+            throw new ArgumentException("Las coordenadas del reporte no son válidas.", nameof(latitude));
+        if (address?.IsValid() == false)
+            throw new ArgumentException("La dirección del reporte no es válida.", nameof(address));
+        Latitude = latitude;
+        Longitude = longitude;
+        Address = address?.Normalize();
     }
 
     public Guid Id { get; private set; }
@@ -37,6 +46,9 @@ public sealed class Report
     public DateTimeOffset CreatedAt { get; private set; }
     public Guid? SubmissionId { get; private set; }
     public string? SubmissionFingerprint { get; private set; }
+    public double? Latitude { get; private set; }
+    public double? Longitude { get; private set; }
+    public ReportAddress? Address { get; private set; }
 
     public static bool IsValidTitle(string? value) => IsValidText(value, MaxTitleLength);
     public static bool IsValidDescription(string? value) => IsValidText(value, MaxDescriptionLength);
