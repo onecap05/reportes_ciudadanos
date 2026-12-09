@@ -1,5 +1,11 @@
-.report-location, .report-location-map { display: grid; align-content: start; gap: .875rem; min-width: 0; }
-.report-location-map > .btn, .report-location-address > .btn { justify-self: start; min-height: 2.75rem; }
+.report-location, .report-location-panels, .report-location-feedback { display: grid; gap: .875rem; min-width: 0; }
+.report-location-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem 1rem; }
+.report-location-toolbar > p:first-child { flex: 1 1 16rem; }
+.report-location-toolbar > .btn, .report-location-address > .btn, .report-location-feedback > .btn {
+  justify-self: start;
+  min-height: 2.75rem;
+}
+.report-location-map { display: grid; min-width: 0; }
 .report-location-map > .geographic-map { height: clamp(16rem, 50dvh, 28rem); margin: 0; border-radius: .85rem; overflow: hidden; }
 .report-location .maplibregl-canvas { cursor: crosshair; }
 .report-location .report-location-pin { cursor: grab; }
@@ -8,16 +14,17 @@
   background: var(--accent-subtle); border-radius: .75rem; }
 .report-location-selection > svg { color: var(--accent-hover); flex: none; }
 .report-location-selection > span { color: var(--muted); }
-.report-location-address, .report-location-coordinates {
+.report-location-address {
+  display: grid;
+  align-content: start;
+  gap: .75rem;
   min-width: 0;
   padding: .875rem;
   border: 1px solid var(--border);
   border-radius: .75rem;
 }
-.report-location-address { display: grid; align-content: start; align-self: start; gap: .75rem; }
-.report-location-address > p, .report-location-map > p:not(.report-location-selection) { color: var(--muted); }
-.report-location-address > legend, .report-location-coordinates > summary { font-weight: 650; }
-.report-location-coordinates > summary { cursor: pointer; }
+.report-location-address > h3 { font-size: 1rem; font-weight: 750; }
+.report-location-address > p, .report-location-toolbar > p:first-child { color: var(--muted); }
 .report-location-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
 .report-location-fields label { display: grid; min-width: 0; gap: .3rem; }
 .report-location-fields label:has(textarea) { grid-column: 1 / -1; }
@@ -35,11 +42,10 @@
   font-weight: 400;
 }
 .report-location-fields label textarea { height: auto; resize: vertical; }
-.report-location-coordinates[open] > :not(summary) { margin-top: .75rem; }
 .report-location a { color: var(--accent-hover); text-decoration: underline; }
 @media (min-width: 1024px) {
-  .report-location { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1rem 1.5rem; }
-  .report-location > :is(details, small) { grid-column: 1 / -1; }
+  .report-location-panels:has(.report-location-map) { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1.5rem; }
+  .report-location-map > .geographic-map { height: auto; min-height: clamp(18rem, 45dvh, 25rem); }
 }
 @media (max-width: 500px) {
   .report-location-fields { grid-template-columns: minmax(0, 1fr); }

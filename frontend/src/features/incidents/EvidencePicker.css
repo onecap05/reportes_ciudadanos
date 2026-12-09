@@ -23,6 +23,20 @@
 .media-dropzone-icons, .media-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
 .media-dropzone .media-dropzone-icons { color: var(--accent); }
 .media-actions .btn { min-height: 2.75rem; }
+.media-card .media-photo-visibility {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-height: 44px;
+  padding: .45rem .65rem;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--soft);
+  cursor: pointer;
+}
+.media-photo-visibility > input { width: 1rem; height: 1rem; flex: none; accent-color: var(--accent); }
+.media-photo-visibility > span { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem .5rem; }
+.media-photo-visibility small { color: var(--muted); }
 
 .media-card-grid, .media-upload-results {
   display: grid;

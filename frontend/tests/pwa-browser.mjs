@@ -36,6 +36,7 @@ fixtureOrders.set('order-reassigned', fixtureOrder('order-reassigned'))
 const workerRoles = () => workerMode && allowWorker && owner === 'test-worker' ? [{ municipalityId: municipality, role: 'worker' }] : []
 const submissions = []
 const uploads = []
+const publications = []
 const profile = await mkdtemp(join(tmpdir(), 'urbango-pwa-'))
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, 'http://localhost').pathname
@@ -137,8 +138,14 @@ const server = createServer(async (req, res) => {
     return json({ ...input, id: 'report-fixture', folio: 'FOLIO-PRUEBA-PWA', status: 'Pending' }, 201)
   }
   if (path === '/api/incidents/reports/report-fixture/evidence') {
-    uploads.push(/filename="([^"]+)"/.exec((await body()).toString('latin1'))?.[1])
-    return uploads.length === 2 ? json({}, 503) : json({ id: 'evidence-fixture' }, 201)
+    const file = /filename="([^"]+)"/.exec((await body()).toString('latin1'))?.[1]
+    uploads.push(file)
+    return file === 'video-offline.webm' && uploads.filter((name) => name === file).length === 1
+      ? json({}, 503) : json({ id: file }, 201)
+  }
+  if (path.startsWith('/api/incidents/reports/report-fixture/evidence/') && path.endsWith('/publication')) {
+    publications.push({ path, ...JSON.parse(await body()) })
+    return publications.length === 1 ? json({}, 503) : json({ publiclyVisible: true })
   }
   if (path.startsWith('/api/')) return json([])
   const file = path.startsWith('/assets/') || extname(path) ? 'dist' + path : 'dist/index.html'
@@ -230,6 +237,13 @@ try {
           .filter(element => element.getClientRects().length)
           .every(element => { const box = element.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth + 1 })`),
           'Controles del formulario fuera de pantalla a ' + width)
+        assert.ok(await run(`(() => {
+          const map = document.querySelector('.report-location-map .geographic-map')?.getBoundingClientRect()
+          const address = document.querySelector('.report-location-address')?.getBoundingClientRect()
+          if (!map || !address) return true
+          return ${width >= 1024 ? 'Math.abs(map.top - address.top) < 1 && Math.abs(map.bottom - address.bottom) < 1'
+            : 'map.bottom <= address.top'}
+        })()`), 'Alineación del mapa y la dirección a ' + width)
       }
     }
   }
@@ -341,9 +355,9 @@ try {
   })()`)
   await click('Continuar')
   await until(() => has('El mapa necesita conexión'), 'Ubicación sin mapa')
-  await fill('.report-location-coordinates input:first-of-type', '19.54')
-  await fill('.report-location-coordinates label:nth-child(2) input', '-96.92')
-  await click('Aplicar coordenadas')
+  assert.equal(await has('Coordenadas'), false)
+  await click('Usar mi ubicación actual')
+  await until(() => has('Precisión aproximada de 10 m'), 'Ubicación del dispositivo sin conexión')
   await fill('.report-location-address input', 'Calle guardada')
   await click('Continuar')
   await until(() => run('!!document.querySelector("input[type=file]")'), 'Paso Evidencias')
@@ -354,6 +368,8 @@ try {
     const context = canvas.getContext('2d')
     context.fillRect(0, 0, 48, 48)
     const photo = await new Promise(resolve => canvas.toBlob(resolve))
+    context.clearRect(0, 0, 24, 24)
+    const privatePhoto = await new Promise(resolve => canvas.toBlob(resolve))
     const stream = canvas.captureStream(15)
     const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' })
     const video = await new Promise(resolve => {
@@ -367,6 +383,7 @@ try {
     stream.getTracks().forEach(track => track.stop())
     const transfer = new DataTransfer()
     transfer.items.add(new File([photo], 'foto-offline.png', { type: photo.type }))
+    transfer.items.add(new File([privatePhoto], 'foto-privada.png', { type: privatePhoto.type }))
     transfer.items.add(new File([video], 'video-offline.webm', { type: video.type }))
     const field = document.querySelector('input[type=file]')
     field.files = transfer.files
@@ -377,18 +394,31 @@ try {
   await run('delete navigator.storage.estimate')
   await click('Reintentar guardado')
   await until(() => has('Borrador guardado'), 'Guardado después de recuperar espacio')
+  assert.ok(await run(`(() => {
+    const checks = [...document.querySelectorAll('.media-photo-visibility input')]
+    return checks.length === 2 && checks.every(check => !check.checked)
+  })()`), 'Dos fotografías privadas por defecto, sin selector en el video')
+  const publicPhoto = 'input[aria-label="Publicar foto: foto-offline.png"]'
+  await follow(publicPhoto)
+  await follow(publicPhoto)
+  assert.equal(await run('document.querySelector(' + JSON.stringify(publicPhoto) + ').checked'), false)
+  await follow(publicPhoto)
+  await until(() => has('Borrador guardado'), 'Cambio de visibilidad guardado sin modificar otros campos')
   await click('Continuar')
+  assert.ok(await has('Pública'))
+  assert.ok(await has('Privada'))
   await click('Dejar pendiente de envío')
   await until(() => has('Pendiente de envío. Revisa'), 'Transacción local confirmada')
   assert.equal(submissions.length, 0)
   const draftUrl = await run('location.href')
   await command('Page.navigate', { url: url + '/ciudadano/borradores?vista=sincronizacion' })
-  await until(() => has('2 evidencias'), 'Lista offline con inventario')
+  await until(() => has('3 evidencias'), 'Lista offline con inventario')
   await command('Page.navigate', { url: draftUrl })
   await until(() => run('document.querySelector("[name=title]")?.value === "Bache guardado sin conexión"'), 'Borrador recuperado')
   await click('Continuar')
   await click('Continuar')
   await until(() => has('foto-offline.png'), 'Foto y video restaurados de IndexedDB')
+  assert.ok(await run('document.querySelector(' + JSON.stringify(publicPhoto) + ').checked'))
   assert.ok(await has('video-offline.webm'))
 
   await network(false)
@@ -441,7 +471,10 @@ try {
   assert.deepEqual(submissions[0], submissions[1])
   assert.equal(submissions[1].input.address.street, 'Calle guardada')
   assert.equal(submissions[1].input.existingIncidentId, undefined)
-  assert.deepEqual(uploads, ['foto-offline.png', 'video-offline.webm', 'video-offline.webm'])
+  assert.deepEqual(uploads, ['foto-offline.png', 'foto-privada.png', 'video-offline.webm', 'video-offline.webm'])
+  assert.deepEqual(publications, Array(2).fill({
+    path: '/api/incidents/reports/report-fixture/evidence/foto-offline.png/publication', publiclyVisible: true,
+  }))
   assert.ok(await run(`(async () => {
     const cache = await caches.open((await caches.keys()).find(key => key.startsWith('urbango-shell-')))
     return (await cache.keys()).every(req => !new URL(req.url).pathname.startsWith('/api/'))

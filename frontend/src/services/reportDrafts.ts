@@ -11,6 +11,7 @@ export type DraftStatus = 'draft' | 'pending' | 'sending' | 'evidence' | 'synced
 export type ReportDraft = DraftFields & {
   owner: string; id: string; key: string; revision: number; createdAt: number; updatedAt: number
   status: DraftStatus; files: EvidenceInfo[]; uploads: Partial<Record<number, UploadState>>
+  uploadedPhotoIds?: Partial<Record<number, string>>
   input?: ReportInput; report?: CitizenReport; problem?: string; retryAt?: number; attempts?: number
 }
 
@@ -60,7 +61,8 @@ export function readDraft(owner: string, id: string) {
       for (const item of draft.files) {
         const row = await request<StoredFile | undefined>(files.get([owner, id, item.id]))
         if (!row) throw new Error('Falta un archivo local. El borrador se conservó para que puedas revisar el problema.')
-        evidence.push({ id: item.id, kind: item.kind, duration: item.duration, file: row.file })
+        evidence.push({ id: item.id, kind: item.kind, duration: item.duration, file: row.file,
+          publiclyVisible: item.kind === 'image' && item.publiclyVisible === true })
       }
     }
     return { draft, evidence }
@@ -95,7 +97,9 @@ export async function writeDraft(previous: ReportDraft, changes: Partial<ReportD
       for (const item of evidence) if (!old.has(item.id))
         await request(files.put({ owner, draftId: id, id: item.id, file: item.file }))
       for (const item of previous.files) if (!current.has(item.id)) await request(files.delete([owner, id, item.id]))
-      next.files = evidence.map(({ id, kind, duration, file }) => ({ id, kind, duration, size: file.size }))
+      next.files = evidence.map(({ id, kind, duration, file, publiclyVisible }) => ({
+        id, kind, duration, size: file.size, publiclyVisible: kind === 'image' && publiclyVisible === true,
+      }))
     }
     if (next.status === 'synced')
       for (const item of next.files) await request(files.delete([owner, id, item.id]))

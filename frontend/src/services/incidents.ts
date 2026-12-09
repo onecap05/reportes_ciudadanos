@@ -145,9 +145,9 @@ export const citizenIncidents = {
   evidence: (id: string, signal: AbortSignal) => read<{ items: Evidence[] }>(report(id) + '/evidence', signal),
   photo: (id: string, evidenceId: string, signal: AbortSignal) =>
     binary(`${report(id)}/evidence/${segment(evidenceId)}`, signal),
-  setPhotoPublication: (id: string, evidenceId: string, publiclyVisible: boolean) =>
+  setPhotoPublication: (id: string, evidenceId: string, publiclyVisible: boolean, signal?: AbortSignal, owner?: string) =>
     authed<{ publiclyVisible: boolean }>(
-      `${report(id)}/evidence/${segment(evidenceId)}/publication`, 'PUT', { publiclyVisible }),
+      `${report(id)}/evidence/${segment(evidenceId)}/publication`, 'PUT', { publiclyVisible }, signal, { owner }),
   playback: async (id: string, evidenceId: string, signal: AbortSignal) => {
     const path = `${report(id)}/evidence/${segment(evidenceId)}/playback`
     const url = new URL(apiBase + path, window.location.origin)
