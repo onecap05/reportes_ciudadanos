@@ -1,6 +1,6 @@
 import type { Category } from '../types/civic'
 import { authed, type Staff } from './connectedAccount'
-import { apiBase, getJson } from './http'
+import { apiBase, getBlob, getJson } from './http'
 
 export const incidentStatuses = {
   Pending: 'Pendiente', InReview: 'En revisión', Assigned: 'Asignado', InProgress: 'En atención',
@@ -29,8 +29,9 @@ export type DuplicateCandidate = {
 }
 export type Evidence = {
   id: string; reportId: string; originalName: string; mimeType: string; size: number; createdAt: string
-  kind?: 'image' | 'video'
+  kind?: 'image' | 'video'; publiclyVisible: boolean
 }
+export type PublicEvidence = { id: string; mimeType: string }
 export type Page<T> = { items: T[]; nextOffset: number | null }
 export type PriorityLevel = 'low' | 'medium' | 'high'
 export type ActiveIncidentStatus = Extract<IncidentStatus, 'Pending' | 'InReview' | 'Assigned' | 'InProgress'>
@@ -120,6 +121,10 @@ export const publicIncidents = {
     getJson<PublicIncidentDetails>(`/incidents/public/incidents/${segment(id)}`, signal),
   mapDetails: (ids: string[], signal: AbortSignal) =>
     getJson<PublicIncidentDetails[]>(`/incidents/public/incidents?ids=${encodeURIComponent(ids.join(','))}`, signal),
+  evidence: (id: string, signal: AbortSignal) =>
+    getJson<PublicEvidence[]>(`/incidents/public/incidents/${segment(id)}/evidence`, signal),
+  photo: (incidentId: string, evidenceId: string, signal: AbortSignal) =>
+    getBlob(`/incidents/public/incidents/${segment(incidentId)}/evidence/${segment(evidenceId)}`, signal),
 }
 
 export const citizenIncidents = {
@@ -140,6 +145,9 @@ export const citizenIncidents = {
   evidence: (id: string, signal: AbortSignal) => read<{ items: Evidence[] }>(report(id) + '/evidence', signal),
   photo: (id: string, evidenceId: string, signal: AbortSignal) =>
     binary(`${report(id)}/evidence/${segment(evidenceId)}`, signal),
+  setPhotoPublication: (id: string, evidenceId: string, publiclyVisible: boolean) =>
+    authed<{ publiclyVisible: boolean }>(
+      `${report(id)}/evidence/${segment(evidenceId)}/publication`, 'PUT', { publiclyVisible }),
   playback: async (id: string, evidenceId: string, signal: AbortSignal) => {
     const path = `${report(id)}/evidence/${segment(evidenceId)}/playback`
     const url = new URL(apiBase + path, window.location.origin)

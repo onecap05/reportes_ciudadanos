@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Net.Http.Headers;
 using UrbanGo.Incident.Application.Reports;
 
@@ -5,13 +6,40 @@ namespace UrbanGo.Incident.Api.Reports;
 
 internal static class EvidenceEndpoints
 {
+    private sealed record PublicationInput(bool? PubliclyVisible);
+
     public static void MapEvidence(this RouteGroupBuilder reports)
     {
         var evidence = reports.MapGroup("/{id:guid}/evidence");
         evidence.MapPost("", UploadAsync);
         evidence.MapGet("", ListAsync);
         evidence.MapMethods("/{evidenceId:guid}", ["GET", "HEAD"], DownloadAsync);
+        evidence.MapPut("/{evidenceId:guid}/publication", SetPublicationAsync);
         evidence.MapPost("/{evidenceId:guid}/playback", AuthorizePlaybackAsync);
+    }
+
+    private static async Task<IResult> SetPublicationAsync(Guid id, Guid evidenceId, HttpRequest request,
+        HttpContext context, IReportEvidenceAccess evidence, CancellationToken cancellationToken)
+    {
+        if (!request.HasJsonContentType())
+            return Results.Problem(statusCode: StatusCodes.Status415UnsupportedMediaType,
+                title: "Envía el consentimiento como application/json.");
+        PublicationInput? input;
+        try { input = await request.ReadFromJsonAsync<PublicationInput>(cancellationToken); }
+        catch (JsonException) { return InvalidPublication(); }
+        catch (BadHttpRequestException error) when (error.StatusCode == 400) { return InvalidPublication(); }
+        if (input?.PubliclyVisible is not bool publiclyVisible) return InvalidPublication();
+
+        var outcome = await evidence.SetPubliclyVisibleAsync(ReportEndpoints.CitizenId(context), id, evidenceId,
+            publiclyVisible, cancellationToken);
+        return outcome switch
+        {
+            EvidencePublicationOutcome.Updated => Results.Ok(new { publiclyVisible }),
+            EvidencePublicationOutcome.NotFound => NotFound(),
+            EvidencePublicationOutcome.UnsupportedKind => Results.Problem(statusCode: StatusCodes.Status409Conflict,
+                title: "Solo se pueden autorizar fotografías para publicación."),
+            _ => throw new InvalidOperationException("Resultado de publicación de evidencia desconocido.")
+        };
     }
 
     private static async Task<IResult> AuthorizePlaybackAsync(Guid id, Guid evidenceId, HttpContext context,
@@ -163,4 +191,9 @@ internal static class EvidenceEndpoints
 
     private static IResult NotFound() => Results.Problem(statusCode: 404, title: "Reporte o evidencia no encontrados.");
     private static IResult Unavailable() => Results.Problem(statusCode: 503, title: "El almacenamiento de evidencias no está disponible.");
+
+    private static IResult InvalidPublication() => Results.ValidationProblem(new Dictionary<string, string[]>
+    {
+        ["publiclyVisible"] = ["Envía un booleano que indique si autorizas la publicación de la fotografía."]
+    });
 }

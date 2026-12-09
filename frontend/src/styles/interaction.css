@@ -599,6 +599,63 @@ button:disabled {
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
+.public-photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.public-photo-tile {
+  display: grid;
+  width: 100%;
+  gap: 5px;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: zoom-in;
+}
+.public-photo-tile img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 5px;
+  object-fit: cover;
+}
+.public-photo-tile span {
+  font-size: 11px;
+  font-weight: 650;
+}
+.public-photo-lightbox {
+  position: fixed;
+  inset: 0;
+  width: min(96vw, 1100px);
+  max-width: none;
+  max-height: 94dvh;
+  padding: 48px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+}
+.public-photo-lightbox::backdrop {
+  background: rgb(0 0 0 / 78%);
+}
+.public-photo-lightbox img {
+  display: block;
+  width: 100%;
+  max-height: calc(94dvh - 64px);
+  object-fit: contain;
+}
+.public-photo-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
 .public-incident-timeline ol {
   display: grid;
   gap: 9px;

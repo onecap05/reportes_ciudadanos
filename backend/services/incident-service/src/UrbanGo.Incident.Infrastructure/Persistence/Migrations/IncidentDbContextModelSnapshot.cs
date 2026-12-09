@@ -231,6 +231,11 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
                         .HasMaxLength(180)
                         .HasColumnType("character varying(180)");
 
+                    b.Property<bool>("PubliclyVisible")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<bool>("Ready")
                         .HasColumnType("boolean");
 
@@ -259,6 +264,8 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
                     b.ToTable("report_evidence", null, t =>
                         {
                             t.HasCheckConstraint("CK_report_evidence_mime", "(\"Kind\" = 'Image' AND \"MimeType\" IN ('image/jpeg','image/png','image/webp')) OR (\"Kind\" = 'Video' AND \"MimeType\" IN ('video/mp4','video/webm'))");
+
+                            t.HasCheckConstraint("CK_report_evidence_public_images", "NOT \"PubliclyVisible\" OR (\"Kind\" = 'Image' AND \"MimeType\" IN ('image/jpeg','image/png','image/webp'))");
 
                             t.HasCheckConstraint("CK_report_evidence_size", " \"Size\" > 0 ");
                         });

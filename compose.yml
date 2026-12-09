@@ -111,7 +111,7 @@ services:
       ObjectStorage__AccessKey: ${MINIO_ROOT_USER}
       ObjectStorage__SecretKey: ${MINIO_ROOT_PASSWORD}
       Geospatial__InternalToken: ${GEOSPATIAL_INTERNAL_TOKEN:-}
-      ReverseGeocoding__Endpoint: ${INCIDENT_REVERSE_GEOCODING_ENDPOINT:-}
+      ReverseGeocoding__Endpoint: ${INCIDENT_REVERSE_GEOCODING_ENDPOINT:-http://nominatim:8080/reverse}
       Routing__BaseUrl: ${INCIDENT_ROUTING_BASE_URL:-}
       Routing__MaxStops: ${INCIDENT_ROUTING_MAX_STOPS:-20}
       Routing__TimeoutSeconds: ${INCIDENT_ROUTING_TIMEOUT_SECONDS:-8}
@@ -139,6 +139,30 @@ services:
         bind:
           create_host_path: false
     networks: [routing]
+
+  nominatim:
+    image: mediagis/nominatim:5.3
+    profiles: [geocoding]
+    environment:
+      PBF_URL: ${NOMINATIM_PBF_URL:-https://download.geofabrik.de/north-america/mexico/mexico-latest.osm.pbf}
+      REPLICATION_URL: ${NOMINATIM_REPLICATION_URL:-https://download.geofabrik.de/north-america/mexico-updates/}
+      IMPORT_STYLE: address
+      IMPORT_WIKIPEDIA: "false"
+      UPDATE_MODE: continuous
+      THREADS: ${NOMINATIM_THREADS:-2}
+      GUNICORN_WORKERS: ${NOMINATIM_GUNICORN_WORKERS:-2}
+      POSTGRES_SHARED_BUFFERS: ${NOMINATIM_POSTGRES_SHARED_BUFFERS:-512MB}
+      POSTGRES_MAINTENANCE_WORK_MEM: ${NOMINATIM_POSTGRES_MAINTENANCE_WORK_MEM:-2GB}
+      POSTGRES_AUTOVACUUM_WORK_MEM: ${NOMINATIM_POSTGRES_AUTOVACUUM_WORK_MEM:-256MB}
+      POSTGRES_EFFECTIVE_CACHE_SIZE: ${NOMINATIM_POSTGRES_EFFECTIVE_CACHE_SIZE:-3GB}
+      POSTGRES_WORK_MEM: ${NOMINATIM_POSTGRES_WORK_MEM:-32MB}
+      NOMINATIM_SERVE_DEBUG_OUTPUT: "no"
+    shm_size: 1g
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - nominatim_data:/var/lib/postgresql/16/main
+    networks: [backend]
 
   geospatial-service:
     build:
@@ -221,3 +245,4 @@ volumes:
     name: baches_rabbitmq_data
   minio_data:
     name: baches_minio_data
+  nominatim_data:

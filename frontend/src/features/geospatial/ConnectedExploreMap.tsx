@@ -78,7 +78,6 @@ const statuses: Record<GeoStatus, string> = {
   InReview: 'En revisión',
   Assigned: 'Asignado',
   InProgress: 'En proceso',
-  Resolved: 'Resuelto',
 }
 const levels = { low: 'Bajo', medium: 'Medio', high: 'Alto' }
 const noResults: GeoIncidentPage = { type: 'FeatureCollection', features: [], nextCursor: null }
@@ -185,7 +184,35 @@ function MunicipalGeoExplorer({ municipality, selector, initialMode, municipal }
   const publicSummaries = useApiQuery(detailsKey, (signal) => community.publicSummaries(visibleIds, signal))
   const selectedDetails = useApiQuery(selectedId, (signal) => publicIncidents.details(selectedId, signal))
   const retryIncidents = useEffectEvent(incidents.retry)
+  const retrySelectedDetails = useEffectEvent(selectedDetails.retry)
   const selectedIsProjected = Boolean(selected && selectedPosition)
+  useEffect(() => {
+    if (!incidentKey) return
+    const refresh = () => {
+      if (document.visibilityState === 'visible') retryIncidents()
+    }
+    const timer = window.setInterval(refresh, 30000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [incidentKey])
+  useEffect(() => {
+    if (!selectedId || municipal) return
+    const timer = window.setInterval(retrySelectedDetails, 30000)
+    return () => window.clearInterval(timer)
+  }, [selectedId, municipal])
+  useEffect(() => {
+    const detail = selectedDetails.state.status === 'success' ? selectedDetails.state.data : undefined
+    if (municipal || !detail || !['Resolved', 'Rejected', 'Cancelled'].includes(detail.status)) return
+    setSelectedId('')
+    if (params.has('incidente')) {
+      const next = new URLSearchParams(params)
+      for (const key of ['incidente', 'lat', 'lon']) next.delete(key)
+      setParams(next, { replace: true })
+    }
+  }, [municipal, params, selectedDetails.state, setParams])
   useEffect(() => {
     if (!selectedId || selectedIsProjected || incidents.state.status !== 'success') return
     let attempts = 0
@@ -379,7 +406,6 @@ function MunicipalGeoExplorer({ municipality, selector, initialMode, municipal }
             <span><i className="orange" /> En revisión</span>
             <span><i className="blue" /> Asignado</span>
             <span><i className="orange" /> En proceso</span>
-            <span><i className="green" /> Resuelto</span>
           </>}
         </div>
       </div>

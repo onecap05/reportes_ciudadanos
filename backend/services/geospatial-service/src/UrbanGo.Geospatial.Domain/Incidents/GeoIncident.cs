@@ -59,7 +59,7 @@ public sealed class GeoIncident
 
     public static readonly IReadOnlyList<GeoIncidentStatus> PublicStatuses = Array.AsReadOnly(
         new[] { GeoIncidentStatus.Pending, GeoIncidentStatus.InReview, GeoIncidentStatus.Assigned,
-            GeoIncidentStatus.InProgress, GeoIncidentStatus.Resolved });
+            GeoIncidentStatus.InProgress });
 
     public static readonly IReadOnlyList<GeoIncidentStatus> PublicAnalysisStatuses = Array.AsReadOnly(
         new[] { GeoIncidentStatus.InReview, GeoIncidentStatus.Assigned, GeoIncidentStatus.InProgress,

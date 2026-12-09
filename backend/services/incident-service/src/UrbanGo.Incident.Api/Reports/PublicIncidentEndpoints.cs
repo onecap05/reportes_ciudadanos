@@ -1,4 +1,5 @@
 using UrbanGo.Incident.Application.Reports;
+using Microsoft.Net.Http.Headers;
 
 namespace UrbanGo.Incident.Api.Reports;
 
@@ -11,6 +12,8 @@ internal static class PublicIncidentEndpoints
         var incidents = app.MapGroup("/public/incidents");
         incidents.MapGet("", MapDetailsAsync);
         incidents.MapGet("/{id:guid}", DetailAsync);
+        incidents.MapGet("/{id:guid}/evidence", PublicEvidenceAsync);
+        incidents.MapGet("/{id:guid}/evidence/{evidenceId:guid}", PublicImageAsync);
     }
 
     private static async Task<IResult> MapDetailsAsync(HttpRequest request, IReportRepository reports,
@@ -40,6 +43,56 @@ internal static class PublicIncidentEndpoints
         request.HttpContext.Response.Headers.CacheControl = "no-store";
         var result = await reports.PublicDetailsAsync([id], cancellationToken);
         return result.Count == 0 ? Results.NotFound() : Results.Ok(result[0]);
+    }
+
+    private static async Task<IResult> PublicEvidenceAsync(Guid id, HttpRequest request, IReportEvidenceAccess evidence,
+        CancellationToken cancellationToken)
+    {
+        request.HttpContext.Response.Headers.CacheControl = "no-store";
+        return Results.Ok(await evidence.ListPublicAsync(id, cancellationToken));
+    }
+
+    private static async Task<IResult> PublicImageAsync(Guid id, Guid evidenceId, HttpContext context,
+        IReportEvidenceAccess evidence, EvidenceImageReader images, EvidenceLimits limits,
+        ILogger logger, CancellationToken cancellationToken)
+    {
+        var response = context.Response;
+        response.Headers.CacheControl = "no-store";
+        response.Headers.XContentTypeOptions = "nosniff";
+        response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
+        var download = await evidence.DownloadPublicAsync(id, evidenceId, cancellationToken);
+        if (download is null || download.Metadata.Kind != "image" || download.Metadata.Size > limits.MaxBytes)
+            return Results.NotFound();
+
+        try
+        {
+            using var content = await download.OpenAsync(null, cancellationToken);
+            var image = await images.ReadAsync(content.Stream, "foto-publica", cancellationToken);
+            if (image is null)
+            {
+                logger.LogWarning("La fotografía pública {EvidenceId} del incidente {IncidentId} no pudo normalizarse.",
+                    evidenceId, id);
+                return Results.Problem(statusCode: StatusCodes.Status422UnprocessableEntity,
+                    title: "La fotografía autorizada no se puede procesar para consulta pública.");
+            }
+
+            var extension = image.MimeType switch
+            {
+                "image/jpeg" => "jpg",
+                "image/png" => "png",
+                "image/webp" => "webp",
+                _ => throw new InvalidOperationException("El procesador devolvió un formato de imagen no admitido.")
+            };
+            var disposition = new ContentDispositionHeaderValue("inline");
+            disposition.SetHttpFileName($"foto-{evidenceId:N}.{extension}");
+            response.Headers.ContentDisposition = disposition.ToString();
+            return Results.Bytes(image.Content, image.MimeType);
+        }
+        catch (EvidenceStorageException)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "El almacenamiento de evidencias no está disponible.");
+        }
     }
 
     private static IResult InvalidIds() => Results.ValidationProblem(new Dictionary<string, string[]>

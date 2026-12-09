@@ -29,6 +29,32 @@ public sealed class ReportEvidenceAccess(IncidentDbContext db, IEvidenceObjectSt
         return Describe(row);
     }
 
+    public async Task<EvidencePublicationOutcome> SetPubliclyVisibleAsync(Guid citizenId, Guid reportId,
+        Guid evidenceId, bool publiclyVisible, CancellationToken cancellationToken)
+    {
+        var row = await db.ReportEvidence.SingleOrDefaultAsync(item =>
+            item.Id == evidenceId && item.ReportId == reportId && item.Ready &&
+            db.Reports.Any(report => report.Id == reportId && report.CitizenId == citizenId), cancellationToken);
+        if (row is null) return EvidencePublicationOutcome.NotFound;
+        if (row.Kind != EvidenceKind.Image) return EvidencePublicationOutcome.UnsupportedKind;
+        row.SetPubliclyVisible(publiclyVisible);
+        await db.SaveChangesAsync(cancellationToken);
+        return EvidencePublicationOutcome.Updated;
+    }
+
+    public async Task<IReadOnlyList<PublicEvidenceMetadata>> ListPublicAsync(Guid incidentId,
+        CancellationToken cancellationToken) =>
+        await PublicForIncident(incidentId).OrderBy(row => row.CreatedAt).ThenBy(row => row.Id)
+            .Select(row => new PublicEvidenceMetadata(row.Id, row.MimeType))
+            .ToListAsync(cancellationToken);
+
+    public async Task<EvidenceDownload?> DownloadPublicAsync(Guid incidentId, Guid evidenceId,
+        CancellationToken cancellationToken)
+    {
+        var row = await PublicForIncident(incidentId).SingleOrDefaultAsync(item => item.Id == evidenceId, cancellationToken);
+        return Describe(row);
+    }
+
     public async Task<Page<EvidenceMetadata>?> ListAsync(EvidenceTarget target, PageRequest page, CancellationToken ct)
     {
         var incident = await AuthorizedIncidentAsync(target, ct);
@@ -160,7 +186,13 @@ public sealed class ReportEvidenceAccess(IncidentDbContext db, IEvidenceObjectSt
         db.ReportEvidence.AsNoTracking().Where(row => row.ReportId == reportId && row.Ready &&
             db.Reports.Any(report => report.Id == row.ReportId && report.CitizenId == citizenId));
 
+    private IQueryable<ReportEvidence> PublicForIncident(Guid incidentId) =>
+        db.ReportEvidence.AsNoTracking().Where(row => row.Ready && row.PubliclyVisible && row.Kind == EvidenceKind.Image &&
+            db.Reports.Any(report => report.Id == row.ReportId && report.IncidentId == incidentId) &&
+            db.Incidents.Any(incident => incident.Id == incidentId &&
+                incident.Status != IncidentStatus.Rejected && incident.Status != IncidentStatus.Cancelled));
+
     private static EvidenceMetadata Metadata(ReportEvidence row) =>
         new(row.Id, row.ReportId, row.OriginalName, row.MimeType, row.Size, row.CreatedAt,
-            row.Kind == EvidenceKind.Video ? "video" : "image");
+            row.Kind == EvidenceKind.Video ? "video" : "image", row.PubliclyVisible);
 }

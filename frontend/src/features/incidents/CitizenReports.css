@@ -46,7 +46,9 @@
 .citizen-evidence-hero figcaption { color: var(--muted); overflow-wrap: anywhere; font-size: .875rem; }
 .citizen-evidence-empty { min-height: 12rem; align-content: center; gap: .75rem; border: 1px dashed var(--border); text-align: center; padding: 1rem; }
 .citizen-evidence-error { padding: .75rem; text-align: center; }
+.citizen-photo-consent-note { margin: 0; padding: .75rem; border-radius: 9px; background: var(--soft); color: var(--muted); font-size: .85rem; line-height: 1.5; }
 .citizen-evidence-strip { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.citizen-evidence-strip li { display: grid; align-content: start; gap: .45rem; }
 .citizen-evidence-strip button {
   width: 6.25rem;
   padding: .35rem;
@@ -62,6 +64,8 @@
 .citizen-evidence-strip button > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .citizen-evidence-strip button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .citizen-evidence-thumb { aspect-ratio: 16 / 9; }
+.citizen-photo-consent { display: flex; gap: .4rem; align-items: flex-start; max-width: 8rem; color: var(--text); font-size: .7rem; line-height: 1.35; }
+.citizen-photo-consent input { flex: none; margin: .1rem 0 0; accent-color: var(--accent); }
 .citizen-sheet-section { display: grid; gap: 1rem; border-top: 1px solid var(--border); padding-top: 1.25rem; }
 .citizen-sheet-section h2 { font-size: 1.25rem; }
 .citizen-report-description { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; max-width: 70ch; }

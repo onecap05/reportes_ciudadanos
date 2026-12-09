@@ -187,7 +187,7 @@ Ambas rutas admiten `municipalityId`, `categoryCode`, `status`, `limit` (1 a 100
 
 JSON devuelve `items` y `nextCursor`. GeoJSON usa `application/geo+json` y devuelve un `FeatureCollection` con geometrías `Point` en orden longitud, latitud. El cursor se incluye como miembro adicional de la colección. La proximidad incluye `distanceMeters`. El área usa intersección geométrica y la proximidad usa `ST_DWithin` sobre `geography`.
 
-El mapa público muestra `Pending`, `InReview`, `Assigned`, `InProgress` y `Resolved` de municipios activos cuando la proyección procede de un evento de creación validado territorialmente y no tiene conflicto de estado. La visibilidad comunitaria de `Pending` no representa aprobación municipal. `Rejected` y `Cancelled` permanecen ocultos incluso si se solicitan con `status`. Geospatial entrega únicamente UUID de incidente, categoría, estado y ubicación; Incident sirve los metadatos de reporte mediante su consulta pública con campos personales omitidos y textos que ocultan datos de contacto evidentes. Las evidencias de MinIO siguen privadas porque no existe una autorización explícita de publicación. Los análisis de agrupaciones conservan la lista anterior de estados y no incorporan `Pending`.
+El mapa público muestra `Pending`, `InReview`, `Assigned` e `InProgress` de municipios activos cuando la proyección procede de un evento de creación validado territorialmente y no tiene conflicto de estado. La visibilidad comunitaria de `Pending` no representa aprobación municipal. `Resolved`, `Rejected` y `Cancelled` quedan fuera de las consultas públicas del mapa y de sus filtros; se conservan en Incident para seguimiento e historial. Geospatial entrega únicamente UUID de incidente, categoría, estado y ubicación; Incident sirve los metadatos de reporte mediante su consulta pública con campos personales omitidos y textos que ocultan datos de contacto evidentes. Las fotos y videos originales de MinIO continúan privados; Incident sirve públicamente solo copias de fotografías que el autor autorizó expresamente, recodificadas para retirar metadatos. Los análisis históricos mantienen sus estados actuales, incluidos los resueltos, pero no incorporan `Pending`.
 
 ~~~powershell
 $geoApi = 'http://localhost:8080/api/geo'
@@ -319,7 +319,7 @@ Cada solicitud analiza un municipio activo. PostGIS obtiene un punto dentro de s
 | --- | --- |
 | `municipalityId` | UUID de un municipio activo. Obligatorio. |
 | `categoryCode` | Código exacto opcional. Sin filtro se analizan todas las categorías juntas. |
-| `status` | Estado opcional. El universo público siempre se limita a `Assigned`, `InProgress` y `Resolved`, sin conflictos de estado. Pedir explícitamente un estado privado devuelve cero incidentes. |
+| `status` | Estado opcional. El universo público siempre se limita a `Pending`, `InReview`, `Assigned` e `InProgress`, sin conflictos de estado. Pedir explícitamente un estado cerrado devuelve cero incidentes. |
 | `from`, `to` | Fechas ISO 8601 con zona explícita. `to` toma la hora UTC actual por defecto y `from` queda 30 días antes de `to`. Ventana ascendente de hasta 90 días, desde 1970 UTC. Usa `CreatedAt` con `from` inclusivo y `to` exclusivo. |
 | `epsMeters` | Número finito de 5 a 1 000 metros. Predeterminado 150. |
 | `minPoints` | Entero de 2 a 30. Predeterminado 3. |

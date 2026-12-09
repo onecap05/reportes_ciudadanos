@@ -1,10 +1,15 @@
-import { Images, MapPin, Timer } from 'lucide-react'
-import { Badge, Empty } from '../../components/ui'
-import type { PublicIncidentDetails } from '../../services/incidents'
+import { useEffect, useRef, useState } from 'react'
+import { Images, MapPin, Timer, X } from 'lucide-react'
+import { useApiQuery } from '../../app/useApiQuery'
+import { Badge, Button, Empty, ErrorMessage } from '../../components/ui'
+import type { PublicEvidence, PublicIncidentDetails } from '../../services/incidents'
+import { publicIncidents } from '../../services/incidents'
 import { incidentStatuses } from '../../services/incidents'
 import { categories } from '../../types/civic'
 import type { GeoPosition } from '../../services/geospatial'
 import { CivicMap } from '../geospatial/Map'
+import { useMediaUrl } from './EvidenceCapture'
+import { QueryContent } from './IncidentUi'
 
 function statusLabel(status: PublicIncidentDetails['status']) {
   return status === 'Pending' ? 'Pendiente de revisión' : incidentStatuses[status]
@@ -40,8 +45,8 @@ export function IncidentInformation({ incident, showMap = false }: {
       {showMap && <CivicMap selected={center} focus={{ center, zoom: 16 }} label="Ubicación del incidente" />}
     </section>
     <section className="public-incident-evidence">
-      <h3><Images size={16} aria-hidden="true" /> Fotografías y videos</h3>
-      <Empty>No hay evidencias autorizadas para consulta pública.</Empty>
+      <h3><Images size={16} aria-hidden="true" /> Fotografías públicas</h3>
+      <PublicPhotoGallery incidentId={incident.incidentId} title={incident.report?.title ?? 'Incidente'} />
     </section>
     <section className="public-incident-timeline">
       <h3><Timer size={16} aria-hidden="true" /> Historial</h3>
@@ -54,4 +59,54 @@ export function IncidentInformation({ incident, showMap = false }: {
     </section>
     <p className="public-incident-created">Creado el {new Date(incident.createdAt).toLocaleString('es-MX')}</p>
   </div>
+}
+
+function PublicPhotoGallery({ incidentId, title }: { incidentId: string; title: string }) {
+  const query = useApiQuery(incidentId, (signal) => publicIncidents.evidence(incidentId, signal))
+  const [selected, setSelected] = useState<{ url: string; alt: string }>()
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    if (!selected || !dialog.current) return
+    const element = dialog.current
+    element.showModal()
+    return () => { if (element.open) element.close() }
+  }, [selected])
+
+  return <QueryContent query={query} loading="Cargando fotografías públicas…"
+    failureMessage={() => 'No pudimos consultar las fotografías públicas.'}>
+    {(items) => items.length ? <>
+      <ul className="public-photo-grid" aria-label="Fotografías públicas">
+        {items.map((item, index) => <PublicPhoto key={item.id} incidentId={incidentId} item={item}
+          alt={`Fotografía ${index + 1} de ${title}`} onSelect={setSelected} />)}
+      </ul>
+      {selected && <dialog ref={dialog} className="public-photo-lightbox" aria-label="Fotografía ampliada"
+        onCancel={(event) => { event.preventDefault(); setSelected(undefined) }}
+        onClick={(event) => { if (event.target === event.currentTarget) setSelected(undefined) }}>
+        <Button className="public-photo-close" variant="secondary" icon={X}
+          aria-label="Cerrar fotografía ampliada" onClick={() => setSelected(undefined)} />
+        <img src={selected.url} alt={selected.alt} />
+      </dialog>}
+    </> : <Empty>Este incidente no tiene fotografías públicas.</Empty>}
+  </QueryContent>
+}
+
+function PublicPhoto({ incidentId, item, alt, onSelect }: {
+  incidentId: string; item: PublicEvidence; alt: string
+  onSelect: (photo: { url: string; alt: string }) => void
+}) {
+  const query = useApiQuery(item.id, (signal) => publicIncidents.photo(incidentId, item.id, signal))
+  const file = query.state.status === 'success' ? query.state.data : undefined
+  const url = useMediaUrl(file)
+  if (query.state.status === 'error') return <li>
+    <ErrorMessage error="No se pudo cargar una fotografía pública." />
+    <Button variant="secondary" onClick={query.retry}>Reintentar</Button>
+  </li>
+  if (!file || !url) return <li><p role="status">Cargando fotografía…</p></li>
+  return <li>
+    <button type="button" className="public-photo-tile" onClick={() => onSelect({ url, alt })}
+      aria-label={`Ampliar ${alt}`}>
+      <img src={url} alt="" />
+      <span>Ampliar foto</span>
+    </button>
+  </li>
 }

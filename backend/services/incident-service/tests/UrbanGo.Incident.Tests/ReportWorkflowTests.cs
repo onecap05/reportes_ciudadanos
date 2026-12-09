@@ -187,5 +187,7 @@ public sealed class ReportWorkflowTests
         public Task<IReadOnlyList<CitizenReport>> ListAsync(Guid citizenId, int offset, int limit, CancellationToken cancellationToken) =>
             throw Unexpected();
         public Task<CitizenReport?> FindAsync(Guid citizenId, Guid reportId, CancellationToken cancellationToken) => throw Unexpected();
+        public Task<IReadOnlyList<PublicIncidentDetails>> PublicDetailsAsync(Guid[] incidentIds,
+            CancellationToken cancellationToken) => throw Unexpected();
     }
 }
