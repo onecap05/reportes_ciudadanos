@@ -3,10 +3,12 @@ import { CheckCircle2, ClipboardCheck, Wrench } from 'lucide-react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { useMunicipalScope } from '../../app/access'
 import { paths } from '../../app/routes'
+import { useNetworkHint } from '../../app/pwa'
 import { useApiQuery } from '../../app/useApiQuery'
 import { Button, Empty, ErrorMessage, errorText } from '../../components/ui'
 import { ApiError, useAccount } from '../../services/connectedAccount'
-import { workerIncidents, type OrderDetails, type OrderStatus, type WorkOrder, type WorkUpdate } from '../../services/incidents'
+import { addressLine, workerIncidents, type OrderDetails, type OrderStatus, type WorkOrder, type WorkUpdate } from '../../services/incidents'
+import { routing } from '../../services/routing'
 import { enqueueWork, projectedOrder, type WorkEdit } from '../../services/workerOfflineStore'
 import { ScopeSelect } from '../../layouts/PortalLayouts'
 import { categories } from '../../types/civic'
@@ -44,6 +46,16 @@ function LiveWorkerHome({ history }: { history: boolean }) {
   const key = user?.id + '/' + municipality + '/' + history
   const query = useApiQuery(key + ':' + offset, (signal) => workerIncidents.list(municipality, history, offset, signal))
   const counts = useApiQuery(key, (signal) => Promise.all(metrics.map(([, , status]) => countOrders(municipality, status, signal))))
+  const online = useNetworkHint()
+  const next = useApiQuery(history ? '' : key, async (signal) => {
+    const list = await routing.list(municipality, 0, true, signal)
+    const latest = list.items[0]
+    if (!latest) return null
+    const route = await routing.detail(municipality, latest.id, true, signal)
+    const open = new Set(route.currentOrders.filter((order) => order.status === 'Assigned' || order.status === 'InProgress')
+      .map((order) => order.orderId))
+    return route.preview?.stops.find((stop) => open.has(stop.orderId)) ?? null
+  })
 
   return <main>
     <div className="worker-greeting">
@@ -51,7 +63,13 @@ function LiveWorkerHome({ history }: { history: boolean }) {
       <h1>{history ? 'Historial de trabajos' : `Hola, ${user?.name ?? ''}`}</h1>
       <ScopeSelect />
     </div>
-    {!history && <WorkCopyTools />}
+    {!history && <section className="civic-brief card">
+      <h2>Tu jornada</h2><p role="status">{online ? 'En línea' : 'Sin conexión'}</p>
+      {next.state.status === 'success' && (next.state.data
+        ? <Link to={paths.job(next.state.data.orderId)}>Ver trabajo de la próxima parada · {next.state.data.sequence}</Link>
+        : <p>No hay una próxima parada publicada.</p>)}
+      <div><Link className="btn primary" to={paths.workerRoutes}>Abrir mi ruta</Link></div>
+    </section>}
     <QueryContent query={counts} loading="Cargando resumen de trabajos…">
       {(values) => <div className="worker-summary">
         {metrics.map(([Icon, label], index) => <div key={label}>
@@ -59,24 +77,17 @@ function LiveWorkerHome({ history }: { history: boolean }) {
         </div>)}
       </div>}
     </QueryContent>
-    <div className="worker-tabs">
-      <Link className={!history ? 'active' : ''} aria-current={!history ? 'page' : undefined} to={paths.worker}>Mis trabajos</Link>
-      <Link className={history ? 'active' : ''} aria-current={history ? 'page' : undefined} to={paths.history}>Historial</Link>
-      <Link to={paths.workerRoutes}>Mi ruta de trabajo</Link>
-    </div>
+
     <section className="card incident-list-panel">
       <QueryContent query={query} loading="Cargando trabajos…">{(page) => <>
-        {page.items.length ? <div className="table-wrap"><table>
-          <thead><tr><th scope="col">Asignación</th><th scope="col">Estado</th><th scope="col">Avance</th><th scope="col">Trabajo</th></tr></thead>
-          <tbody>{page.items.map((order) => <tr key={order.id}>
-            <td><IncidentDate value={order.assignedAt} /></td><td><OrderBadge status={order.status} /></td>
-            <td>{order.progress} %</td>
-            <td><Link to={paths.job(order.id)} state={{ fromHistory: history }} aria-label={'Ver trabajo ' + order.id}>Ver trabajo</Link></td>
-          </tr>)}</tbody>
-        </table></div> : <Empty>{history ? 'Todavía no tienes trabajos finalizados o cancelados.' : 'No tienes trabajos asignados pendientes.'}</Empty>}
+        {page.items.length ? <div className="civic-work-grid">{page.items.map((order) =>
+          <WorkCard key={order.id} municipality={municipality} order={order} history={history} />
+        )}</div> : <Empty>{history ? 'Todavía no tienes trabajos finalizados o cancelados.' :
+          'No tienes trabajos asignados. Cuando el municipio te asigne uno, aparecerá aquí.'}</Empty>}
         <PageControls offset={offset} next={page.nextOffset} move={setOffset} />
       </>}</QueryContent>
     </section>
+    {!history && <details className="card civic-brief"><summary>Trabajo sin conexión</summary><WorkCopyTools /></details>}
   </main>
 }
 
@@ -255,4 +266,16 @@ function WorkerPhotos({ municipality, id }: { municipality: string; id: string }
       <PageControls offset={offset} next={page.nextOffset} move={setOffset} />
     </>}</QueryContent>
   </section>
+}
+
+function WorkCard({ municipality, order, history }: { municipality: string; order: WorkOrder; history: boolean }) {
+  const detail = useApiQuery(order.id, (signal) => workerIncidents.order(municipality, order.id, signal))
+  const info = detail.state.status === 'success' ? detail.state.data : undefined
+  const title = info?.incident.report?.title ?? (info ? categories[info.incident.categoryCode] : 'Orden de trabajo')
+  return <article className="card civic-brief">
+    <OrderBadge status={order.status} /><h3>{title}</h3>
+    {info && <p>{addressLine(info.problem?.address) || 'Ubicación en el detalle del trabajo'}</p>}
+    <p><IncidentDate value={order.assignedAt} /> · {order.progress} % de avance</p>
+    <Link className="btn secondary" to={paths.job(order.id)} state={{ fromHistory: history }}>Ver detalles</Link>
+  </article>
 }

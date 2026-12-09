@@ -66,7 +66,7 @@ export function VisitDetails({ stop, order, worker, orderPath }: {
     <div className="button-row">
       {(!worker || order) && <Link className="btn secondary"
         to={orderPath ?? (worker ? paths.job(stop.orderId) : paths.order(stop.orderId))}>Ver orden</Link>}
-      {directions && <a className="btn primary" href={directions} target="_blank" rel="noreferrer noopener">Abrir navegación</a>}
+      {directions && <a className="btn primary" href={directions} target="_blank" rel="noreferrer noopener">Cómo llegar</a>}
     </div>
   </div>
 }

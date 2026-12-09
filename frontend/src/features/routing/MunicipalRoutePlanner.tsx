@@ -123,7 +123,7 @@ function Planner({ municipality }: { municipality: string }) {
     <header><h2>Planificación de rutas</h2><p>Selecciona órdenes de un trabajador y prepara su recorrido.</p><ScopeSelect /></header>
     <div className="routing-workspace">
       <section className="card routing-card">
-        <h3>Órdenes activas</h3>
+        <h3>1. Trabajador y órdenes activas</h3>
         <QueryContent query={staff} loading="Cargando trabajadores…">{() => workers.length ? (
           <label>Trabajador<select value={worker} disabled={saving} onChange={(event) => {
             setWorker(event.target.value); setOffset(0); setSelection([]); setSelected(undefined); reset()
@@ -152,8 +152,9 @@ function Planner({ municipality }: { municipality: string }) {
       </section>
       <section className="card routing-card">
         <form onSubmit={calculateSelection}>
-          <h3>Configurar recorrido</h3>
+          <h3>2. Salida y criterio</h3>
           <div className="routing-editor">
+            <p>Selecciona un punto en el mapa, usa tu ubicación o busca una dirección si el servicio está disponible.</p>
             <label>Punto a seleccionar en el mapa<select value={target} onChange={(event) => {
               gpsSequence.current++; setGpsBusy(false); setTarget(event.target.value as 'start' | 'end')
             }}><option value="start">Salida</option><option value="end">Destino opcional</option></select></label>
@@ -170,8 +171,8 @@ function Planner({ municipality }: { municipality: string }) {
             {end && <Button variant="secondary" disabled={saving} onClick={() => setPoint(undefined, 'end')}>Quitar destino</Button>}
           </div>
           <ErrorMessage error={gpsStatus} />
-          <dl className="routing-positions"><div><dt>Salida</dt><dd>{start ? positionLabel(start) : 'Por seleccionar'}</dd></div>
-            <div><dt>Destino</dt><dd>{end ? positionLabel(end) : 'Sin destino final'}</dd></div></dl>
+          <dl className="routing-positions"><div><dt>Salida</dt><dd>{start ? "Punto marcado" : 'Por seleccionar'}</dd></div>
+            <div><dt>Destino</dt><dd>{end ? "Punto marcado" : 'Sin destino final'}</dd></div></dl>
           <Button type="submit" disabled={!start || !selection.length || pending || saving}>{pending ? 'Calculando…' : 'Calcular ruta'}</Button>
         </form>
         <AddressPicker municipality={municipality} apply={(point) => setPoint(point, target)} />
@@ -184,6 +185,7 @@ function Planner({ municipality }: { municipality: string }) {
         <ErrorMessage error={failure} />
         {failure && !preview && request && <Button variant="secondary" disabled={pending} onClick={() => void calculate(request)}>Reintentar cálculo</Button>}
         {preview && <>
+          <h3>3. Revisar y guardar el recorrido</h3>
           <RouteSummary preview={preview} currentOrders={selection} selected={selected} select={setSelected}
             move={preview.status === 'complete' && !saving ? (index, by) => void calculate({
               start: preview.start, end: preview.end ?? undefined, criterion: preview.criterion,

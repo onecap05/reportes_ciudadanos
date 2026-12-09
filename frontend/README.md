@@ -136,3 +136,10 @@ El administrador general entra por el mismo formulario de Identity y usa `/admin
 Un ADMIN invita encargados para un municipio activo. El encargado entra a **Personal municipal** para invitar trabajadores de su ámbito. El destinatario abre el enlace, inicia sesión con el correo invitado ya verificado y confirma. Si aún no tiene cuenta, la registra y verifica mediante el flujo normal. La pantalla de invitaciones distingue la aceptación por SMTP, el fallo de envío y la aceptación por el destinatario.
 
 Consulta el [procedimiento de aprovisionamiento y despliegue local](../scripts/bootstrap-system-admin.md). Para probar interfaz y API con usuarios aislados, compila primero con `npm run build` y ejecuta desde la raíz `powershell -File scripts/test-system-administration.ps1 -Browser`. La prueba usa límites oficiales de solo lectura del Compose local, servicios aislados, Mailpit y un perfil temporal de Chrome.
+## Espacios de trabajo por rol
+
+El acceso general abre el portal del rol disponible. Las cuentas con varios roles de personal pueden cambiar entre sus portales desde el selector. El menú ciudadano se presenta a cuentas sin roles de personal. El mapa público sigue disponible en `/mapa`.
+
+El resumen de `/municipio` consulta `GET /api/incidents/municipalities/{municipalityId}/overview` con la sesión del encargado. Incident agrupa los conteos por estado, categoría y trabajador en PostgreSQL, y la evolución muestra los últimos 30 días en UTC. Publica la versión compatible de Incident junto con el frontend. El mapa operativo consulta la bandeja municipal paginada e incluye los estados internos. En Prioridades se mantienen el análisis DBSCAN y los hotspots.
+
+Trabajadores y Personal comparten la administración existente. Las órdenes se asignan a personas. El portal de trabajo muestra su próxima parada publicada y conserva la descarga, consulta y sincronización sin conexión en una sección secundaria.
