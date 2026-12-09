@@ -1,0 +1,164 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { applyPlan, cities, diagnose, keyFor, makePlan } from './seed-civic-demo.mjs'
+
+test('lote reproducible y etiquetado, con cinco estados y seis categorías por municipio', () => {
+  const plan = makePlan('PRUEBA-01')
+  assert.equal(plan.length, 30)
+  assert.deepEqual(plan, makePlan('PRUEBA-01'))
+  assert.equal(new Set(plan.map(item => keyFor('PRUEBA-01', item.label))).size, 30)
+  assert.notEqual(keyFor('PRUEBA-01', plan[0].label), keyFor('PRUEBA-02', plan[0].label))
+  assert.throws(() => makePlan('../desvio'))
+  assert.equal(plan.filter(item => item.picture).length, 6)
+  for (const city of cities) {
+    const fixtures = plan.filter(item => item.city === city)
+    assert.equal(fixtures.length, 15)
+    assert.equal(new Set(fixtures.map(item => item.target)).size, 5)
+    assert.equal(new Set(fixtures.map(item => item.payload.categoryCode)).size, 6)
+    for (const { payload } of fixtures) {
+      assert.match(payload.title, /^\[DEMO PRUEBA-01 /)
+      assert.ok(!('createdAt' in payload) && !('address' in payload) && !('municipalityId' in payload))
+    }
+  }
+})
+
+test('el diagnóstico permanece en lectura y rechaza territorio y actores incompatibles', async () => {
+  const plan = makePlan('PRUEBA-01')
+  function simulate({ mismatch = false, privileged = false } = {}) {
+    return async (path, { method, body } = {}) => {
+      if (path === '/api/identity/me') return { data: { id: 'actor', emailVerified: true, roles: [], systemAdmin: privileged } }
+      if (path.endsWith('/health')) return { data: {} }
+      if (path.startsWith('/api/geo/municipalities/')) return { data: { id: path.split('/').at(-1), isActive: true } }
+      assert.equal(path, '/api/geo/locations/validate')
+      assert.equal(method, 'POST')
+      const fixture = plan.find(item => item.payload.latitude === body.latitude && item.payload.longitude === body.longitude)
+      return { data: { valid: true, reason: mismatch ? 'boundary' : 'inside', municipality: { id: fixture.city.id } } }
+    }
+  }
+  const accepted = await diagnose(plan, { citizen: 'sesion' }, simulate())
+  assert.deepEqual(accepted.actors, { citizen: 'actor' })
+  await assert.rejects(diagnose(plan, {}, simulate({ mismatch: true })), /punto interior/)
+  await assert.rejects(diagnose(plan, { citizen: 'sesion' }, simulate({ privileged: true })), /condiciones/)
+  await assert.rejects(diagnose(plan, { citizen: 'sesion', community: 'sesion' }, simulate()), /distinto/)
+})
+
+test('un reintento consulta el reporte y su evidencia sin volver a escribir', async () => {
+  const [fixture] = makePlan('PRUEBA-01')
+  const report = { ...fixture.payload, id: 'report-id', incidentId: 'incident-id', municipalityId: fixture.city.id,
+    status: 'Pending', folio: 'folio' }
+  const metadata = { id: 'evidence-id', originalName: 'DEMO-PRUEBA-01-xalapa-01.png' }
+  const journal = { batch: 'PRUEBA-01', actors: { citizen: 'citizen-id' }, reports: {}, routes: {} }
+  let evidence
+  let writes = 0
+  const call = async (path, { token, method, body, key, binary } = {}) => {
+    assert.equal(token, 'sesion')
+    if (method === 'POST') {
+      writes++
+      if (path === '/api/incidents/reports') {
+        assert.equal(key, keyFor('PRUEBA-01', fixture.label))
+        assert.deepEqual(body, fixture.payload)
+        return { data: report }
+      }
+      assert.equal(path, '/api/incidents/reports/report-id/evidence')
+      assert.equal(body.get('file').name, metadata.originalName)
+      assert.deepEqual(new Uint8Array(await body.get('file').arrayBuffer()).slice(0, 4), Uint8Array.of(137, 80, 78, 71))
+      evidence = metadata
+      return { data: evidence }
+    }
+    if (binary) return { data: new ArrayBuffer(100) }
+    return { data: path.endsWith('/evidence') ? evidence ? [evidence] : [] : report }
+  }
+  for (let run = 0; run < 2; run++) await applyPlan([fixture], journal, { citizen: 'sesion' }, () => {}, call)
+  assert.equal(writes, 2)
+  assert.equal(journal.reports[fixture.label].evidenceId, metadata.id)
+})
+
+test('la resolución pasa por revisión, asignación, avance, finalización y resolución administrativa', async () => {
+  const fixture = { ...makePlan('PRUEBA-01')[4], label: 'resuelto' }
+  let status = 'Pending'
+  let order = null
+  let revision = 1
+  const actions = []
+  const journal = { batch: 'PRUEBA-01', actors: { xalapaWorker: 'worker-id' }, reports: {}, routes: {} }
+  const call = async (path, { method, token, body, key } = {}) => {
+    if (path === '/api/incidents/reports') return { data: { ...fixture.payload, id: 'report-id',
+      incidentId: 'incident-id', municipalityId: fixture.city.id, folio: 'folio', status } }
+    if (path.endsWith('/incidents/incident-id')) return { data: { status, revision } }
+    if (path.endsWith('/status')) {
+      assert.equal(token, 'municipal')
+      assert.equal(body.revision, revision++)
+      if (body.status === 'Resolved') assert.equal(order.status, 'Completed')
+      actions.push(status = body.status)
+      return { data: { status, revision } }
+    }
+    if (path.endsWith('/incidents/incident-id/orders')) {
+      assert.equal(status, 'InReview')
+      assert.equal(body.workerId, 'worker-id')
+      actions.push(status = 'Assigned')
+      order = { id: 'order-id', incidentId: 'incident-id', workerId: 'worker-id', status, revision: 1, progress: 0 }
+      return { data: order }
+    }
+    if (method === 'POST') {
+      const operation = path.split('/').at(-1)
+      assert.equal(token, 'worker')
+      assert.equal(key, keyFor('PRUEBA-01', fixture.label + '/' + operation))
+      assert.equal(body.revision, order.revision++)
+      actions.push(operation)
+      if (operation === 'start') order.status = status = 'InProgress'
+      if (operation === 'progress') order.progress = body.progress
+      if (operation === 'complete') order.status = 'Completed'
+    }
+    return { data: { order } }
+  }
+  await applyPlan([fixture], journal, { citizen: 'sesion', xalapaManager: 'municipal', xalapaWorker: 'worker' }, () => {}, call)
+  assert.deepEqual(actions, ['InReview', 'Assigned', 'start', 'progress', 'complete', 'Resolved'])
+  assert.equal(journal.reports.resuelto.status, 'Resolved')
+  assert.equal(journal.reports.resuelto.orderId, 'order-id')
+})
+
+test('guarda con la vista previa de OSRM, publica con revisión y conserva el segundo borrador', async () => {
+  const plan = makePlan('PRUEBA-01').filter(item => /^xalapa-(03|06|07|11)$/.test(item.label))
+    .map(item => ({ ...item, target: 'Assigned' }))
+  const journal = { batch: 'PRUEBA-01', actors: { xalapaWorker: 'worker-id' }, reports: {}, routes: {} }
+  const states = new Map()
+  const saved = new Map()
+  const calls = []
+  const call = async (path, { token, method, body, key } = {}) => {
+    const id = path.split('/').at(-1)
+    if (path === '/api/incidents/reports') {
+      const fixture = plan.find(item => keyFor(journal.batch, item.label) === key)
+      states.set(fixture.label, { status: 'InReview', revision: 2 })
+      return { data: { ...body, id: 'report-' + fixture.label, incidentId: fixture.label,
+        municipalityId: fixture.city.id, status: 'InReview' } }
+    }
+    if (path.includes('/incidents/') && path.endsWith('/orders') && method === 'POST') {
+      const incidentId = path.split('/').at(-2)
+      states.get(incidentId).status = 'Assigned'
+      return { data: { id: 'order-' + incidentId } }
+    }
+    if (id.startsWith('order-')) return { data: { order: { workerId: 'worker-id', incidentId: id.slice(6) } } }
+    if (states.has(id)) return { data: states.get(id) }
+    if (id === 'preview') {
+      calls.push(body.criterion)
+      return { data: { saveToken: 'aporte-del-servidor', workerId: 'worker-id',
+        geometry: { type: 'LineString' }, stops: body.orderIds.map(orderId => ({ orderId })), excludedOrders: [] } }
+    }
+    if (id === 'routes') {
+      assert.equal(body.preview.saveToken, 'aporte-del-servidor')
+      const itinerary = { id: body.id, workerId: 'worker-id', state: 'Draft', revision: 1 }
+      saved.set(body.id, { itinerary, preview: body.preview })
+      return { data: itinerary }
+    }
+    if (id === 'publish') {
+      const { itinerary } = saved.get(path.split('/').at(-2))
+      assert.equal(body.revision, 1)
+      itinerary.state = 'Published'
+      return { data: itinerary }
+    }
+    if (token === 'worker') assert.equal(saved.get(id)?.itinerary.state, 'Published')
+    return { data: saved.get(id) }
+  }
+  await applyPlan(plan, journal, { citizen: 'sesion', xalapaManager: 'municipal', xalapaWorker: 'worker' }, () => {}, call)
+  assert.deepEqual(calls, ['priority', 'efficient'])
+  assert.deepEqual(Object.values(journal.routes).map(route => route.status), ['Published', 'Draft'])
+})
