@@ -9,8 +9,10 @@ import { addressLine, incidentStatuses, municipalIncidents, type IncidentSummary
 import { categories } from '../../types/civic'
 import { IncidentDate, PageControls, EvidenceList, QueryContent, StatusBadge } from '../incidents/IncidentUi'
 
+import { ResolutionPhoto } from '../incidents/OrderUi'
+
 const decisions: Record<MunicipalDecision, string> = {
-  InReview: 'Iniciar revisión', Rejected: 'Rechazar', Cancelled: 'Cancelar atención', Resolved: 'Resolver',
+  InReview: 'Iniciar revisión', Rejected: 'Rechazar', Cancelled: 'Cancelar atención', Resolved: 'Confirmar reparación y resolver',
 }
 function nextDate(day: string) {
   const date = new Date(day + 'T00:00:00Z')
@@ -61,8 +63,8 @@ export function IncidentsAdmin() {
           <option value="">Todas las categorías</option>
           {Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
-        <label>Desde<input type="date" name="from" defaultValue={search.get('from') ?? ''} /></label>
-        <label>Hasta (inclusive)<input type="date" name="until" defaultValue={search.get('until') ?? ''} /></label>
+        <label>Desde (UTC)<input type="date" name="from" defaultValue={search.get('from') ?? ''} /></label>
+        <label>Hasta (UTC, inclusive)<input type="date" name="until" defaultValue={search.get('until') ?? ''} /></label>
         <label>Orden<select name="order" defaultValue={search.get('order') ?? 'desc'}>
           <option value="desc">Más recientes primero</option><option value="asc">Más antiguos primero</option>
         </select></label>
@@ -71,11 +73,11 @@ export function IncidentsAdmin() {
       </form>
       <QueryContent query={query} loading="Cargando incidentes…">{(page) => <>
         {page.items.length === 0 ? <Empty>No hay incidentes con estos filtros.</Empty> : <div className="table-wrap"><table>
-          <thead><tr><th scope="col">Categoría</th><th scope="col">Fecha</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead>
+          <thead><tr><th scope="col">Problema / folio</th><th scope="col">Ubicación</th><th scope="col">Fecha</th><th scope="col">Categoría</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead>
           <tbody>{page.items.map((item) => <tr key={item.id}>
-            <td><strong>{item.report?.title ?? categories[item.categoryCode]}</strong><div>{item.report?.folio} ? {categories[item.categoryCode]}</div></td><td>{addressLine(item.report?.address) || "Punto registrado en el mapa"}</td><td><IncidentDate value={item.createdAt} /></td>
-            <td><StatusBadge status={item.status} /></td>
-            <td><Link to={{ pathname: paths.review(item.id), search: serialized }} aria-label={'Revisar incidente ' + item.id}>{item.status === "Pending" ? "Revisar" : "Ver gesti?n"}</Link></td>
+            <td><strong>{item.report?.title ?? categories[item.categoryCode]}</strong><div className="folio-secondary">{item.report?.folio}</div></td><td>{addressLine(item.report?.address) || "Ubicación seleccionada en el mapa"}</td><td><IncidentDate value={item.createdAt} /></td>
+            <td>{categories[item.categoryCode]}</td><td><StatusBadge status={item.status} /></td>
+            <td><Link to={{ pathname: paths.review(item.id), search: serialized }} aria-label={'Ver incidente ' + (item.report?.title ?? categories[item.categoryCode])}>{item.status === "Pending" ? "Revisar" : "Ver incidente"}</Link></td>
           </tr>)}</tbody>
         </table></div>}
         <PageControls offset={offset} next={page.nextOffset} move={(next) => update((params) => {
@@ -113,23 +115,24 @@ function ReviewContent({ incident, refresh }: { incident: IncidentSummary; refre
   const history = useApiQuery(id + ':' + statusOffset, (signal) => municipalIncidents.history(municipality, id, statusOffset, signal))
   return <>
     <h3>{incident.report?.title ?? categories[incident.categoryCode]}</h3>
-    <p>{incident.report?.folio} ? {categories[incident.categoryCode]}</p>
-    <p><StatusBadge status={incident.status} /> · {incident.latitude}, {incident.longitude}</p>
-    <p>{addressLine(incident.report?.address) || "Ubicación registrada en el mapa"}</p>
+    <p className="folio-secondary">{incident.report?.folio} · {categories[incident.categoryCode]}</p>
+    <p><StatusBadge status={incident.status} /></p>
+    <p>{addressLine(incident.report?.address) || 'Ubicación seleccionada en el mapa'}</p>
+    <a className="btn secondary" href={`https://www.openstreetmap.org/?mlat=${incident.latitude}&mlon=${incident.longitude}#map=17/${incident.latitude}/${incident.longitude}`} target="_blank" rel="noopener noreferrer">Ver ubicación en el mapa</a>
     <p>Creado el <IncidentDate value={incident.createdAt} /></p>
-    <IncidentActions incident={incident} refresh={refresh} />
     <section>
       <h3>Reportes asociados</h3>
       <QueryContent query={reports} loading="Cargando reportes…">{(page) => <>
         {page.items.length === 0 && <Empty>No hay reportes asociados.</Empty>}
-        {page.items.map((report) => <details key={report.id}>
-          <summary>{report.folio} · {report.title}</summary>
+        {page.items.map((report) => <details key={report.id} open={page.items[0]?.id === report.id}>
+          <summary>{report.title} <span className="folio-secondary">{report.folio}</span></summary>
           <p>{report.description}</p><IncidentDate value={report.createdAt} />
           <MunicipalPhotos municipality={municipality} incident={id} report={report.id} />
         </details>)}
         <PageControls offset={reportOffset} next={page.nextOffset} move={setReportOffset} />
       </>}</QueryContent>
     </section>
+    <IncidentActions incident={incident} refresh={refresh} />
     <section>
       <h3>Historial de estados</h3>
       <QueryContent query={history} loading="Cargando historial…">{(page) => <>
@@ -144,22 +147,23 @@ function ReviewContent({ incident, refresh }: { incident: IncidentSummary; refre
 }
 
 function MunicipalPhotos({ municipality, incident, report }: { municipality: string; incident: string; report: string }) {
-  const [open, setOpen] = useState(false)
-  const query = useApiQuery(open ? report : '', (signal) => municipalIncidents.evidence(municipality, incident, report, signal))
-  return open ? <QueryContent query={query} loading="Cargando evidencias…">
+  const query = useApiQuery(report, (signal) => municipalIncidents.evidence(municipality, incident, report, signal))
+  return <QueryContent query={query} loading="Cargando evidencias…">
     {(page) => <EvidenceList items={page.items} download={(id, signal) => municipalIncidents.photo(municipality, incident, report, id, signal)} />}
-  </QueryContent> : <Button variant="secondary" onClick={() => setOpen(true)}>Consultar evidencias</Button>
+  </QueryContent>
 }
 
 function IncidentActions({ incident, refresh }: { incident: IncidentSummary; refresh: () => void }) {
   const [observation, setObservation] = useState('')
   const [worker, setWorker] = useState('')
+  const crews = useApiQuery(incident.status === 'InReview' ? incident.municipalityId : '', signal => municipalIncidents.crews(incident.municipalityId, signal))
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<unknown>()
   const { municipalityId: municipality, id, status, revision } = incident
   const staff = useApiQuery(status === 'InReview' ? municipality : '', (signal) => municipalIncidents.staff(municipality, signal))
   const completion = useApiQuery(status === 'InProgress' ? id : '', (signal) => municipalIncidents.completedOrder(municipality, id, signal))
-  const workers = staff.state.status === 'success' ? staff.state.data.filter(({ role }) => role === 'worker') : []
+  const workers = staff.state.status === 'success' ? staff.state.data.filter(({ role, isSuspended }) => role === 'worker' && !isSuspended) : []
+  const teams = crews.state.status === 'success' ? crews.state.data.filter(team => team.isActive && team.memberIds.every(member => workers.some(person => person.userId === member))) : []
   const actions: MunicipalDecision[] = status === 'Pending' ? ['InReview', 'Cancelled']
     : status === 'InReview' ? ['Rejected', 'Cancelled']
       : status === 'Assigned' ? ['Cancelled']
@@ -180,14 +184,15 @@ function IncidentActions({ incident, refresh }: { incident: IncidentSummary; ref
   }
 
   return <section className="incident-workflow-controls" aria-busy={busy}>
-    <h3>Gestión</h3>
+    <h3>Siguiente paso</h3>
+    <p>{status === 'Pending' ? 'Revisa la descripción y las evidencias antes de iniciar la atención.' : status === 'InReview' ? 'Selecciona una cuadrilla o un trabajador para que atienda este problema. Si todavía no tienes personal, incorpóralo primero.' : status === 'Assigned' ? 'La orden está asignada. Espera a que el trabajador inicie la reparación.' : status === 'InProgress' ? 'Consulta el avance antes de resolver el incidente.' : 'Consulta el historial de este incidente.'}</p>
     {status === 'InProgress' && <QueryContent query={completion} loading="Comprobando la orden de trabajo…">
-      {(work) => work ? <p>Orden finalizada. <Link to={paths.order(work.id)}>Consultar orden</Link></p>
+      {(work) => work ? <><p>El trabajador terminó la reparación. Revisa la fotografía antes de resolver el problema. <Link to={paths.order(work.id)}>Consultar orden</Link></p><ResolutionPhoto order={work} load={signal => municipalIncidents.resolutionPhoto(municipality, work.id, signal)} /></>
         : <p>La resolución requiere que la cuadrilla finalice su orden. <Button variant="secondary" onClick={completion.retry}>Actualizar orden</Button></p>}
     </QueryContent>}
     {(actions.length > 0 || status === 'InReview') && <label>Observación o motivo
       <textarea maxLength={1000} value={observation} onChange={(event) => setObservation(event.target.value)} />
-      <small>Obligatorio al rechazar o cancelar.</small>
+      <small>Solo es necesario escribir un motivo si rechazas o cancelas.</small>
     </label>}
     <div className="button-row">
       {actions.map((action) => <Button key={action} variant={action === 'InReview' || action === 'Resolved' ? 'primary' : 'secondary'}
@@ -197,13 +202,14 @@ function IncidentActions({ incident, refresh }: { incident: IncidentSummary; ref
       </Button>)}
     </div>
     {status === 'InReview' && <QueryContent query={staff} loading="Cargando trabajadores…">{() => workers.length ? <>
-      <label>Trabajador responsable<select value={worker} onChange={(event) => setWorker(event.target.value)}>
-        <option value="">Selecciona un trabajador</option>
+      <label>¿Quién realizará la reparación?<select value={worker} onChange={(event) => setWorker(event.target.value)}>
+        <option value="">Selecciona una cuadrilla o persona</option>
+        {teams.length > 0 && <optgroup label="Cuadrillas activas">{teams.map(team => <option key={team.id} value={`crew:${team.id}`}>{team.name} · {team.memberIds.length} integrantes</option>)}</optgroup>}
         {workers.map((member) => <option key={member.userId} value={member.userId}>{member.name} {member.surname} ({member.email})</option>)}
       </select></label>
-      <Button disabled={busy || changed || !workers.some((member) => member.userId === worker)}
-        onClick={() => void perform(() => municipalIncidents.assign(municipality, id, { revision, workerId: worker, observation: note }))}>Asignar orden</Button>
-    </> : <Empty>No hay trabajadores habilitados en este municipio.</Empty>}</QueryContent>}
+      <Button disabled={busy || changed || !(workers.some((member) => member.userId === worker) || teams.some(team => `crew:${team.id}` === worker))}
+        onClick={() => void perform(() => municipalIncidents.assign(municipality, id, { revision, ...(worker.startsWith('crew:') ? { crewId: worker.slice(5) } : { workerId: worker }), observation: note }))}>Asignar reparación</Button>
+    </> : <div><Empty>No hay trabajadores habilitados en este municipio.</Empty><Link className="btn secondary" to={paths.staff}>Incorporar trabajadores</Link></div>}</QueryContent>}
     {busy && <p role="status">Guardando cambios…</p>}
     <ErrorMessage error={failure ? errorText(failure) : ''} />
     {changed && <Button variant="secondary" onClick={refresh}>Cargar revisión vigente</Button>}

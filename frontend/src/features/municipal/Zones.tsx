@@ -8,7 +8,7 @@ import { Button, Empty, ErrorMessage, errorText } from '../../components/ui'
 import { ScopeSelect } from '../../layouts/PortalLayouts'
 import { ApiError } from '../../services/connectedAccount'
 import { geospatial, type GeoAnalysis, type GeoPosition } from '../../services/geospatial'
-import { incidentStatuses, municipalIncidents, type ActiveIncidentStatus, type IncidentPriority,
+import { addressLine, incidentStatuses, municipalIncidents, type ActiveIncidentStatus, type IncidentPriority, type IncidentStatus,
   type PriorityFilters, type PriorityLevel } from '../../services/incidents'
 import { categories, type Category } from '../../types/civic'
 import { CivicMap } from '../geospatial/Map'
@@ -17,13 +17,14 @@ import { IncidentDate, PageControls, QueryContent, StatusBadge } from '../incide
 import { PriorityLabel, PriorityRanking, PriorityRecommendation } from './PriorityRanking'
 import './priorityMap.css'
 
+const operationalMarkers: Record<IncidentStatus, { text: string; color: string }> = { Pending: { text: 'P', color: '#475569' }, InReview: { text: 'R', color: '#7045bc' }, Assigned: { text: 'A', color: '#185abd' }, InProgress: { text: 'E', color: '#9a5700' }, Resolved: { text: '✓', color: '#18743a' }, Rejected: { text: 'X', color: '#ad3030' }, Cancelled: { text: 'C', color: '#475569' } }
 const pageSize = 20
 const activeStatuses: ActiveIncidentStatus[] = ['Pending', 'InReview', 'Assigned', 'InProgress']
 const mapViews = {
   combined: 'Incidentes + zonas',
   incidents: 'Incidentes',
-  clusters: 'Grupos DBSCAN',
-  hotspots: 'Hotspots',
+  clusters: 'Grupos de incidentes',
+  hotspots: 'Zonas de concentración',
 }
 type MapView = keyof typeof mapViews
 const emptyPoints = priorityPoints([])
@@ -47,32 +48,33 @@ function OperationalMap({ municipality }: { municipality: string }) {
   const boundary = useApiQuery(municipality, (signal) => geospatial.boundary(municipality, signal))
   const items = query.state.status === 'success' ? query.state.data.items : []
   const item = items.find((entry) => entry.id === selected)
+  const locations = new Map<string, typeof items>()
+  for (const entry of items) { const key = `${entry.longitude.toFixed(5)},${entry.latitude.toFixed(5)}`; locations.set(key, [...(locations.get(key) ?? []), entry]) }
+  const pins = [...locations.values()].map(group => { const entry = group.find(row => row.id === selected) ?? group[0]; const marker = operationalMarkers[entry.status]; return { id: entry.id, point: [entry.longitude, entry.latitude] as GeoPosition, text: group.length > 1 ? String(group.length) : marker.text, color: group.length > 1 ? '#334155' : marker.color, label: group.length > 1 ? `${group.length} incidentes en este punto; consulta la lista` : `${incidentStatuses[entry.status]}: ${entry.report?.title ?? categories[entry.categoryCode]}`, kind: 'stop' as const, active: group.some(row => row.id === selected) } })
   function changePage(value: number) {
     setOffset(value)
     select('')
     setFocus(undefined)
   }
-  return <main className="admin-content">
-    <section className="card civic-brief">
-      <div className="admin-toolbar"><div><h2>Mapa operativo</h2><p>Incidentes municipales, incluidos los estados internos.</p></div>
-        <Link className="btn secondary" to={paths.zones}>Prioridades y concentración</Link></div>
-      <label>Estado<select value={status} onChange={(event) => { setStatus(event.target.value); changePage(0) }}>
-        <option value="">Todos los estados</option>{Object.entries(incidentStatuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-      </select></label>
-      <div className="priority-map-frame"><CivicMap interactive showGeolocate={false} label="Mapa operativo municipal" focus={focus}
-        boundary={boundary.state.status === 'success' ? boundary.state.data : undefined} onRouteStop={select}
-        routePins={items.map((entry, index) => ({ id: entry.id, point: [entry.longitude, entry.latitude], text: String(offset + index + 1),
-          label: entry.report?.title ?? categories[entry.categoryCode], kind: 'stop', active: entry.id === selected }))} /></div>
-      {item && <section className="civic-brief"><h3>{item.report?.title ?? categories[item.categoryCode]}</h3>
-        <p>{item.report?.folio} · {categories[item.categoryCode]}</p><StatusBadge status={item.status} /> <Link to={paths.review(item.id)}>Abrir gestión</Link></section>}
-      <QueryContent query={query} loading="Cargando incidentes…">{(page) => <>
-        {page.items.length ? <ul className="civic-map-list">{page.items.map((entry, index) => <li key={entry.id}>
-          <Button variant="secondary" onClick={() => { select(entry.id); setFocus({ center: [entry.longitude, entry.latitude], zoom: 16 }) }}>
-            {offset + index + 1}. {entry.report?.title ?? categories[entry.categoryCode]}
-          </Button><StatusBadge status={entry.status} /></li>)}</ul> : <Empty>No hay incidentes con este filtro.</Empty>}
-        <PageControls offset={offset} next={page.nextOffset} limit={30} move={changePage} />
-      </>}</QueryContent>
-    </section>
+  const selectedGroup = item ? locations.get(`${item.longitude.toFixed(5)},${item.latitude.toFixed(5)}`) ?? [] : []
+  function locate(id: string) {
+    const entry = items.find(row => row.id === id)
+    if (!entry) return
+    select(id); setFocus({center:[entry.longitude,entry.latitude],zoom:16})
+  }
+  return <main className="admin-content guided-home">
+    <div className="guided-intro"><h2>¿Dónde están los problemas?</h2><p>Elige un problema de la lista o toca un marcador para ver su ubicación y abrir el reporte.</p><Link className="btn secondary" to={paths.zones}>Ver qué atender primero</Link></div>
+    <div className="guided-map-workspace">
+      <section className="card system-admin-section guided-map-list"><h3>Problemas del municipio</h3><label>Mostrar por estado<select value={status} onChange={event => {setStatus(event.target.value);changePage(0)}}><option value="">Todos los problemas</option>{Object.entries(incidentStatuses).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+        <QueryContent query={query} loading="Buscando problemas…">{page => <><p className="guided-hint">{page.items.length} problemas en esta página. El mapa muestra estos mismos resultados.</p>{page.items.length ? <div className="guided-map-items">{page.items.map(entry => <button key={entry.id} type="button" className="guided-choice" aria-pressed={selected === entry.id} onClick={() => locate(entry.id)}><span><strong>{entry.report?.title ?? categories[entry.categoryCode]}</strong><small>{addressLine(entry.report?.address) || 'Ubicación registrada en el mapa'}</small><StatusBadge status={entry.status}/></span></button>)}</div> : <Empty>No hay problemas con este filtro.</Empty>}<PageControls offset={offset} next={page.nextOffset} limit={30} move={changePage}/></>}</QueryContent>
+      </section>
+      <section className="card system-admin-section guided-map-detail"><div className="admin-toolbar"><h3>Ubicación</h3><Button variant="secondary" onClick={() => {select('');setFocus(undefined);boundary.retry()}}>Ver todo el municipio</Button></div>
+      {boundary.state.status === 'error' && <><ErrorMessage error="No se pudo cargar el límite del municipio. Los puntos disponibles se muestran sin ese límite."/><Button variant="secondary" onClick={boundary.retry}>Reintentar límite</Button></>}
+      <div className="priority-map-frame"><CivicMap interactive showGeolocate={false} label="Mapa de problemas del municipio" focus={focus} boundary={boundary.state.status === 'success' ? boundary.state.data : undefined} onRouteStop={locate} routePins={pins}/></div>
+      <div className="operational-legend" aria-label="Significado de los marcadores">{Object.entries(operationalMarkers).map(([key,marker]) => <span key={key}><b style={{background:marker.color}}>{marker.text}</b>{incidentStatuses[key as IncidentStatus]}</span>)}<span><b style={{background:'#334155'}}>2+</b> Varios problemas juntos</span></div>
+      {item ? <div className="guided-next"><div><h3>{item.report?.title ?? categories[item.categoryCode]}</h3><p>{addressLine(item.report?.address) || 'Ubicación registrada en el mapa'}</p><StatusBadge status={item.status}/><p className="folio-secondary">{item.report?.folio}</p><Link className="btn primary" to={paths.review(item.id)}>Abrir reporte y atender</Link>{selectedGroup.length > 1 && <><h4>Otros problemas en este punto</h4>{selectedGroup.filter(row => row.id !== item.id).map(row => <Button key={row.id} variant="secondary" onClick={() => locate(row.id)}>{row.report?.title ?? categories[row.categoryCode]}</Button>)}</>}</div></div> : <div className="guided-next"><p>Selecciona un problema para ver aquí sus datos y el botón para atenderlo. Los números de los marcadores indican cuántos problemas coinciden, no su urgencia.</p></div>}
+      </section>
+    </div>
   </main>
 }
 
@@ -84,7 +86,7 @@ export function Zones() {
 function PriorityMap({ municipality, municipalityName }: { municipality: string; municipalityName: string }) {
   const [filters, setFilters] = useState<PriorityFilters>({})
   const [offset, setOffset] = useState(0)
-  const [view, setView] = useState<MapView>('combined')
+  const [view, setView] = useState<MapView>('incidents')
   const [requestedClusters, setRequestedClusters] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [selectedId, setSelectedId] = useState<string>()
@@ -151,7 +153,7 @@ function PriorityMap({ municipality, municipalityName }: { municipality: string;
     <header className="priority-page-heading">
       <div>
         <h2>Mapa de prioridades</h2>
-        <p>Identifica las zonas e incidentes que requieren mayor atención en tu municipio.</p>
+        <p>Empieza por la lista ordenada de problemas. Selecciona uno para conocer por qué se recomienda atenderlo y dónde está.</p>
         <div className="priority-update"><strong>{municipalityName}</strong>
           {page && <span>Actualizado el <IncidentDate value={page.calculatedAt} /></span>}
           {loading && refreshing && <span role="status">Actualizando información…</span>}
@@ -179,14 +181,14 @@ function PriorityMap({ municipality, municipalityName }: { municipality: string;
           <option value="">Todos los niveles</option>
           {Object.entries(priorityMarkers).map(([level, marker]) => <option key={level} value={level}>{marker.label}</option>)}
         </select></label>
-        <label>Vista de mapa<select value={view} onChange={(event) => {
+        <label>Qué mostrar en el mapa<select value={view} onChange={(event) => {
           const next = event.target.value as MapView
           if (next === 'clusters') setRequestedClusters(true)
           setView(next)
         }}>
           {Object.entries(mapViews).map(([mode, label]) => <option key={mode} value={mode}>{label}</option>)}
         </select></label>
-        <Button variant="secondary" onClick={() => { filter({}); setView('combined') }}>Limpiar filtros</Button>
+        <Button variant="secondary" onClick={() => { filter({}); setView('incidents') }}>Limpiar filtros</Button>
       </div>
       <p className="priority-muted">Categoría, estado y prioridad filtran el ranking y sus marcadores. Las capas espaciales muestran el contexto público del municipio.</p>
     </section>
@@ -211,7 +213,7 @@ function PriorityMap({ municipality, municipalityName }: { municipality: string;
     <div className="priority-workspace">
       <div className="priority-map-column">
         <section className="card priority-card priority-map-card" aria-labelledby="priority-map-heading">
-          <h2 id="priority-map-heading" ref={mapHeading} tabIndex={-1}>Distribución geográfica</h2>
+          <h2 id="priority-map-heading" ref={mapHeading} tabIndex={-1}>Ubicación de los problemas</h2>
           <div className="priority-map-frame">
             <CivicMap interactive showGeolocate={false} label="Mapa municipal de prioridades"
               boundary={boundary.state.status === 'success' ? boundary.state.data : undefined}
@@ -221,8 +223,8 @@ function PriorityMap({ municipality, municipalityName }: { municipality: string;
           <div className="priority-legend" aria-label="Leyenda del mapa">
             <span><i className="priority-boundary-key" /> Límite municipal</span>
             {showsPoints && Object.keys(priorityMarkers).map((level) => <PriorityLabel key={level} level={level as PriorityLevel} />)}
-            {view === 'clusters' && <span><i className="priority-dbscan-key" /> Huella DBSCAN</span>}
-            {(view === 'hotspots' || view === 'combined') && <span><i className="priority-hotspot-key" /> Hotspots de concentración baja, media y alta</span>}
+            {view === 'clusters' && <span><i className="priority-dbscan-key" /> Área con problemas cercanos</span>}
+            {(view === 'hotspots' || view === 'combined') && <span><i className="priority-hotspot-key" /> Zonas con problemas concentrados</span>}
           </div>
           <p className="priority-muted">Usa Localizar en el ranking para centrar el mapa con el teclado. Amplía el mapa si coinciden varios marcadores.</p>
           {boundary.state.status === 'loading' && <p role="status">Cargando límite municipal…</p>}

@@ -1,7 +1,7 @@
 namespace UrbanGo.Incident.Domain.Incidents;
 
 public enum WorkOrderStatus { Assigned, InProgress, Completed, Cancelled }
-public enum WorkOrderAction { Assigned, Started, Progress, Completed, Cancelled }
+public enum WorkOrderAction { Assigned, Started, Progress, Completed, Cancelled, Reassigned }
 
 public sealed class WorkflowConflict(string message) : InvalidOperationException(message)
 {
@@ -15,8 +15,9 @@ public sealed class WorkOrder
 
     private WorkOrder() { }
 
-    public WorkOrder(Guid id, Incident incident, Guid workerId, Guid assignedBy, DateTimeOffset assignedAt, string? observation)
+    public WorkOrder(Guid id, Incident incident, Guid workerId, Guid assignedBy, DateTimeOffset assignedAt, string? observation, Guid? crewId = null)
     {
+        CrewId = crewId;
         Id = IncidentData.RequiredId(id, nameof(id));
         IncidentId = incident.Id;
         MunicipalityId = incident.MunicipalityId;
@@ -32,6 +33,14 @@ public sealed class WorkOrder
     public Guid IncidentId { get; private set; }
     public Guid MunicipalityId { get; private set; }
     public Guid WorkerId { get; private set; }
+    public Guid? CrewId { get; private set; }
+    public Guid? ResolutionPhotoId { get; private set; }
+    public string? ResolutionPhotoKey { get; private set; }
+    public string? ResolutionPhotoMime { get; private set; }
+    public int? ResolutionPhotoSize { get; private set; }
+    public Guid? ResolutionPhotoActor { get; private set; }
+    public DateTimeOffset? ResolutionPhotoAt { get; private set; }
+    public long? ResolutionPhotoRevision { get; private set; }
     public Guid AssignedBy { get; private set; }
     public DateTimeOffset AssignedAt { get; private set; }
     public DateTimeOffset? StartedAt { get; private set; }
@@ -42,28 +51,49 @@ public sealed class WorkOrder
     public long Revision { get; private set; }
     public IReadOnlyList<WorkOrderActivity> Activity => _activity.AsReadOnly();
 
-    public void Start(Guid actor, DateTimeOffset at, string? observation, Guid? activityId = null)
+    public void Start(Guid actor, DateTimeOffset at, string? observation, Guid? activityId = null, bool authorizedCrewMember = false)
     {
-        EnsureWorker(actor, WorkOrderStatus.Assigned);
+        EnsureWorker(actor, WorkOrderStatus.Assigned, authorizedCrewMember);
         Record(WorkOrderAction.Started, actor, at, 0, observation, activityId);
         StartedAt = UpdatedAt;
         Status = WorkOrderStatus.InProgress;
     }
 
-    public void UpdateProgress(Guid actor, DateTimeOffset at, int progress, string? observation, Guid? activityId = null)
+    public void UpdateProgress(Guid actor, DateTimeOffset at, int progress, string? observation, Guid? activityId = null, bool authorizedCrewMember = false)
     {
-        EnsureWorker(actor, WorkOrderStatus.InProgress);
+        EnsureWorker(actor, WorkOrderStatus.InProgress, authorizedCrewMember);
         if (progress < Progress) throw new WorkflowConflict("El avance no puede retroceder.");
         if (progress is < 0 or > 99) throw new ArgumentOutOfRangeException(nameof(progress));
         Record(WorkOrderAction.Progress, actor, at, progress, observation, activityId);
     }
 
-    public void Complete(Guid actor, DateTimeOffset at, string? observation, Guid? activityId = null)
+    public void Complete(Guid actor, DateTimeOffset at, string? observation, Guid? activityId = null, bool authorizedCrewMember = false)
     {
-        EnsureWorker(actor, WorkOrderStatus.InProgress);
+        EnsureWorker(actor, WorkOrderStatus.InProgress, authorizedCrewMember);
         Record(WorkOrderAction.Completed, actor, at, 100, observation, activityId);
         FinishedAt = UpdatedAt;
         Status = WorkOrderStatus.Completed;
+    }
+
+    public void Reassign(Guid worker, Guid? crewId, Guid actor, DateTimeOffset at, string? reason)
+    {
+        if (Status is not (WorkOrderStatus.Assigned or WorkOrderStatus.InProgress)) throw WorkflowConflict.InvalidTransition();
+        if (string.IsNullOrWhiteSpace(reason)) throw new ArgumentException("Indica el motivo de reasignación.");
+        WorkerId = IncidentData.RequiredId(worker, nameof(worker));
+        CrewId = crewId;
+        Record(WorkOrderAction.Reassigned, actor, at, Progress, reason);
+    }
+
+    public void AttachResolutionPhoto(Guid id, string key, string mime, int size, Guid actor, DateTimeOffset at)
+    {
+        if (Status != WorkOrderStatus.InProgress) throw WorkflowConflict.InvalidTransition();
+        ResolutionPhotoId = id;
+        ResolutionPhotoKey = key;
+        ResolutionPhotoMime = mime;
+        ResolutionPhotoSize = size;
+        ResolutionPhotoActor = actor;
+        ResolutionPhotoAt = at;
+        ResolutionPhotoRevision = Revision;
     }
 
     internal void Cancel(Guid actor, DateTimeOffset at, string reason)
@@ -74,9 +104,9 @@ public sealed class WorkOrder
         Status = WorkOrderStatus.Cancelled;
     }
 
-    private void EnsureWorker(Guid actor, WorkOrderStatus status)
+    private void EnsureWorker(Guid actor, WorkOrderStatus status, bool authorizedCrewMember)
     {
-        if (actor != WorkerId) throw new WorkflowConflict("La orden pertenece a otro trabajador.");
+        if (CrewId.HasValue ? !authorizedCrewMember : actor != WorkerId) throw new WorkflowConflict("La orden pertenece a otro trabajador.");
         if (Status != status) throw WorkflowConflict.InvalidTransition();
     }
 
@@ -86,7 +116,7 @@ public sealed class WorkOrder
         if (timestamp < UpdatedAt) timestamp = UpdatedAt;
         var revision = checked(Revision + 1);
         var entry = new WorkOrderActivity(activityId ?? Guid.NewGuid(), Id, revision, action, IncidentData.RequiredId(actor, nameof(actor)),
-            timestamp, progress, ValidateObservation(observation));
+            timestamp, progress, ValidateObservation(observation), WorkerId, CrewId);
         _activity.Add(entry);
         Revision = revision;
         Progress = progress;
@@ -106,7 +136,7 @@ public sealed class WorkOrderActivity
     private WorkOrderActivity() { }
 
     internal WorkOrderActivity(Guid id, Guid orderId, long revision, WorkOrderAction action, Guid actorId,
-        DateTimeOffset occurredAt, int progress, string? observation)
+        DateTimeOffset occurredAt, int progress, string? observation, Guid? responsibleId = null, Guid? crewId = null)
     {
         Id = id;
         OrderId = orderId;
@@ -116,6 +146,8 @@ public sealed class WorkOrderActivity
         OccurredAt = occurredAt;
         Progress = progress;
         Observation = observation;
+        ResponsibleId = responsibleId;
+        CrewId = crewId;
     }
 
     public Guid Id { get; private set; }
@@ -126,4 +158,6 @@ public sealed class WorkOrderActivity
     public DateTimeOffset OccurredAt { get; private set; }
     public int Progress { get; private set; }
     public string? Observation { get; private set; }
+    public Guid? ResponsibleId { get; private set; }
+    public Guid? CrewId { get; private set; }
 }

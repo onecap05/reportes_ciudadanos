@@ -35,6 +35,9 @@ internal sealed class WorkOrderConfiguration : IEntityTypeConfiguration<WorkOrde
             .HasForeignKey(order => new { order.IncidentId, order.MunicipalityId })
             .HasPrincipalKey(incident => new { incident.Id, incident.MunicipalityId })
             .OnDelete(DeleteBehavior.Restrict);
+        entity.HasOne<Crew>().WithMany().HasForeignKey(order => order.CrewId).OnDelete(DeleteBehavior.Restrict);
+        entity.Property(order => order.ResolutionPhotoKey).HasMaxLength(180);
+        entity.Property(order => order.ResolutionPhotoMime).HasMaxLength(32);
         entity.HasIndex(order => order.IncidentId).IsUnique().HasDatabaseName(UniqueIncidentOrder);
         entity.HasIndex(order => new { order.MunicipalityId, order.AssignedAt, order.Id });
         entity.HasIndex(order => new { order.MunicipalityId, order.WorkerId, order.Status, order.AssignedAt });
@@ -51,7 +54,7 @@ internal sealed class WorkOrderActivityConfiguration : IEntityTypeConfiguration<
         entity.ToTable("work_order_activity", table =>
         {
             table.HasCheckConstraint("CK_work_order_activity_values", """
-                "Action" IN ('Assigned','Started','Progress','Completed','Cancelled')
+                "Action" IN ('Assigned','Started','Progress','Completed','Cancelled','Reassigned')
                 AND "Progress" BETWEEN 0 AND 100 AND "Revision" > 0 AND isfinite("OccurredAt")
                 """);
         });

@@ -8,6 +8,7 @@ import { useMunicipalScope } from '../../app/access'
 import { useApiQuery } from '../../app/useApiQuery'
 import { Button, Empty, ErrorMessage, errorText } from '../../components/ui'
 import { authed, useAccount, type Notice } from '../../services/connectedAccount'
+import { workerIncidents, type WorkOrder } from '../../services/incidents'
 import { citizenError } from '../incidents/citizenFeedback'
 
 const pageSize = 50
@@ -175,10 +176,28 @@ function NoticeDetail({ id, municipalityId, onClose, onRead }: {
       <ErrorMessage error={error} />
       {!municipalityId && marked && <p className="account-success" role="status">Notificación marcada como leída.</p>}
       <div className="notice-actions">
-        <Link className="btn secondary" to={paths.incident(notice.incidentId)} state={{ returnToNotifications: pathname }}>Ver incidente</Link>
-        {notice.kind === 'work-assigned' && <Link className="btn secondary" to={paths.worker}>Mis trabajos</Link>}
+        {pathname.startsWith(paths.worker) && municipalityId ? <WorkerNoticeLink municipality={municipalityId} incident={notice.incidentId} /> : <Link className="btn secondary" to={pathname.startsWith(paths.municipal) ? paths.review(notice.incidentId) : paths.incident(notice.incidentId)} state={{ returnToNotifications: pathname }}>Ver incidente</Link>}
         {!notice.readAt && <Button disabled={busy} onClick={() => void mark()}>{!municipalityId && busy ? 'Marcando como leída…' : 'Marcar como leída'}</Button>}
       </div>
     </>}
   </section>
+}
+
+function WorkerNoticeLink({ municipality, incident }: { municipality: string; incident: string }) {
+  const query = useApiQuery(`${municipality}/${incident}`, async signal => {
+    for (const history of [false, true]) {
+      let offset: number | null = 0
+      while (offset !== null) {
+        const page: { items: WorkOrder[]; nextOffset: number | null } = await workerIncidents.list(municipality, history, offset, signal, undefined, 100)
+        const order = page.items.find(item => item.incidentId === incident)
+        if (order) return { order, history }
+        offset = page.nextOffset
+      }
+    }
+    return null
+  })
+  if (query.state.status === 'loading') return <p role="status">Buscando tu orden…</p>
+  if (query.state.status === 'error') return <><p>No se pudo consultar la orden.</p><Button variant="secondary" onClick={query.retry}>Reintentar</Button><Link to={paths.worker}>Mis trabajos</Link></>
+  const match = query.state.data
+  return match ? <Link className="btn primary" to={paths.job(match.order.id)} state={{ fromHistory: match.history, fromNotice: true }}>Abrir trabajo</Link> : <><p>Ya no tienes una orden disponible para este aviso.</p><Link to={paths.worker}>Mis trabajos</Link></>
 }

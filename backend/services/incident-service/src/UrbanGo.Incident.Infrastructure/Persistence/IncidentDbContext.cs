@@ -44,6 +44,18 @@ public sealed class IncidentDbContext(DbContextOptions<IncidentDbContext> option
             entity.HasIndex(row => new { row.MunicipalityId, row.CreatedAt, row.Id });
             entity.HasIndex(row => new { row.MunicipalityId, row.WorkerId, row.State, row.CreatedAt });
         });
+        modelBuilder.Entity<CrewAudit>(entity =>
+        {
+            entity.ToTable("repair_crew_audit");
+            entity.HasKey(row => row.Id);
+            entity.Property(row => row.Id).ValueGeneratedNever();
+            entity.Property(row => row.Snapshot).HasColumnType("jsonb").IsRequired();
+            entity.HasIndex(row => new { row.CrewId, row.Revision }).IsUnique();
+            entity.HasIndex(row => new { row.MunicipalityId, row.OccurredAt });
+        });
+        var crews = new CrewConfiguration();
+        modelBuilder.ApplyConfiguration<Crew>(crews);
+        modelBuilder.ApplyConfiguration<CrewMember>(crews);
         var messaging = new MessagingConfiguration();
         modelBuilder.ApplyConfiguration<OutboxEvent>(messaging);
         modelBuilder.ApplyConfiguration<CommunityInboxEntry>(messaging);

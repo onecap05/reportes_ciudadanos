@@ -1,12 +1,14 @@
+import { useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMunicipalScope } from '../../app/access'
 import { paths } from '../../app/routes'
 import { useApiQuery } from '../../app/useApiQuery'
-import { Empty, Modal } from '../../components/ui'
-import { municipalIncidents, orderStatuses, type OrderStatus } from '../../services/incidents'
+import { Button, ErrorMessage, errorText, Modal } from '../../components/ui'
+import { addressLine, municipalIncidents, orderStatuses, type OrderStatus, type WorkOrder } from '../../services/incidents'
+import { type Staff } from '../../services/connectedAccount'
 import { categories } from '../../types/civic'
 import { IncidentDate, PageControls, QueryContent, StatusBadge } from '../incidents/IncidentUi'
-import { ActivityList, OrderBadge, OrderFacts } from '../incidents/OrderUi'
+import { ActivityList, OrderBadge, OrderFacts, ResolutionPhoto } from '../incidents/OrderUi'
 
 export function Orders() {
   const { id: municipality } = useMunicipalScope()
@@ -18,11 +20,13 @@ export function Orders() {
   const query = useApiQuery(`${municipality}:${status ?? ''}:${offset}`,
     (signal) => municipalIncidents.orders(municipality, offset, status, signal))
 
+  const staff = useApiQuery(municipality, signal => municipalIncidents.staff(municipality, signal))
+  const teams = useApiQuery(municipality, signal => municipalIncidents.crews(municipality, signal))
   return <main className="admin-content">
     <div className="admin-toolbar"><div><h2>Órdenes de trabajo</h2><p>Organiza las reparaciones y revisa su avance.</p></div>
       <div className="button-row">
         <Link className="btn secondary" to={paths.municipalRoutes}>Planificación de rutas</Link>
-        <Link className="btn primary" to={paths.incidents}>Asignar desde incidentes</Link>
+        <Link className="btn primary" to={paths.incidents}>Elegir un problema para asignar</Link>
       </div>
     </div>
     <section className="card incident-list-panel">
@@ -34,12 +38,9 @@ export function Orders() {
       </div>
       <QueryContent query={query} loading="Cargando órdenes…">{(page) => <>
         {page.items.length ? <div className="table-wrap"><table>
-          <thead><tr><th scope="col">Asignada</th><th scope="col">Estado</th><th scope="col">Avance</th><th scope="col">Acciones</th></tr></thead>
-          <tbody>{page.items.map((item) => <tr key={item.id}>
-            <td><IncidentDate value={item.assignedAt} /></td><td><OrderBadge status={item.status} /></td><td>{item.progress} %</td>
-            <td><Link to={{ pathname: paths.order(item.id), search: search.toString() }} aria-label={'Ver orden ' + item.id}>Ver orden</Link></td>
-          </tr>)}</tbody>
-        </table></div> : <Empty>No hay órdenes con este filtro.</Empty>}
+          <thead><tr><th scope="col">Problema / folio</th><th scope="col">Responsable / cuadrilla</th><th scope="col">Ubicación</th><th scope="col">Actualización</th><th scope="col">Estado</th><th scope="col">Avance</th><th scope="col">Acciones</th></tr></thead>
+          <tbody>{page.items.map(item => <OrderRow key={item.id} item={item} municipality={municipality} search={search.toString()} staff={staff.state.status === 'success' ? staff.state.data : undefined} crewName={teams.state.status === 'success' ? teams.state.data.find(team => team.id === item.crewId)?.name : undefined} />)}</tbody>
+        </table></div> : <div className="guided-next"><div><strong>No hay reparaciones con este filtro.</strong><p>Para crear una orden, revisa un problema reportado y asigna un trabajador.</p><Link className="btn primary" to={paths.incidents + '?status=InReview'}>Elegir problema en revisión</Link></div></div>}
         <PageControls offset={offset} next={page.nextOffset} move={(next) => update({
           ...(status ? { status } : {}), ...(next ? { offset: String(next) } : {}),
         })} />
@@ -47,6 +48,16 @@ export function Orders() {
     </section>
     <Outlet />
   </main>
+}
+
+function OrderRow({ item, municipality, search, staff, crewName }: { item: WorkOrder; municipality: string; search: string; staff?: Staff[]; crewName?: string }) {
+  const query = useApiQuery(item.id, signal => municipalIncidents.order(municipality, item.id, signal))
+  const data = query.state.status === 'success' ? query.state.data : undefined
+  const member = staff?.find(row => row.userId === item.workerId)
+  return <tr><td><strong>{data?.incident.report?.title ?? (data ? categories[data.incident.categoryCode] : query.state.status === 'loading' ? 'Cargando problema…' : 'Detalle no disponible')}</strong><div className="folio-secondary">{data?.incident.report?.folio}</div>{query.state.status === 'error' && <button type="button" onClick={query.retry}>Reintentar detalle</button>}</td>
+    <td>{item.crewId && <strong>{crewName ?? 'Cuadrilla'} · </strong>}{member ? `${member.name} ${member.surname}` : 'Nombre no disponible'}</td><td>{data ? addressLine(data.problem?.address ?? data.incident.report?.address) || 'Ubicación seleccionada en el mapa' : '—'}</td>
+    <td><IncidentDate value={item.updatedAt} /></td><td><OrderBadge status={item.status} /></td><td><progress max={100} value={item.progress} aria-label="Avance de la reparación" /> {item.progress} %</td>
+    <td><Link to={{ pathname: paths.order(item.id), search }}>Ver orden</Link></td></tr>
 }
 
 export function OrderReview() {
@@ -59,8 +70,10 @@ export function OrderReview() {
   return <Modal title="Detalle de la orden" drawer onClose={() => navigate({ pathname: paths.orders, search })}>
     <div className="drawer-body order-review">
       <QueryContent query={query} loading="Cargando orden…">{({ order, incident }) => <>
-        <h3>{categories[incident.categoryCode]}</h3>
+        <h3>{incident.report?.title ?? categories[incident.categoryCode]}</h3><p className="folio-secondary">{incident.report?.folio}</p><p>{addressLine(incident.report?.address) || 'Ubicación seleccionada en el mapa'}</p>
         <OrderFacts order={order} />
+        <ResolutionPhoto order={order} load={signal => municipalIncidents.resolutionPhoto(municipality, id, signal)} />
+        {(order.status === 'Assigned' || order.status === 'InProgress') && <Reassignment municipality={municipality} order={order} refresh={query.retry} />}
         <p>Incidente: <StatusBadge status={incident.status} /></p>
         <Link to={paths.review(incident.id)}>Ver incidente y fotografías</Link>
         <ActivityList scope={key + ':' + order.revision} load={(offset, signal) =>
@@ -68,4 +81,32 @@ export function OrderReview() {
       </>}</QueryContent>
     </div>
   </Modal>
+}
+
+function Reassignment({ municipality, order, refresh }: { municipality: string; order: WorkOrder; refresh: () => void }) {
+  const targets = useApiQuery(municipality, async signal => {
+    const [staff, crews] = await Promise.all([municipalIncidents.staff(municipality, signal), municipalIncidents.crews(municipality, signal)])
+    const workers = staff.filter(member => member.role === 'worker' && !member.isSuspended)
+    return { workers, crews: crews.filter(crew => crew.isActive && crew.memberIds.every(id => workers.some(worker => worker.userId === id))) }
+  })
+  const [target, setTarget] = useState('')
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function save() {
+    if (!target || !reason.trim() || busy || !window.confirm('¿Cambiar el personal encargado de esta reparación? Se conservará el avance y el historial.')) return
+    setBusy(true); setError('')
+    try { await municipalIncidents.reassign(municipality, order.id, { revision: order.revision, observation: reason.trim(),
+      ...(target.startsWith('crew:') ? { crewId: target.slice(5) } : { workerId: target }) }); refresh(); setTarget(''); setReason('') }
+    catch (failure) { setError(errorText(failure)) } finally { setBusy(false) }
+  }
+  return <details><summary>Cambiar quién atiende la reparación</summary>
+    <p>Selecciona el nuevo equipo o trabajador e indica el motivo. El avance anterior no se borra.</p>
+    <QueryContent query={targets} loading="Cargando personal…">{({ workers, crews }) => <label>Nuevo responsable<select value={target} onChange={event => setTarget(event.target.value)}>
+      <option value="">Elige una opción</option>{crews.map(crew => <option key={crew.id} value={'crew:' + crew.id}>{crew.name} (cuadrilla)</option>)}
+      {workers.map(worker => <option key={worker.userId} value={worker.userId}>{worker.name} {worker.surname}</option>)}
+    </select></label>}</QueryContent>
+    <label>Motivo del cambio<textarea value={reason} maxLength={1000} onChange={event => setReason(event.target.value)} /></label>
+    <Button disabled={busy || !target || !reason.trim()} onClick={() => void save()}>Confirmar reasignación</Button><ErrorMessage error={error}/>
+  </details>
 }

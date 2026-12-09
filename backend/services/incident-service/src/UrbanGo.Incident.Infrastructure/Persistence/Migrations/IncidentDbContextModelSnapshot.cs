@@ -24,6 +24,34 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
 
             modelBuilder.HasSequence("report_folio_seq");
 
+            modelBuilder.Entity("UrbanGo.Incident.Domain.Incidents.Crew", b =>
+                {
+                    b.Property<Guid>("Id").HasColumnType("uuid");
+                    b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone");
+                    b.Property<Guid>("CreatedBy").HasColumnType("uuid");
+                    b.Property<bool>("IsActive").HasColumnType("boolean");
+                    b.Property<Guid>("LeaderId").HasColumnType("uuid");
+                    b.Property<Guid>("MunicipalityId").HasColumnType("uuid");
+                    b.Property<string>("Name").IsRequired().HasMaxLength(80).HasColumnType("character varying(80)");
+                    b.Property<string>("NameKey").IsRequired().HasMaxLength(80).HasColumnType("character varying(80)");
+                    b.Property<long>("Revision").IsConcurrencyToken().HasColumnType("bigint");
+                    b.Property<DateTimeOffset>("UpdatedAt").HasColumnType("timestamp with time zone");
+                    b.Property<Guid>("UpdatedBy").HasColumnType("uuid");
+                    b.HasKey("Id");
+                    b.HasIndex("MunicipalityId", "NameKey").IsUnique();
+                    b.ToTable("repair_crews", null, t => t.HasCheckConstraint("CK_repair_crews_revision", "\"Revision\" > 0"));
+                });
+
+            modelBuilder.Entity("UrbanGo.Incident.Domain.Incidents.CrewMember", b =>
+                {
+                    b.Property<Guid>("CrewId").HasColumnType("uuid");
+                    b.Property<Guid>("WorkerId").HasColumnType("uuid");
+                    b.HasKey("CrewId", "WorkerId");
+                    b.HasIndex("WorkerId");
+                    b.ToTable("repair_crew_members");
+                });
+
+
             modelBuilder.Entity("UrbanGo.Incident.Domain.Incidents.Incident", b =>
                 {
                     b.Property<Guid>("Id")
@@ -305,7 +333,16 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("WorkerId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("CrewId").HasColumnType("uuid");
+                    b.Property<Guid?>("ResolutionPhotoId").HasColumnType("uuid");
+                    b.Property<string>("ResolutionPhotoKey").HasMaxLength(180).HasColumnType("character varying(180)");
+                    b.Property<string>("ResolutionPhotoMime").HasMaxLength(32).HasColumnType("character varying(32)");
+                    b.Property<int?>("ResolutionPhotoSize").HasColumnType("integer");
+                    b.Property<Guid?>("ResolutionPhotoActor").HasColumnType("uuid");
+                    b.Property<DateTimeOffset?>("ResolutionPhotoAt").HasColumnType("timestamp with time zone");
+                    b.Property<long?>("ResolutionPhotoRevision").HasColumnType("bigint");
                     b.HasKey("Id");
+                    b.HasIndex("CrewId");
 
                     b.HasIndex("IncidentId")
                         .IsUnique()
@@ -356,6 +393,8 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
                     b.Property<long>("Revision")
                         .HasColumnType("bigint");
 
+                    b.Property<Guid?>("CrewId").HasColumnType("uuid");
+                    b.Property<Guid?>("ResponsibleId").HasColumnType("uuid");
                     b.HasKey("Id");
 
                     b.HasIndex("OrderId", "Revision")
@@ -363,7 +402,7 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
 
                     b.ToTable("work_order_activity", null, t =>
                         {
-                            t.HasCheckConstraint("CK_work_order_activity_values", "\"Action\" IN ('Assigned','Started','Progress','Completed','Cancelled')\r\nAND \"Progress\" BETWEEN 0 AND 100 AND \"Revision\" > 0 AND isfinite(\"OccurredAt\")");
+                            t.HasCheckConstraint("CK_work_order_activity_values", "\"Action\" IN ('Assigned','Started','Progress','Completed','Cancelled','Reassigned')\r\nAND \"Progress\" BETWEEN 0 AND 100 AND \"Revision\" > 0 AND isfinite(\"OccurredAt\")");
                         });
                 });
 
@@ -482,6 +521,21 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("UrbanGo.Incident.Infrastructure.Persistence.CrewAudit", b =>
+                {
+                    b.Property<Guid>("Id").HasColumnType("uuid");
+                    b.Property<Guid>("ActorId").HasColumnType("uuid");
+                    b.Property<Guid>("CrewId").HasColumnType("uuid");
+                    b.Property<Guid>("MunicipalityId").HasColumnType("uuid");
+                    b.Property<DateTimeOffset>("OccurredAt").HasColumnType("timestamp with time zone");
+                    b.Property<long>("Revision").HasColumnType("bigint");
+                    b.Property<string>("Snapshot").IsRequired().HasColumnType("jsonb");
+                    b.HasKey("Id");
+                    b.HasIndex("CrewId", "Revision").IsUnique();
+                    b.HasIndex("MunicipalityId", "OccurredAt");
+                    b.ToTable("repair_crew_audit");
+                });
+
             modelBuilder.Entity("UrbanGo.Incident.Infrastructure.Persistence.RouteItinerary", b =>
                 {
                     b.Property<Guid>("Id")
@@ -520,6 +574,7 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("WorkerId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("CrewId").HasColumnType("uuid");
                     b.HasKey("Id");
 
                     b.HasIndex("MunicipalityId", "CreatedAt", "Id");
@@ -532,6 +587,17 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_route_itineraries_state", "(\"State\" = 'Draft' AND \"PublishedAt\" IS NULL) OR\r\n(\"State\" = 'Published' AND \"PublishedAt\" IS NOT NULL) OR \"State\" = 'Cancelled'");
                         });
+                });
+
+            modelBuilder.Entity("UrbanGo.Incident.Domain.Incidents.CrewMember", b =>
+                {
+                    b.HasOne("UrbanGo.Incident.Domain.Incidents.Crew", null)
+                        .WithMany("Members").HasForeignKey("CrewId").OnDelete(DeleteBehavior.Cascade).IsRequired();
+                });
+
+            modelBuilder.Entity("UrbanGo.Incident.Domain.Incidents.Crew", b =>
+                {
+                    b.Navigation("Members");
                 });
 
             modelBuilder.Entity("UrbanGo.Incident.Domain.Incidents.IncidentStatusHistory", b =>
@@ -606,6 +672,7 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("UrbanGo.Incident.Domain.Incidents.WorkOrder", b =>
                 {
+                    b.HasOne("UrbanGo.Incident.Domain.Incidents.Crew", null).WithMany().HasForeignKey("CrewId").OnDelete(DeleteBehavior.Restrict);
                     b.HasOne("UrbanGo.Incident.Domain.Incidents.Incident", null)
                         .WithMany()
                         .HasForeignKey("IncidentId", "MunicipalityId")

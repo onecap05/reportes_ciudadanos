@@ -163,7 +163,7 @@ function MunicipalGeoExplorer({ municipality, selector, initialMode, municipal }
   return (
     <div className={`map-page ${municipal ? 'municipal-map-view' : ''}`}>
       <div className="map-sidebar">
-        <div className="map-title"><div><h1>{municipal ? municipality.name : 'Explorar incidentes'}</h1></div></div>
+        <div className="map-title"><div><h1>{municipal ? municipality.name : 'Explorar incidentes'}</h1>{!municipal && <p>Selecciona un problema que reconozcas para confirmar que lo has visto. Los reportes recién creados pueden compartirse desde Mis reportes antes de aparecer aquí.</p>}</div></div>
         <div className="filters civic-filters">
           {selector}
           <select aria-label="Consulta geográfica" value={mode} onChange={(event) => {
@@ -233,7 +233,7 @@ function MunicipalGeoExplorer({ municipality, selector, initialMode, municipal }
                       </button>
                     </article>
                   ))}
-                  {selected && !municipal && <Link className="btn secondary" to={paths.incident(selected.properties.incidentId)}>Consultar detalles</Link>}
+                  {selected && !municipal && <Link className="btn primary" to={paths.incident(selected.properties.incidentId)}>Ver problema y confirmar</Link>}
                   {next.some(Boolean) && (
                     <button className="btn secondary" onClick={() => {
                       setPage({ scope: boundsScope, cursors: next })

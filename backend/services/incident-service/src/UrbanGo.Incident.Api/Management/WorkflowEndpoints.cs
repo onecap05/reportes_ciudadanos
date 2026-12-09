@@ -16,6 +16,7 @@ internal static class WorkflowEndpoints
         municipal.MapGet("/overview", (HttpContext http, IWorkflowStore store, TimeProvider clock, CancellationToken ct) =>
             store.OverviewAsync(Actor(http).MunicipalityId, clock.GetUtcNow(), ct));
         municipal.MapRouteItineraries(app);
+        municipal.MapCrews();
         var incidents = municipal.MapGroup("/incidents");
         incidents.MapGet("", ListIncidentsAsync);
         incidents.MapGet("/priorities", ListPrioritiesAsync);
@@ -36,7 +37,17 @@ internal static class WorkflowEndpoints
         orders.MapGet("", (HttpContext http, IWorkflowStore store, CancellationToken ct) => ListOrdersAsync(false, http, store, ct));
         orders.MapGet("/{id:guid}", OrderAsync);
         orders.MapGet("/{id:guid}/activity", ActivityAsync);
+        orders.MapPost("/{id:guid}/reassign", ReassignAsync);
+        orders.MapGet("/{id:guid}/resolution-photo", RepairPhotoEndpoints.DownloadAsync);
 
+        var workerCrews = app.MapGroup("/worker/municipalities/{municipalityId:guid}/crews")
+            .AddEndpointFilter((context, next) => AuthorizeAsync(context, next, "worker"));
+        workerCrews.MapGet("", async (HttpContext http, ICrewStore store, CancellationToken ct) =>
+        {
+            var actor = Actor(http);
+            return (await store.ListAsync(actor.MunicipalityId, ct)).Where(crew => crew.IsActive && crew.MemberIds.Contains(actor.Id))
+                .Select(crew => new { crew.Id, crew.Name, crew.LeaderId, MemberCount = crew.MemberIds.Length }).ToArray();
+        });
         var worker = app.MapGroup("/worker/municipalities/{municipalityId:guid}/orders")
             .AddEndpointFilter((context, next) => AuthorizeAsync(context, next, "worker"));
         worker.MapGet("", (HttpContext http, IWorkflowStore store, CancellationToken ct) => ListOrdersAsync(false, http, store, ct));
@@ -46,6 +57,8 @@ internal static class WorkflowEndpoints
         worker.MapPost("/{id:guid}/start", StartAsync);
         worker.MapPost("/{id:guid}/progress", ProgressAsync);
         worker.MapPost("/{id:guid}/complete", CompleteAsync);
+        worker.MapPost("/{id:guid}/resolution-photo", RepairPhotoEndpoints.UploadAsync);
+        worker.MapGet("/{id:guid}/resolution-photo", RepairPhotoEndpoints.DownloadAsync);
         worker.MapGet("/{id:guid}/evidence", (Guid id, HttpContext http, IOperationalEvidence evidence, CancellationToken ct) =>
             ListEvidenceAsync(new EvidenceTarget.Worker(Actor(http).MunicipalityId, id, Actor(http).Id), http, evidence, ct));
         worker.MapMethods("/{id:guid}/evidence/{evidenceId:guid}", ["GET", "HEAD"], (Guid id, Guid evidenceId, HttpContext http, IOperationalEvidence evidence,
@@ -95,21 +108,50 @@ internal static class WorkflowEndpoints
     }
 
     private static async Task<IResult> AssignAsync(Guid id, AssignmentRequest input, HttpContext http,
-        IdentitySessionClient identity, MunicipalWorkflow workflow, CancellationToken ct)
+        IdentitySessionClient identity, ICrewStore crews, MunicipalWorkflow workflow, CancellationToken ct)
     {
         var errors = WorkflowParameters.MutationErrors(input.Revision, input.Observation);
-        if (input.WorkerId == Guid.Empty) errors["workerId"] = ["Envía el UUID de un trabajador."];
         if (errors.Count != 0) return Results.ValidationProblem(errors);
-
         var actor = Actor(http);
-        var (outcome, eligible) = await identity.VerifyWorkerAsync(http.Request.Headers.Authorization.ToString(),
-            actor.MunicipalityId, input.WorkerId, ct);
-        if (outcome != SessionOutcome.Authenticated) return Rejected(http, outcome);
-        if (!eligible) return Results.Problem(statusCode: 422, title: "El trabajador no está habilitado para este municipio.");
-
-        var order = await workflow.AssignAsync(actor.MunicipalityId, id, actor.Id, input.WorkerId, input.Revision,
-            input.Observation, ct);
+        var target = await TargetAsync(input, http, identity, crews, ct);
+        if (target.Error is not null) return target.Error;
+        var order = await workflow.AssignAsync(actor.MunicipalityId, id, actor.Id, target.Worker,
+            input.Revision, input.Observation, ct, input.CrewId, target.Members);
         return order is null ? Resource(order) : Results.Created($"/api/incidents/municipalities/{actor.MunicipalityId:D}/orders/{order.Id:D}", order);
+    }
+
+    private static async Task<IResult> ReassignAsync(Guid id, AssignmentRequest input, HttpContext http,
+        IdentitySessionClient identity, ICrewStore crews, MunicipalWorkflow workflow, CancellationToken ct)
+    {
+        var errors = WorkflowParameters.MutationErrors(input.Revision, input.Observation);
+        if (string.IsNullOrWhiteSpace(input.Observation)) errors["observation"] = ["Indica por qué cambias la asignación."];
+        if (errors.Count != 0) return Results.ValidationProblem(errors);
+        var target = await TargetAsync(input, http, identity, crews, ct);
+        if (target.Error is not null) return target.Error;
+        var actor = Actor(http);
+        return Resource(await workflow.ReassignAsync(actor.MunicipalityId, id, actor.Id, target.Worker,
+            input.CrewId, input.Revision, input.Observation!, ct, target.Members));
+    }
+
+    private static async Task<(Guid Worker, Guid[] Members, IResult? Error)> TargetAsync(AssignmentRequest input,
+        HttpContext http, IdentitySessionClient identity, ICrewStore crews, CancellationToken ct)
+    {
+        var actor = Actor(http);
+        var worker = input.WorkerId;
+        Guid[] members = [worker];
+        if (input.CrewId is { } crewId)
+        {
+            var crew = await crews.LoadAsync(actor.MunicipalityId, crewId, ct);
+            if (crew is null || !crew.IsActive)
+                return (Guid.Empty, [], Results.Problem(statusCode: 422, title: "Selecciona una cuadrilla activa de este municipio."));
+            worker = crew.LeaderId;
+            members = crew.Members.Select(member => member.WorkerId).ToArray();
+        }
+        if (worker == Guid.Empty) return (worker, [], Results.BadRequest(new { message = "Selecciona un trabajador o cuadrilla." }));
+        var (outcome, eligible) = await identity.VerifyWorkersAsync(http.Request.Headers.Authorization.ToString(), actor.MunicipalityId, members, ct);
+        if (outcome != SessionOutcome.Authenticated) return (worker, [], Rejected(http, outcome));
+        if (!eligible) return (worker, [], Results.Problem(statusCode: 422, title: "El equipo tiene personal no habilitado. Revisa sus integrantes."));
+        return (worker, members, null);
     }
 
     private static async Task<IResult> ListOrdersAsync(bool history, HttpContext http, IWorkflowStore store, CancellationToken ct)

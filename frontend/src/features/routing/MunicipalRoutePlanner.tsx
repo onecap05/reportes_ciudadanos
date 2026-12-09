@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { LocateFixed } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { paths } from '../../app/routes'
 import { useMunicipalScope } from '../../app/access'
 import { useApiQuery } from '../../app/useApiQuery'
 import { Button, Empty, ErrorMessage, errorText } from '../../components/ui'
@@ -21,8 +23,11 @@ export function MunicipalRoutePlanner() {
 
 function Planner({ municipality }: { municipality: string }) {
   const staff = useApiQuery(municipality, (signal) => municipalIncidents.staff(municipality, signal))
-  const workers = staff.state.status === 'success' ? staff.state.data.filter((item) => item.role === 'worker') : []
+  const workers = staff.state.status === 'success' ? staff.state.data.filter((item) => item.role === 'worker' && !item.isSuspended) : []
   const [worker, setWorker] = useState('')
+  const [crewId, setCrewId] = useState('')
+  const crews = useApiQuery(municipality, signal => municipalIncidents.crews(municipality, signal))
+  const teams = crews.state.status === 'success' ? crews.state.data.filter(team => team.isActive && workers.some(person => person.userId === team.leaderId)) : []
   const [offset, setOffset] = useState(0)
   const [selection, setSelection] = useState<PlannableOrder[]>([])
   const [start, setStart] = useState<Point>()
@@ -44,8 +49,8 @@ function Planner({ municipality }: { municipality: string }) {
   const controller = useRef<AbortController | null>(null)
   const gpsSequence = useRef(0)
   const saveLock = useRef(false)
-  const orders = useApiQuery(worker ? `${municipality}:${worker}:${offset}` : '', (signal) =>
-    routing.orders(municipality, worker, offset, signal))
+  const orders = useApiQuery(worker ? `${municipality}:${worker}:${crewId}:${offset}` : '', (signal) =>
+    routing.orders(municipality, worker, offset, signal, crewId || undefined))
   useEffect(() => () => { controller.current?.abort(); gpsSequence.current++ }, [])
 
   function reset() {
@@ -83,7 +88,7 @@ function Planner({ municipality }: { municipality: string }) {
     try {
       const result = await routing.preview(municipality, input, current.signal)
       if (current.signal.aborted) return
-      if (result.municipalityId !== municipality || result.workerId !== worker)
+      if (result.municipalityId !== municipality || result.workerId !== worker || (result.crewId ?? '') !== crewId)
         throw new Error('El recorrido no corresponde al trabajador y municipio seleccionados.')
       setSaveKey(crypto.randomUUID())
       setPreview(result)
@@ -120,20 +125,22 @@ function Planner({ municipality }: { municipality: string }) {
   const names = new Map(workers.map((row) => [row.userId, `${row.name} ${row.surname}`]))
 
   return <main className="admin-content routing-page">
-    <header><h2>Planificación de rutas</h2><p>Selecciona órdenes de un trabajador y prepara su recorrido.</p><ScopeSelect /></header>
+    <header><h2>Planificación de rutas</h2><p>Selecciona una cuadrilla o trabajador, elige sus reparaciones y organiza el recorrido.</p><ScopeSelect /></header>
     <div className="routing-workspace">
       <section className="card routing-card">
-        <h3>1. Trabajador y órdenes activas</h3>
+        <h3>1. Elige quién hará el recorrido</h3>
         <QueryContent query={staff} loading="Cargando trabajadores…">{() => workers.length ? (
-          <label>Trabajador<select value={worker} disabled={saving} onChange={(event) => {
-            setWorker(event.target.value); setOffset(0); setSelection([]); setSelected(undefined); reset()
-          }}><option value="">Selecciona un trabajador</option>
+          <label>Equipo o trabajador<select value={crewId ? `crew:${crewId}` : worker} disabled={saving} onChange={(event) => {
+            const target = event.target.value; const team = teams.find(item => `crew:${item.id}` === target);
+            setCrewId(team?.id ?? ''); setWorker(team?.leaderId ?? target); setOffset(0); setSelection([]); setSelected(undefined); reset()
+          }}><option value="">Selecciona una opción</option>
+            {teams.length > 0 && <optgroup label="Cuadrillas">{teams.map(team => <option key={team.id} value={`crew:${team.id}`}>{team.name} · responsable: {names.get(team.leaderId)}</option>)}</optgroup>}
             {workers.map((row) => <option key={row.userId} value={row.userId}>{names.get(row.userId)}</option>)}
           </select></label>
-        ) : <Empty>No hay trabajadores autorizados en este municipio.</Empty>}</QueryContent>
+        ) : <div><Empty>No hay trabajadores disponibles para planificar.</Empty><Link to={paths.staff} className="btn secondary">Incorporar trabajadores</Link></div>}</QueryContent>
         {worker && <QueryContent query={orders} loading="Cargando órdenes…">{(data) => <>
-          <p role="status">{selection.length} de 20 órdenes seleccionadas</p>
-          {data.items.length === 0 && <Empty>No hay órdenes activas para este trabajador.</Empty>}
+          {crewId && <p>El itinerario se publicará para el responsable de la cuadrilla. Sus integrantes pueden atender las órdenes desde Mis trabajos.</p>}<p role="status">{selection.length} de 20 órdenes seleccionadas</p>
+          {data.items.length === 0 && <Empty>No hay reparaciones activas para la opción seleccionada.</Empty>}
           <ul className="routing-order-list">{data.items.map((row) => {
             const checked = selection.some((item) => item.orderId === row.orderId)
             return <li key={row.orderId}>
@@ -143,8 +150,7 @@ function Planner({ municipality }: { municipality: string }) {
                 }} /><strong>{categories[row.categoryCode]}</strong></label>
               <OrderBadge status={row.status} />
               {row.priorityLevel && <p><PriorityLabel level={row.priorityLevel} /> · {row.priorityScore} pts</p>}
-              <small className="routing-id">Orden {row.orderId}<br />Incidente {row.incidentId}</small>
-              <p>{positionLabel(row.position)}</p>
+              <Link to={paths.order(row.orderId)}>Consultar orden y ubicación</Link>
             </li>
           })}</ul>
           <PageControls offset={offset} next={data.nextOffset} move={setOffset} />
@@ -173,6 +179,7 @@ function Planner({ municipality }: { municipality: string }) {
           <ErrorMessage error={gpsStatus} />
           <dl className="routing-positions"><div><dt>Salida</dt><dd>{start ? "Punto marcado" : 'Por seleccionar'}</dd></div>
             <div><dt>Destino</dt><dd>{end ? "Punto marcado" : 'Sin destino final'}</dd></div></dl>
+          {(!start || !selection.length) && <p role="status">{!selection.length ? 'Selecciona al menos una orden en el paso 1.' : 'Marca el punto de salida en el mapa o usa tu ubicación.'}</p>}
           <Button type="submit" disabled={!start || !selection.length || pending || saving}>{pending ? 'Calculando…' : 'Calcular ruta'}</Button>
         </form>
         <AddressPicker municipality={municipality} apply={(point) => setPoint(point, target)} />
@@ -180,7 +187,7 @@ function Planner({ municipality }: { municipality: string }) {
         <WorkRouteMap municipality={municipality} preview={preview} start={start} end={end} selected={selected}
           points={points} pick={(point) => { if (!saving && validRoutePoint(point)) setPoint(point, target) }} select={setSelected} />
         {stop ? <VisitDetails stop={stop} order={selectedOrder} worker={false} /> : selectedOrder && (
-          <p aria-live="polite">{categories[selectedOrder.categoryCode]} · {positionLabel(selectedOrder.position)} · {selectedOrder.orderId}</p>
+          <p aria-live="polite">{categories[selectedOrder.categoryCode]} · Ubicación seleccionada en el mapa</p>
         )}
         <ErrorMessage error={failure} />
         {failure && !preview && request && <Button variant="secondary" disabled={pending} onClick={() => void calculate(request)}>Reintentar cálculo</Button>}
@@ -204,7 +211,7 @@ function Planner({ municipality }: { municipality: string }) {
 
 function CoordinatePicker({ apply }: { apply: (point: Point) => void }) {
   const [problem, setProblem] = useState('')
-  return <details className="routing-picker"><summary>Introducir coordenadas</summary>
+  return <details className="routing-picker"><summary>Opciones avanzadas de ubicación</summary>
     <form onSubmit={(event) => {
       event.preventDefault()
       const fields = new FormData(event.currentTarget)

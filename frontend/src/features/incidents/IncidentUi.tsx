@@ -48,20 +48,20 @@ export function EvidenceList({ items, download }: {
 }) {
   if (!items.length) return <Empty>No hay evidencias adjuntas.</Empty>
   return <ul className="evidence-grid incident-evidence-list" aria-label="Evidencias adjuntas">
-    {items.map((item) => item.kind === 'image' || (!item.kind && Object.hasOwn(extensions, item.mimeType))
-      ? <Photo key={item.id} item={item} download={download} />
+    {items.map((item, index) => item.kind === 'image' || (!item.kind && Object.hasOwn(extensions, item.mimeType))
+      ? <Photo key={item.id} item={item} download={download} initiallyOpen={index === 0} />
       : <li key={item.id}>
         <p>{item.originalName}</p>
         {item.kind === 'video' || item.mimeType.startsWith('video/') ? <>
           <p><Video size={16} aria-hidden="true" /> Video · {mediaSize(item.size)}</p>
-          <p>La reproducción del video aún no está disponible en el portal.</p>
+          <OperationalVideo item={item} download={download} />
         </> : <p>Formato de evidencia no disponible en el portal.</p>}
       </li>)}
   </ul>
 }
 
-function Photo({ item, download }: { item: Evidence; download: (id: string, signal: AbortSignal) => Promise<Blob> }) {
-  const [open, setOpen] = useState(false)
+function Photo({ item, download, initiallyOpen }: { item: Evidence; download: (id: string, signal: AbortSignal) => Promise<Blob>; initiallyOpen: boolean }) {
+  const [open, setOpen] = useState(initiallyOpen)
   return <li>
     <p>{item.originalName}</p>
     {open ? <PhotoRequest item={item} download={download} />
@@ -99,4 +99,26 @@ function PhotoPreview({ file, name, retry }: { file: Blob; name: string; retry: 
     <a className="text-action" href={preview.url} download={(name.replace(/\.[^.]*$/, '') || 'foto') + '.' + extensions[file.type]}
       aria-label={'Descargar fotografía ' + name}>Descargar</a>
   </>
+}
+
+function OperationalVideo({ item, download }: { item: Evidence; download: (id: string, signal: AbortSignal) => Promise<Blob> }) {
+  const [open, setOpen] = useState(false)
+  if (!open) return <Button variant="secondary" onClick={() => setOpen(true)}>Cargar video ({mediaSize(item.size)})</Button>
+  return <><OperationalVideoRequest item={item} download={download}/><Button variant="secondary" onClick={() => setOpen(false)}>Cerrar video</Button></>
+}
+function OperationalVideoRequest({ item, download }: { item: Evidence; download: (id: string, signal: AbortSignal) => Promise<Blob> }) {
+  const query = useApiQuery(item.id, async signal => {
+    const blob = await download(item.id, signal)
+    if (!blob.type.startsWith('video/')) throw new Error('No se recibió un video compatible.')
+    return blob
+  })
+  return <QueryContent query={query} loading="Descargando video privado…">{blob => <OperationalVideoPreview file={blob} name={item.originalName} retry={query.retry} />}</QueryContent>
+}
+function OperationalVideoPreview({ file, name, retry }: { file: Blob; name: string; retry: () => void }) {
+  const [preview, setPreview] = useState<{ file: Blob; url: string }>()
+  const [failed, setFailed] = useState<Blob>()
+  useEffect(() => { const url = URL.createObjectURL(file); setPreview({ file, url }); return () => URL.revokeObjectURL(url) }, [file])
+  if (preview?.file !== file) return <Empty>Preparando video…</Empty>
+  if (failed === file) return <><ErrorMessage error="No se pudo reproducir el video." /><Button variant="secondary" onClick={retry}>Reintentar</Button></>
+  return <video src={preview.url} controls playsInline preload="metadata" aria-label={name} onError={() => setFailed(file)} />
 }

@@ -21,7 +21,7 @@ public readonly record struct RoutePoint(double Latitude, double Longitude)
 
 public sealed record PlanRoute(RoutePoint Start, RoutePoint? End, IReadOnlyList<Guid> OrderIds, string Criterion, bool FixedOrder = false);
 public sealed record RouteOrder(Guid OrderId, Guid IncidentId, Guid WorkerId, WorkOrderStatus OrderStatus,
-    IncidentStatus IncidentStatus, double Latitude, double Longitude)
+    IncidentStatus IncidentStatus, double Latitude, double Longitude, Guid? CrewId = null)
 {
     public RoutePoint Position => new(Latitude, Longitude);
 }
@@ -62,6 +62,7 @@ public sealed record RoutePreview(Guid MunicipalityId, string Criterion, string 
     IReadOnlyList<string> Warnings)
 {
     public Guid WorkerId { get; init; }
+    public Guid? CrewId { get; init; }
     public bool FixedOrder { get; init; }
     public string? SaveToken { get; init; }
 }

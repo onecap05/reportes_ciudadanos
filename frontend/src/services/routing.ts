@@ -10,7 +10,7 @@ export type RouteStop = {
   position: Point; roadPosition: Point; priorityLevel: PriorityLevel | null; priorityScore: number | null
 }
 export type Preview = {
-  municipalityId: string; workerId: string; criterion: Criterion; calculatedAt: string; status: 'complete' | 'partial'
+  municipalityId: string; workerId: string; crewId?: string | null; criterion: Criterion; calculatedAt: string; status: 'complete' | 'partial'
   start: Point; end: Point | null; fixedOrder: boolean; saveToken?: string | null
   stops: RouteStop[]; excludedOrders: { orderId: string; reason: string }[]
   legs: { sequence: number; from: Point; to: Point; travelDurationSeconds: number; distanceMeters: number }[]
@@ -18,7 +18,7 @@ export type Preview = {
   geometry: LineString; warnings: string[]
 }
 export type Itinerary = {
-  id: string; municipalityId: string; workerId: string; createdAt: string; publishedAt: string | null
+  id: string; municipalityId: string; workerId: string; crewId?: string | null; createdAt: string; publishedAt: string | null
   state: 'Draft' | 'Published' | 'Cancelled'; revision: number
 }
 export type CurrentOrder = { orderId: string; incidentId: string; categoryCode: Category; status: OrderStatus }
@@ -35,8 +35,8 @@ const page = (offset: number) => `offset=${offset}&limit=20`
 export const routing = {
   preview: (municipality: string, input: RouteInput, signal: AbortSignal) =>
     post<Preview>(municipalityPath(municipality) + '/preview', input, signal),
-  orders: (municipality: string, worker: string, offset: number, signal: AbortSignal) =>
-    read<Page<PlannableOrder>>(municipalityPath(municipality) + `/orders?workerId=${encodeURIComponent(worker)}&${page(offset)}`, signal),
+  orders: (municipality: string, worker: string, offset: number, signal: AbortSignal, crewId?: string) =>
+    read<Page<PlannableOrder>>(municipalityPath(municipality) + `/orders?workerId=${encodeURIComponent(worker)}&${page(offset)}${crewId ? `&crewId=${encodeURIComponent(crewId)}` : ''}`, signal),
   address: (municipality: string, query: string | undefined, signal: AbortSignal) =>
     read<AddressSearch>(municipalityPath(municipality) + '/address' + (query ? '?query=' + encodeURIComponent(query) : ''), signal),
   list: (municipality: string, offset: number, worker: boolean, signal: AbortSignal, owner?: string) =>

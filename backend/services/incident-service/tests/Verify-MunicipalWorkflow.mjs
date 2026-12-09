@@ -284,6 +284,14 @@ try {
   const current = progress.find(result => result.status === 200).body
   await call(work + '/progress', 409, ownerToken, { revision: current.revision, progress: 0 })
   await call(work + '/progress', 400, ownerToken, { revision: current.revision, progress: 100 })
+  await call(work + '/complete', 409, ownerToken, { revision: current.revision })
+  const photoPath = work + '/resolution-photo?revision=' + current.revision
+  await call(photoPath, 404, otherToken, upload(png(20), 'reparacion.png', 'image/png'))
+  const photo = (await call(photoPath, 200, ownerToken, upload(png(20), 'reparacion.png', 'image/png'))).body
+  assert.ok(photo.resolutionPhotoId)
+  assert.equal(photo.resolutionPhotoRevision, current.revision)
+  await call(work + '/resolution-photo', 404, otherToken)
+  await call(municipal + '/orders/' + order.id + '/resolution-photo', 200, adminToken)
   const complete = (await call(work + '/complete', 200, ownerToken, { revision: current.revision, observation: 'Reparación terminada' })).body
   assert.equal(complete.status, 'Completed')
   assert.equal(complete.progress, 100)

@@ -59,7 +59,7 @@ public sealed class MunicipalWorkflowTests
             Assert.Equal("Calle de prueba", details.Problem?.Address?.Street);
             Assert.Equal("Indicación municipal", details.LatestObservation);
             Assert.Null(await store.FindOrderAsync(scope with { WorkerId = Guid.NewGuid() }, order.Id, default));
-            Assert.Null((await store.FindOrderAsync(scope with { WorkerId = null }, order.Id, default))!.Problem);
+            Assert.Equal(report.Description, (await store.FindOrderAsync(scope with { WorkerId = null }, order.Id, default))!.Problem?.Description);
 
             var started = Guid.NewGuid();
             Assert.Equal(2, (await Change(scope, 1, WorkOrderAction.Started, null, "Inicio", started))!.Revision);
@@ -74,6 +74,13 @@ public sealed class MunicipalWorkflowTests
             Assert.Null(await Change(scope with { MunicipalityId = Guid.NewGuid() }, 2, WorkOrderAction.Progress, 50, "Avance", progress));
             Assert.Null(await Change(scope with { WorkerId = Guid.NewGuid() }, 2, WorkOrderAction.Progress, 50, "Avance", progress));
             var complete = Guid.NewGuid();
+            await Assert.ThrowsAsync<WorkflowConflict>(() => Change(scope, 3, WorkOrderAction.Completed, null, null, complete));
+            await using (var photoDb = new IncidentDbContext(options))
+            {
+                var tracked = await photoDb.WorkOrders.SingleAsync(item => item.Id == order.Id);
+                tracked.AttachResolutionPhoto(Guid.NewGuid(), "tests/photo.png", "image/png", 100, worker, now);
+                await photoDb.SaveChangesAsync();
+            }
             Assert.Equal(WorkOrderStatus.Completed, (await Change(scope, 3, WorkOrderAction.Completed, null, null, complete))!.Status);
             Assert.Equal(4, (await Change(scope, 3, WorkOrderAction.Completed, null, null, complete))!.Revision);
 

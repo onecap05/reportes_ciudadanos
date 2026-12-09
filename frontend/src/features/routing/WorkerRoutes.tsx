@@ -44,7 +44,7 @@ function DownloadedRoutes({ owner, municipality }: { owner: string; municipality
           {new Date(itinerary.publishedAt ?? itinerary.createdAt).toLocaleString('es-MX')}
         </option>)}
       </select></label>
-      <p>El mapa necesita conexión. La lista conserva el orden de visitas y las estimaciones guardadas.</p>
+      <p>El mapa necesita internet. Puedes consultar el orden de las visitas y las estimaciones de la última descarga. Los avances pendientes de envío se revisan en Cambios pendientes.</p>
       <p>{next ? `Próxima parada según la copia: ${next.sequence}.` : 'No quedan paradas activas en la copia guardada.'}</p>
       {current && <VisitDetails stop={current} order={orders.find((item) => item.orderId === current.orderId)}
         orderPath={workPath(paths.job(current.orderId))} worker />}

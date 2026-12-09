@@ -13,6 +13,7 @@ internal sealed class RouteItinerary
         CreatedBy = actor;
         MunicipalityId = preview.MunicipalityId;
         WorkerId = preview.WorkerId;
+        CrewId = preview.CrewId;
         Snapshot = snapshot;
         Digest = digest;
         CreatedAt = now;
@@ -24,6 +25,7 @@ internal sealed class RouteItinerary
     public Guid CreatedBy { get; private set; }
     public Guid MunicipalityId { get; private set; }
     public Guid WorkerId { get; private set; }
+    public Guid? CrewId { get; private set; }
     public string Snapshot { get; private set; } = null!;
     public string Digest { get; private set; } = null!;
     public DateTimeOffset CreatedAt { get; private set; }

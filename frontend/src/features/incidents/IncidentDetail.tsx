@@ -4,8 +4,10 @@ import { paths } from '../../app/routes'
 import { useApiQuery } from '../../app/useApiQuery'
 import { Button, Empty, ErrorMessage, errorText } from '../../components/ui'
 import { community, communityPriorityLabel } from '../../services/community'
-import { ApiError, useAccount } from '../../services/connectedAccount'
+import { ApiError, staffPortals, useAccount } from '../../services/connectedAccount'
 import { citizenError } from './citizenFeedback'
+import { confirmationState } from './communityParticipation'
+import type { CommunitySummary } from '../../services/community'
 
 export function IncidentDetail() {
   const { folio = '' } = useParams()
@@ -23,13 +25,14 @@ export function IncidentDetail() {
       </div>
       <h1>Detalle del incidente</h1>
       <section className="card profile-form">
-        <Empty>Esta página reúne la participación comunitaria del incidente. Tus reportes y sus evidencias se consultan en Mis reportes.</Empty>
+        <h2>¿Has visto este problema?</h2><p>Si reconoces el mismo problema en tu comunidad, puedes confirmarlo una sola vez. No necesitas crear otro reporte. Por privacidad, esta página no comparte las fotografías ni los datos personales del reporte original.</p>
       </section>
+      {!id && <Empty>El enlace no corresponde a un incidente válido. Regresa al mapa o solicita el enlace correcto.</Empty>}
       {id && <section className="card profile-form">
         <h2>Participación comunitaria</h2>
-        {user ? <CommunityPanel key={user.id + id} id={id} /> : (
-          <Link to={paths.login} state={{ returnTo: pathname }}>Inicia sesión para consultar las confirmaciones</Link>
-        )}
+        {user?.emailVerified && !staffPortals(user).length ? <CommunityPanel key={user.id + id} id={id} /> : user ? (
+          <p>Para confirmar problemas, utiliza una cuenta ciudadana con correo verificado.</p>
+        ) : <div className="button-row"><Link className="btn primary" to={paths.login} state={{ returnTo: pathname }}>Iniciar sesión para confirmar</Link><Link className="btn secondary" to={paths.register} state={{ returnTo: pathname }}>Crear cuenta ciudadana</Link></div>}
       </section>}
     </main>
   )
@@ -40,7 +43,7 @@ export function CommunityPanel({ id, reportAuthor = false }: { id: string; repor
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
   const [error, setError] = useState('')
-  const [confirmed, setConfirmed] = useState(false)
+  const [confirmed, setConfirmed] = useState<CommunitySummary>()
   if (query.state.status === 'loading') return <Empty>Cargando confirmaciones…</Empty>
   if (query.state.status === 'error') {
     if (query.state.error instanceof ApiError && query.state.error.status === 404) {
@@ -48,26 +51,31 @@ export function CommunityPanel({ id, reportAuthor = false }: { id: string; repor
     }
     return <><ErrorMessage error={errorText(query.state.error)} /><Button variant="secondary" onClick={query.retry}>Reintentar</Button></>
   }
-  const value = query.state.data
-  const isAuthor = reportAuthor || value.isAuthor
+  const value = confirmed && confirmed.revision >= query.state.data.revision ? confirmed : query.state.data
+  const state = confirmationState(value, reportAuthor)
+  const isAuthor = state === 'author'
   return <>
     <p><strong>{value.confirmations}</strong> {value.confirmations === 1 ? 'confirmación' : 'confirmaciones'}</p>
     <p>Prioridad comunitaria: <strong>{communityPriorityLabel(value.priority)}</strong></p>
     {isAuthor && <p>No puedes confirmar un incidente al que aportaste un reporte.</p>}
     {!value.isOpen && <p>Este incidente ya no admite confirmaciones.</p>}
-    <Button variant="secondary" disabled={busy} onClick={query.retry}>Actualizar confirmaciones</Button>
+    <Button variant="secondary" disabled={busy} onClick={() => { setConfirmed(undefined); setError(''); query.retry() }}>Actualizar confirmaciones</Button>
     <ErrorMessage error={error} />
-    {confirmed && <p className="account-success" role="status">Confirmación registrada.</p>}
-    {!reportAuthor && <Button disabled={busy || value.confirmedByMe || isAuthor || !value.isOpen} onClick={async () => {
+    {state === 'confirmed' && <p className="account-success" role="status">Ya confirmaste este problema. Tu participación quedó registrada.</p>}
+    {!reportAuthor && <Button disabled={busy || state !== 'available'} onClick={async () => {
       if (pending.current) return
       pending.current = true
       setBusy(true)
       setError('')
-      try { await community.confirm(id); setConfirmed(true); query.retry() }
-      catch (failure) { setError(citizenError(failure, 'No pudimos guardar tu confirmación. Intenta nuevamente.')) }
+      try { setConfirmed(await community.confirm(id)) }
+      catch (failure) {
+        if (failure instanceof ApiError && [403, 404, 409].includes(failure.status)) {
+          setError(failure.status === 404 ? 'El incidente todavía no está disponible. Actualiza e inténtalo de nuevo.' : failure.status === 409 ? 'El incidente se cerró o ya registraste tu confirmación. Actualiza para consultar su estado.' : 'No puedes confirmar tu propio reporte o tu cuenta no tiene permiso.'); setConfirmed(undefined); query.retry()
+        } else setError(citizenError(failure, 'No pudimos guardar tu confirmación. Intenta nuevamente.'))
+      }
       finally { pending.current = false; setBusy(false) }
     }}>
-      {busy ? 'Guardando confirmación…' : !value.isOpen ? 'Incidente cerrado' : isAuthor ? 'Tu reporte' : value.confirmedByMe ? 'Confirmado' : 'Confirmar incidente'}
+      {busy ? 'Guardando confirmación…' : state === 'author' ? 'Tu reporte' : state === 'closed' ? 'Incidente cerrado' : state === 'confirmed' ? 'Confirmado' : 'Sí, vi este problema'}
     </Button>}
   </>
 }

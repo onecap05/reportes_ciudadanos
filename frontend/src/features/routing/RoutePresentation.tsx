@@ -41,7 +41,7 @@ export function WorkRouteMap({ municipality, preview, start, end, selected, poin
   if (preview) {
     for (const stop of preview.stops) pins.push({ id: stop.orderId, point: coords(stop.position),
       label: `Parada ${stop.sequence}`, text: String(stop.sequence), kind: 'stop', active: selected === stop.orderId })
-  } else points.forEach((point) => pins.push({ id: point.id, point: coords(point.position), label: `Orden ${point.id}`,
+  } else points.forEach((point) => pins.push({ id: point.id, point: coords(point.position), label: 'Orden de trabajo',
     text: '•', kind: 'stop', active: selected === point.id }))
   return <>
     <div className="routing-map">
@@ -61,8 +61,7 @@ export function VisitDetails({ stop, order, worker, orderPath }: {
   const directions = worker && order && openOrder(order.status) ? navigationUrl(stop.position) : undefined
   return <div className="routing-selected" aria-live="polite">
     <h3>Parada {stop.sequence}{order ? ` · ${categories[order.categoryCode]}` : ''}</h3>
-    <p><OrderBadge status={order?.status ?? stop.orderStatus} /> · Ubicación {positionLabel(stop.position)}</p>
-    <p className="routing-id">Incidente {stop.incidentId}</p>
+    <p><OrderBadge status={order?.status ?? stop.orderStatus} /> · Ubicación seleccionada en el mapa</p>
     <div className="button-row">
       {(!worker || order) && <Link className="btn secondary"
         to={orderPath ?? (worker ? paths.job(stop.orderId) : paths.order(stop.orderId))}>Ver orden</Link>}
@@ -85,7 +84,7 @@ export function RouteSummary({ preview, currentOrders, selected, select, move }:
       <div><dt>Desplazamiento estimado</dt><dd>{duration(preview.travelDurationSeconds)}</dd></div>
     </dl>
     <p>{preview.fixedOrder ? 'Orden manual' : preview.criterion === 'efficient' ? 'Ruta eficiente' : 'Ruta prioritaria'} · Duración del trabajo sin estimar</p>
-    {preview.warnings.length > 0 && <ul className="routing-notice">{preview.warnings.map((message) => <li key={message}>{message}</li>)}</ul>}
+    {preview.warnings.length > 0 && <details className="routing-notice"><summary>Consideraciones del recorrido</summary><ul>{preview.warnings.map((message) => <li key={message}>{message}</li>)}</ul></details>}
     {preview.excludedOrders.length > 0 && <div className="routing-notice">
       <strong>Órdenes excluidas</strong><ul>{preview.excludedOrders.map((item) =>
         <li key={item.orderId} className="routing-id">{item.orderId} · {exclusions[item.reason] ?? item.reason}</li>)}</ul>
@@ -96,7 +95,7 @@ export function RouteSummary({ preview, currentOrders, selected, select, move }:
         const leg = preview.legs[index]
         return <li key={stop.orderId} className={stop.orderId === selected ? 'active' : ''}>
           <div><button type="button" className="routing-stop-button" aria-pressed={stop.orderId === selected} onClick={() => select(stop.orderId)}>
-            <span>{stop.sequence}</span>{order ? categories[order.categoryCode] : `Orden ${stop.orderId.slice(0, 8)}`}
+            <span>{stop.sequence}</span>{order ? categories[order.categoryCode] : 'Trabajo de la ruta'}
           </button><OrderBadge status={order?.status ?? stop.orderStatus} />
             <p>{leg ? `${distance(leg.distanceMeters)} · ${duration(leg.travelDurationSeconds)} desde la parada anterior` : ''}</p>
           </div>

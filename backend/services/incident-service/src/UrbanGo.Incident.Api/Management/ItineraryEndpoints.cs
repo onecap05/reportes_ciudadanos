@@ -50,7 +50,7 @@ internal static class ItineraryEndpoints
         return result is null ? Results.NotFound() : Results.Ok(result);
     }
 
-    private static async Task<IResult> OrdersAsync(Guid workerId, HttpContext http, [FromServices] IRouteItineraries store,
+    private static async Task<IResult> OrdersAsync(Guid workerId, Guid? crewId, HttpContext http, [FromServices] IRouteItineraries store,
         [FromServices] IdentitySessionClient identity, CancellationToken ct)
     {
         var actor = Actor(http);
@@ -58,7 +58,7 @@ internal static class ItineraryEndpoints
         var page = parameters.Page();
         if (parameters.Errors.Count != 0) return Results.ValidationProblem(parameters.Errors);
         var rejection = await VerifyWorkerAsync(http, identity, actor.MunicipalityId, workerId, ct);
-        return rejection ?? Results.Ok(await store.OrdersAsync(actor.MunicipalityId, workerId, page, ct));
+        return rejection ?? Results.Ok(await store.OrdersAsync(actor.MunicipalityId, workerId, page, ct, crewId));
     }
 
     private static async Task<IResult> AddressAsync(string? query, [FromServices] NominatimReverseGeocoder geocoder, CancellationToken ct)

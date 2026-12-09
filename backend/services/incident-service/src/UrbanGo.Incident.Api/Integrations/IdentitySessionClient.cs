@@ -33,10 +33,17 @@ internal sealed class IdentitySessionClient(HttpClient http)
     public async Task<(SessionOutcome Outcome, bool Eligible)> VerifyWorkerAsync(string authorization, Guid municipality,
         Guid worker, CancellationToken ct)
     {
+        return await VerifyWorkersAsync(authorization, municipality, [worker], ct);
+    }
+
+    public async Task<(SessionOutcome Outcome, bool Eligible)> VerifyWorkersAsync(string authorization, Guid municipality,
+        IReadOnlyCollection<Guid> workers, CancellationToken ct)
+    {
         var (outcome, staff) = await ReadAsync<StaffMember[]>($"/municipalities/{municipality:D}/staff", authorization, ct);
         if (outcome != SessionOutcome.Authenticated) return (outcome, false);
-        return staff is null ? (SessionOutcome.Unavailable, false)
-            : (SessionOutcome.Authenticated, staff.Any(row => row?.UserId == worker && row.Role == "worker"));
+        if (staff is null) return (SessionOutcome.Unavailable, false);
+        var active = staff.Where(row => row is { Role: "worker", IsSuspended: false }).Select(row => row.UserId).ToHashSet();
+        return (SessionOutcome.Authenticated, workers.All(active.Contains));
     }
 
     private async Task<(SessionOutcome, T?)> ReadAsync<T>(string path, string authorization, CancellationToken ct) where T : class
@@ -67,5 +74,5 @@ internal sealed class IdentitySessionClient(HttpClient http)
     private sealed record ActorProfile(Guid Id, bool EmailVerified);
     private sealed record MunicipalAccess(Guid MunicipalityId, MunicipalRole[] Roles);
     private sealed record MunicipalRole(Guid MunicipalityId, string Role);
-    private sealed record StaffMember(Guid UserId, string Role);
+    private sealed record StaffMember(Guid UserId, string Role, bool IsSuspended = false);
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, BarChart3, Bell, Building2, ClipboardCheck, Clock3, Layers3, LogOut, Map, Menu, Settings, User, Users } from 'lucide-react'
+import { AlertTriangle, BarChart3, Building2, ClipboardCheck, Clock3, Layers3, LogOut, Map, Menu, User, Users } from 'lucide-react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useMunicipalScope } from '../app/access'
 import { paths } from '../app/routes'
@@ -7,17 +7,16 @@ import { ErrorMessage, Logo, ThemeButton, errorText } from '../components/ui'
 import { logout, useAccount } from '../services/connectedAccount'
 import { PortalSwitch } from './PortalNavigation'
 import { NotificationBell } from '../components/NotificationBell'
+import { MunicipalSetup } from '../features/municipal/MunicipalSetup'
 
 const municipalNav = [
-  [BarChart3, 'Resumen municipal', paths.municipal],
-  [AlertTriangle, 'Incidentes', paths.incidents],
-  [Map, 'Mapa municipal', paths.municipalMap],
-  [Layers3, 'Prioridades', paths.zones],
-  [ClipboardCheck, 'Órdenes de trabajo', paths.orders],
-  [Map, 'Planificación de rutas', paths.municipalRoutes],
-  [Users, 'Trabajadores y personal', paths.staff],
-  [Bell, 'Notificaciones', paths.municipalNotes],
-  [Settings, 'Configuración', paths.settings],
+  [BarChart3, 'Inicio', paths.municipal],
+  [AlertTriangle, 'Problemas reportados', paths.incidents],
+  [Map, 'Mapa de problemas', paths.municipalMap],
+  [Layers3, 'Qué atender primero', paths.zones],
+  [ClipboardCheck, 'Reparaciones', paths.orders],
+  [Map, 'Organizar recorridos', paths.municipalRoutes],
+  [Users, 'Personal y equipos', paths.staff],
 ] as const
 
 export function MunicipalLayout() {
@@ -29,7 +28,8 @@ export function MunicipalLayout() {
   const [signingOut, setSigningOut] = useState(false)
   const [sessionError, setSessionError] = useState('')
   useEffect(() => setOpen(false), [location.pathname])
-  const title = municipalNav.find(([, , path]) => path !== paths.municipal && location.pathname.startsWith(path))?.[1] ?? (location.pathname === paths.municipalProfile ? 'Mi cuenta' : 'Resumen municipal')
+  const ready = scope.availability === 'active' || !scope.availability
+  const title = municipalNav.find(([, , path]) => path !== paths.municipal && location.pathname.startsWith(path))?.[1] ?? (location.pathname === paths.municipalProfile ? 'Mi cuenta' : location.pathname === paths.municipalNotes ? 'Notificaciones' : 'Resumen municipal')
   async function signOut() {
     setSigningOut(true)
     setSessionError('')
@@ -56,7 +56,7 @@ export function MunicipalLayout() {
         </div>
         <nav aria-label="Gestión municipal">
           <small>GESTIÓN MUNICIPAL</small>
-          {municipalNav.map(([Icon, label, path]) => (
+          {(ready ? municipalNav : municipalNav.slice(0,1)).map(([Icon, label, path]) => (
             <NavLink to={path} key={path} end={path === paths.municipal}><Icon /> {label}</NavLink>
           ))}
         </nav>
@@ -79,18 +79,18 @@ export function MunicipalLayout() {
             <NotificationBell to={paths.municipalNotes} municipalityId={scope.id} label="Notificaciones municipales" />
           </div>
         </header>
-        <Outlet />
+        {ready || location.pathname === paths.municipalProfile ? <Outlet /> : <MunicipalSetup />}
       </div>
     </div>
   )
 }
 
 export function ScopeSelect() {
-  const { id, options, select, label } = useMunicipalScope()
-  if (options.length === 1) return <strong>{label}</strong>
-  return <select aria-label="Municipio asignado" value={id} onChange={(event) => select(event.target.value)}>
+  const { id, options, select, label, availability } = useMunicipalScope()
+  if (options.length === 1) return <><strong>{label}</strong>{availability && availability !== 'unknown' && <small>{availability === 'active' ? 'Activo' : availability === 'inactive' ? 'Inactivo' : 'Sin cobertura'}</small>}</>
+  return <><select aria-label="Municipio asignado" value={id} onChange={(event) => select(event.target.value)}>
     {options.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
-  </select>
+  </select>{availability && availability !== 'unknown' && <small>{availability === 'active' ? 'Activo' : availability === 'inactive' ? 'Inactivo' : 'Sin cobertura'}</small>}</>
 }
 
 export function WorkerLayout({ local = false }: { local?: boolean }) {

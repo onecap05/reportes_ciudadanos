@@ -39,7 +39,7 @@ async function collect<T>(read: (offset: number) => Promise<Page<T>>, limit: num
 
 async function orderDetails(scope: WorkScope, id: string, signal: AbortSignal) {
   const details = await workerIncidents.order(scope.municipality, id, httpSignal(signal), scope.owner)
-  if (details.order.id !== id || details.order.workerId !== scope.owner || details.order.municipalityId !== scope.municipality ||
+  if (details.order.id !== id || (!details.order.crewId && details.order.workerId !== scope.owner) || details.order.municipalityId !== scope.municipality ||
       details.incident.id !== details.order.incidentId || details.incident.municipalityId !== scope.municipality)
     throw new ApiError(403, 'La orden ya no pertenece a esta cuenta y municipio.')
   return details
@@ -114,8 +114,10 @@ export function syncWorkerOrders(scope: WorkScope, signal: AbortSignal) {
         }
         await updateQueuedWork(item, 'sending')
         markedSending = true
+        if (item.input.action === 'complete' && current.order.revision === item.input.revision && item.photo)
+          await workerIncidents.uploadResolution(scope.municipality, item.orderId, item.input.revision, item.photo, AbortSignal.any([signal, AbortSignal.timeout(120_000)]), scope.owner)
         const order = await workerIncidents.update(scope.municipality, item.orderId, item.input, httpSignal(signal), item.id, scope.owner)
-        if (order.id !== item.orderId || order.workerId !== scope.owner || order.municipalityId !== scope.municipality ||
+        if (order.id !== item.orderId || (!order.crewId && order.workerId !== scope.owner) || order.municipalityId !== scope.municipality ||
             order.incidentId !== current.order.incidentId || order.revision <= item.input.revision)
           throw new ApiConnectionError('Incident no confirmó la operación.')
         await updateQueuedWork(item, 'synced', undefined, current.order.revision > order.revision ? current : {

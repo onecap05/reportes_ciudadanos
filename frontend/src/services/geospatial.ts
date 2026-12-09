@@ -56,6 +56,7 @@ function query<T>(path: string, fields: Record<string, string | number | undefin
 
 export const geospatial = {
   municipalities: (signal: AbortSignal) => getJson<GeoMunicipality[]>('/geo/municipalities', signal),
+  municipalCatalog: (signal: AbortSignal) => getJson<GeoMunicipality[]>('/geo/municipalities?includeInactive=true', signal),
   boundary: (id: string, signal: AbortSignal) =>
     getJson<GeoBoundary>(`/geo/municipalities/${encodeURIComponent(id)}/boundary`, signal),
   inBounds: (bounds: GeoBounds, filters: GeoFilters, after: string | undefined, signal: AbortSignal) =>

@@ -26,7 +26,7 @@ type Props = {
   priorityPoints?: GeoPriorityPoints
   selectedPriority?: string
   routeLine?: Feature<LineString>
-  routePins?: readonly { id: string; point: GeoPosition; text: string; label: string; kind: 'start' | 'stop' | 'end'; active?: boolean }[]
+  routePins?: readonly { id: string; point: GeoPosition; text: string; label: string; kind: 'start' | 'stop' | 'end'; active?: boolean; color?: string }[]
   onRouteStop?: (id: string) => void
   analysis?: GeoAnalysis
   label?: string
@@ -229,6 +229,7 @@ export default function GeoMap(props: Props) {
       const element = document.createElement(point.kind === 'stop' ? 'button' : 'span')
       element.className = `itinerary-pin ${point.kind}${point.active ? ' active' : ''}`
       element.textContent = point.text
+      if (point.color) element.style.backgroundColor = point.color
       element.title = point.label
       element.setAttribute('aria-label', point.label)
       if (element instanceof HTMLButtonElement) {
