@@ -22,6 +22,12 @@ builder.Services.AddHttpClient<MunicipalCatalog>(client =>
     client.BaseAddress = new Uri(builder.Configuration["Geospatial:BaseUrl"] ?? "http://geospatial-service:8080");
     client.Timeout = TimeSpan.FromSeconds(5);
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
+builder.Services.AddHttpClient<InvitationMailer>(client =>
+{
+    client.BaseAddress = new Uri(builder.Configuration["Notification:BaseUrl"] ?? "http://notification-service:8080");
+    client.Timeout = TimeSpan.FromSeconds(20);
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
+builder.Services.AddScoped<InvitationWorkflow>();
 var mailProtector = new MailRequestProtector(builder.Configuration["MailProtection:Key"]);
 
 var connectionString =
@@ -200,7 +206,7 @@ app.MapPost("/login", async (
 .RequireRateLimiting("login");
 
 app.MapProfileEndpoints();
-app.MapSystemAdministration();
+app.MapPersonnelInvitations(app.MapSystemAdministration());
 app.MapBrowserSessions();
 
 app.MapPost("/verify-email", async (

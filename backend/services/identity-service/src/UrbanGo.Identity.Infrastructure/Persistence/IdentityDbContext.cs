@@ -23,6 +23,7 @@ public class IdentityDbContext : DbContext
     public DbSet<SystemAdministrator> SystemAdministrators => Set<SystemAdministrator>();
     public DbSet<AdministrativeAudit> AdministrativeAudits => Set<AdministrativeAudit>();
     public DbSet<MunicipalityIncorporation> MunicipalityIncorporations => Set<MunicipalityIncorporation>();
+    public DbSet<PersonnelInvitation> PersonnelInvitations => Set<PersonnelInvitation>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -51,6 +52,21 @@ public class IdentityDbContext : DbContext
             entity.HasKey(row => row.Code);
             entity.Property(row => row.Code).HasMaxLength(5);
         });
+        modelBuilder.Entity<PersonnelInvitation>(entity =>
+        {
+            entity.ToTable("personnel_invitations", table => table.HasCheckConstraint("CK_personnel_invitation_role",
+                "\"Role\" IN ('municipal', 'worker')"));
+            entity.HasKey(row => row.Id);
+            entity.Property(row => row.Role).HasMaxLength(12);
+            entity.Property(row => row.Email).HasMaxLength(254);
+            entity.Property(row => row.NormalizedEmail).HasMaxLength(254);
+            entity.Property(row => row.TokenHash).HasMaxLength(64);
+            entity.Property(row => row.Delivery).HasMaxLength(20);
+            entity.HasIndex(row => new { row.Role, row.MunicipalityId, row.NormalizedEmail }).IsUnique()
+                .HasFilter("\"AcceptedAt\" IS NULL AND \"RevokedAt\" IS NULL");
+            entity.HasIndex(row => new { row.Role, row.MunicipalityId, row.SentAt });
+        });
+
         modelBuilder.Entity<MunicipalRoleAssignment>(entity =>
         {
             entity.ToTable("municipal_role_assignments", t => t.HasCheckConstraint(
