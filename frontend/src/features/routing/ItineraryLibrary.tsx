@@ -42,7 +42,7 @@ export function ItineraryLibrary({ municipality, worker = false, selected, choos
       <PageControls offset={offset} next={page.nextOffset} move={(value) => { setOffset(value); choose() }} />
       {currentId && <QueryContent query={detail} loading="Cargando recorrido y estados actuales…">
         {(view) => <SavedRoute key={view.itinerary.id + ':' + view.itinerary.revision} view={view} worker={worker}
-          replacements={page.items.filter((item) => item.id !== view.itinerary.id && item.workerId === view.itinerary.workerId && item.state === 'Published')}
+          replacements={page.items.filter((item) => item.id !== view.itinerary.id && item.workerId === view.itinerary.workerId && (item.crewId ?? null) === (view.itinerary.crewId ?? null) && item.state === 'Published')}
           refresh={() => refreshRef.current()} reuseStart={reuseStart} />}
       </QueryContent>}
     </>}</QueryContent>
@@ -104,7 +104,7 @@ function SavedRoute({ view, worker, replacements, refresh, reuseStart }: {
           </option>)}
         </select></label>}
         <Button disabled={busy || view.needsReview || (isPartial && !acknowledgeExcluded)} onClick={() => void change('publish')}>
-          {replacesId ? 'Publicar y sustituir' : 'Publicar para el trabajador'}
+          {replacesId ? 'Publicar y sustituir' : itinerary.crewId ? 'Publicar para el responsable de la cuadrilla' : 'Publicar para el trabajador'}
         </Button>
       </>}
       {itinerary.state !== 'Cancelled' && <Button variant="secondary" disabled={busy} onClick={() => void change('cancel')}>Cancelar itinerario</Button>}

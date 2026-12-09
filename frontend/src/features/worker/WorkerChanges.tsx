@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMunicipalScope } from '../../app/access'
 import { paths } from '../../app/routes'
+import { useNetworkHint } from '../../app/pwa'
+import { offlineNextStep } from './offlineGuide'
 import { Button, Empty, ErrorMessage, errorText } from '../../components/ui'
 import { useAccount } from '../../services/connectedAccount'
 import { downloadWorkerCopy, syncWorkerOrders, withWorkerLock } from '../../services/syncWorkerOrders'
@@ -12,12 +14,13 @@ import './WorkerOffline.css'
 
 const actions = { start: 'Inicio de trabajo', progress: 'Avance', complete: 'Finalización' }
 const statuses: Record<QueueStatus, string> = {
-  pending: 'Pendiente', sending: 'Envío por confirmar', synced: 'Sincronizado', retry: 'Error recuperable',
-  conflict: 'Conflicto', attention: 'Requiere intervención',
+  pending: 'Guardado aquí · por enviar', sending: 'Envío por confirmar', synced: 'Recibido por el municipio', retry: 'No se confirmó · vuelve a enviar',
+  conflict: 'La orden cambió · revisa antes de enviar', attention: 'Requiere revisión',
 }
 
 export function WorkCopyTools({ queue = false }: { queue?: boolean }) {
   const user = useAccount()
+  const connected = useNetworkHint()
   const localOwner = useLocalWorker()
   const workPath = useWorkPath()
   const owner = localOwner || user?.id || ''
@@ -25,14 +28,24 @@ export function WorkCopyTools({ queue = false }: { queue?: boolean }) {
   const target = { owner, municipality: scope.id }
   const snapshot = useWorkerCopy(owner, scope.id)
   const controller = useRef<AbortController | null>(null)
+  const [offlineShell, setOfflineShell] = useState(() => Boolean(navigator.serviceWorker?.controller))
   const [busy, setBusy] = useState('')
   const [feedback, setFeedback] = useState('')
   const [failure, setFailure] = useState('')
   useEffect(() => () => controller.current?.abort(), [owner, scope.id])
+  useEffect(() => {
+    const serviceWorker = navigator.serviceWorker
+    if (!serviceWorker) return
+    const refresh = () => setOfflineShell(Boolean(serviceWorker.controller))
+    serviceWorker.addEventListener('controllerchange', refresh)
+    refresh()
+    return () => serviceWorker.removeEventListener('controllerchange', refresh)
+  }, [])
   const pending = snapshot?.data?.queue.filter((item) => item.status !== 'synced') ?? []
   const firstByOrder = new Map<string, QueuedWork>()
   for (const item of pending) if (!firstByOrder.has(item.orderId)) firstByOrder.set(item.orderId, item)
   const ready = [...firstByOrder.values()].some(({ status }) => status === 'pending' || status === 'sending' || status === 'retry')
+  const canSync = connected && Boolean(user?.emailVerified && user.id === owner)
 
   async function perform(label: string, action: (signal: AbortSignal) => Promise<string>) {
     if (controller.current) return
@@ -72,28 +85,44 @@ export function WorkCopyTools({ queue = false }: { queue?: boolean }) {
   }
 
   const meta = snapshot?.data?.meta
+  const step = offlineNextStep({ local: Boolean(localOwner), connected, downloaded: Boolean(meta), pending: pending.length, ready, revoked: Boolean(meta?.revoked), canSync })
+  const pendingPhotos = pending.filter(item => item.photo).length
+  const next = {
+    revoked: 'Tu acceso fue retirado. No puedes enviar estos cambios; consulta al encargado municipal.',
+    wait: 'Tus cambios están guardados aquí. Recupera la conexión e inicia sesión con la misma cuenta para enviarlos.',
+    sync: 'Tienes cambios por enviar. Sincroniza para que el municipio pueda verlos.',
+    review: 'Hay cambios que necesitan revisión. Abre la actividad indicada y compara con la orden vigente.',
+    download: 'Antes de salir a campo, guarda los trabajos en este dispositivo.',
+    'no-copy': 'No hay trabajos guardados. Conéctate e inicia sesión para descargarlos.',
+    local: 'Abre un trabajo descargado y registra avances o la foto de reparación. No se enviarán hasta sincronizar.',
+    prepared: 'Ya tienes una copia. Puedes abrirla ahora o seguir trabajando en línea.',
+  }[step]
   return <>
-    <section className="card worker-copy" aria-label="Trabajos sin conexión">
-      <p role="status">{localOwner ? 'Estás consultando la copia de este dispositivo.'
-        : 'La disponibilidad de UrbanGo se comprueba al descargar o sincronizar.'}</p>
-      {meta ? <p>Última descarga <IncidentDate value={new Date(meta.downloadedAt).toISOString()} />
-        {meta.syncedAt && <> · Último cambio sincronizado <IncidentDate value={new Date(meta.syncedAt).toISOString()} /></>}</p>
-        : snapshot?.data && <p>Todavía no has guardado trabajos de este municipio.</p>}
-      {meta?.revoked && <p role="alert">Se retiró el acceso a este municipio. Puedes eliminar los cambios locales guardados.</p>}
+    <section className="card worker-copy offline-guide" aria-label="Trabajos sin conexión">
+      <div className="worker-guide-heading"><div><h2>Trabajar sin internet</h2><p role="status">{localOwner ? 'Modo sin conexión · copia del dispositivo' : connected ? 'Red disponible · consulta en línea' : 'Sin conexión a la red'}</p></div></div>
+      <ol className="offline-steps"><li><strong>1. Guardar</strong><span>{meta ? 'Copia guardada' : 'Descarga tus trabajos antes de salir'}</span></li><li><strong>2. Trabajar</strong><span>Registra avances y foto en la copia local</span></li><li><strong>3. Enviar</strong><span>{pending.length ? `${pending.length} cambios por enviar` : 'Sin cambios pendientes'}</span></li></ol>
+      <div className="offline-next"><strong>Siguiente paso</strong><p role="status">{next}</p></div>
+      {meta && <p>Última descarga: <IncidentDate value={new Date(meta.downloadedAt).toISOString()} /> · {snapshot?.data?.orders.length ?? 0} trabajos guardados{meta.syncedAt && <> · Último envío: <IncidentDate value={new Date(meta.syncedAt).toISOString()} /></>}</p>}
+      {!localOwner && meta && !offlineShell && <p role="status">La copia está guardada, pero el navegador todavía no confirma que pueda abrir la aplicación sin internet. Recarga con conexión antes de salir a campo. No borres los datos del sitio.</p>}
+      {!localOwner && meta && offlineShell && <p>La aplicación tiene una copia local disponible. Comprueba que abre sin conexión antes de salir a campo.</p>}
+      <p><strong>{pending.length}</strong> cambios pendientes · <strong>{pendingPhotos}</strong> fotos pendientes de envío. Los cambios locales no modifican el estado del servidor hasta confirmarse.</p>
       <div className="button-row">
-        {!localOwner && <Button disabled={Boolean(busy)} onClick={() => void perform('Descargando trabajos…', async (signal) => {
+        {!localOwner && <Button variant={step === 'download' ? 'primary' : 'secondary'} disabled={Boolean(busy) || !connected || Boolean(pending.length) || !snapshot?.data} onClick={() => void perform('Descargando trabajos…', async (signal) => {
           await downloadWorkerCopy(target, scope.label, signal)
-          return 'Los trabajos y los itinerarios disponibles quedaron guardados en este dispositivo.'
-        })}>Guardar mis trabajos para usar sin conexión</Button>}
-        {!localOwner && meta && <Link className="btn secondary" to={paths.worker + '?copia=1'}>Consultar copia guardada</Link>}
-        {!queue && <Link className="btn secondary" to={workPath(paths.workerChanges)}>Cambios pendientes{pending.length > 0 ? ` (${pending.length})` : ''}</Link>}
-        {queue && !localOwner && <Button disabled={Boolean(busy) || !ready} onClick={() => void perform('Sincronizando cambios…', async (signal) => {
+          return 'Copia guardada. Abre los trabajos descargados antes de salir a campo.'
+        })}>{meta ? 'Actualizar copia de trabajos' : 'Guardar trabajos para usar sin internet'}</Button>}
+        {!localOwner && pending.length > 0 && <p>Envía o revisa los cambios pendientes antes de actualizar la copia.</p>}
+        {!localOwner && meta && !meta.revoked && <Link className={step === 'prepared' ? 'btn primary' : 'btn secondary'} to={paths.worker + '?copia=1'}>Abrir trabajos descargados</Link>}
+        {localOwner && !queue && <Link className="btn secondary" to={workPath(paths.workerChanges)}>Ver cambios y fotos pendientes</Link>}
+        {!queue && !localOwner && <Link className="btn secondary" to={paths.workerChanges}>Ver cambios y fotos pendientes</Link>}
+        {(!localOwner || canSync) && <Button variant={step === 'sync' ? 'primary' : 'secondary'} disabled={Boolean(busy) || !canSync || !ready || Boolean(meta?.revoked)} onClick={() => void perform('Enviando cambios y fotografías…', async (signal) => {
           const result = await syncWorkerOrders(target, signal)
-          return `${result.synced} actividades sincronizadas. ${result.remaining} cambios siguen pendientes o requieren revisión.`
+          return `${result.synced} actividades confirmadas por el servidor. ${result.remaining} cambios siguen pendientes o requieren revisión.`
             + (result.routesNeedRefresh ? ' No se pudo comprobar la vigencia de los itinerarios.' : '')
-        })}>Sincronizar cambios</Button>}
-        {queue && meta && <Button variant="secondary" disabled={Boolean(busy)} onClick={removeCopy}>Eliminar copia local</Button>}
+        })}>Enviar cambios y fotos al municipio</Button>}
       </div>
+      {localOwner && connected && !canSync && <p>Usa «Comprobar sesión y conexión» para recuperar tu sesión antes de enviar.</p>}
+      {queue && meta && <details><summary>Administrar almacenamiento de este dispositivo</summary><p>Eliminar la copia también descarta los cambios locales sin enviar.</p><Button variant="secondary" disabled={Boolean(busy)} onClick={removeCopy}>Eliminar copia local</Button></details>}
       {(busy || feedback) && <p role="status">{busy || feedback}</p>}
       <ErrorMessage error={failure || snapshot?.error || ''} />
     </section>
@@ -101,8 +130,8 @@ export function WorkCopyTools({ queue = false }: { queue?: boolean }) {
       <h2 id="worker-changes-heading">Actividad de este dispositivo</h2>
       {snapshot?.data?.queue.length ? <ul className="worker-offline-list">{snapshot.data.queue.map((item) => <li key={item.id}>
         <strong>{actions[item.input.action]}{item.input.action === 'progress' ? ` · ${item.input.progress} %` : ''}</strong>
-        <p>Orden {item.orderId.slice(0, 8)} · revisión {item.input.revision} · <IncidentDate value={new Date(item.createdAt).toISOString()} /></p>
-        <p>{statuses[item.status]}</p>
+        <p>{snapshot.data?.orders.find(({ order }) => order.id === item.orderId)?.incident.report?.title ?? 'Trabajo guardado'} · <IncidentDate value={new Date(item.createdAt).toISOString()} /></p>
+        <p className="offline-activity-status">{statuses[item.status]}{item.photo && item.status !== 'synced' ? ' · Foto guardada en el dispositivo, aún sin confirmar' : ''}</p>
         {item.input.observation && <p>{item.input.observation}</p>}
         {item.message && <p>{item.message}</p>}
         <div className="button-row">

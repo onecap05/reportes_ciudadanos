@@ -12,7 +12,7 @@ internal sealed class RouteItineraryStore(IncidentDbContext db, TimeProvider clo
 {
     internal static readonly JsonSerializerOptions SnapshotJson = new(JsonSerializerDefaults.Web);
     private static readonly Expression<Func<RouteItinerary, ItinerarySummary>> Summary = row =>
-        new(row.Id, row.MunicipalityId, row.WorkerId, row.CreatedAt, row.PublishedAt, row.State, row.Revision);
+        new(row.Id, row.MunicipalityId, row.WorkerId, row.CreatedAt, row.PublishedAt, row.State, row.Revision, row.CrewId);
 
     public Task<Page<ItinerarySummary>> ListAsync(Guid municipality, Guid? worker, PageRequest page, CancellationToken ct) =>
         PageAsync(Scoped(municipality, worker).AsNoTracking().OrderByDescending(row => row.CreatedAt)
@@ -28,7 +28,9 @@ internal sealed class RouteItineraryStore(IncidentDbContext db, TimeProvider clo
         var snapshot = Decode(row);
         var ids = snapshot.Stops.Select(stop => stop.OrderId).ToArray();
         var live = await Orders(municipality).Where(order => ids.Contains(order.OrderId) &&
-            (!worker.HasValue || order.WorkerId == worker)).ToDictionaryAsync(order => order.OrderId, ct);
+            (!worker.HasValue || order.WorkerId == worker && order.CrewId == row.CrewId &&
+                (order.CrewId == null || db.Set<Crew>().Any(crew => crew.Id == order.CrewId && crew.IsActive && crew.LeaderId == worker))))
+            .ToDictionaryAsync(order => order.OrderId, ct);
         // A stored line or leg can reveal an unauthorized destination even after removing its stop.
         if (worker.HasValue && snapshot.Stops.Any(stop => !live.TryGetValue(stop.OrderId, out var order) ||
             order.IncidentId != stop.IncidentId))
@@ -39,7 +41,7 @@ internal sealed class RouteItineraryStore(IncidentDbContext db, TimeProvider clo
             return new ItineraryStopState(order.OrderId, order.IncidentId, order.CategoryCode, order.Status);
         }).ToArray();
         var needsReview = snapshot.Stops.Any(stop => !live.TryGetValue(stop.OrderId, out var order) ||
-            !Matches(stop, order, row.WorkerId));
+            !Matches(stop, order, row.WorkerId, row.CrewId));
         return new(ToSummary(row), worker.HasValue ? snapshot with { ExcludedOrders = [] } : snapshot, states, needsReview);
     }
 
@@ -92,7 +94,7 @@ internal sealed class RouteItineraryStore(IncidentDbContext db, TimeProvider clo
             if (change.ReplacesId is { } replacedId)
             {
                 var replaced = await Scoped(municipality, row.WorkerId)
-                    .SingleOrDefaultAsync(item => item.Id == replacedId, ct)
+                    .SingleOrDefaultAsync(item => item.Id == replacedId && item.CrewId == row.CrewId, ct)
                     ?? throw new WorkflowConflict("Solo se puede sustituir un itinerario publicado del mismo trabajador.");
                 replaced.Cancel();
             }
@@ -106,9 +108,10 @@ internal sealed class RouteItineraryStore(IncidentDbContext db, TimeProvider clo
         return ToSummary(row);
     }
 
-    public async Task<Page<PlannableOrder>> OrdersAsync(Guid municipality, Guid worker, PageRequest page, CancellationToken ct)
+    public async Task<Page<PlannableOrder>> OrdersAsync(Guid municipality, Guid worker, PageRequest page, CancellationToken ct, Guid? crewId = null)
     {
-        var result = await PageAsync(Orders(municipality).Where(row => row.WorkerId == worker &&
+        var result = await PageAsync(Orders(municipality).Where(row => row.WorkerId == worker && row.CrewId == crewId &&
+                (row.CrewId == null || db.Set<Crew>().Any(crew => crew.Id == row.CrewId && crew.IsActive && crew.LeaderId == worker)) &&
                 (row.Status == WorkOrderStatus.Assigned && row.IncidentStatus == IncidentStatus.Assigned ||
                  row.Status == WorkOrderStatus.InProgress && row.IncidentStatus == IncidentStatus.InProgress))
             .OrderByDescending(row => row.CreatedAt).ThenBy(row => row.OrderId), page, ct);
@@ -123,32 +126,35 @@ internal sealed class RouteItineraryStore(IncidentDbContext db, TimeProvider clo
         {
             var score = scores.GetValueOrDefault(row.IncidentId);
             return new PlannableOrder(row.OrderId, row.IncidentId, row.CategoryCode, row.Status,
-                new(row.Latitude, row.Longitude), score?.Level, score?.Score);
+                new(row.Latitude, row.Longitude), score?.Level, score?.Score, row.CrewId);
         }).ToArray(), result.NextOffset);
     }
 
     private async Task ValidateOrdersAsync(RoutePreview preview, CancellationToken ct)
     {
         var ids = preview.Stops.Select(stop => stop.OrderId).ToArray();
+        if (preview.CrewId is { } crewId && !await db.Set<Crew>().AnyAsync(crew => crew.Id == crewId && crew.IsActive && crew.LeaderId == preview.WorkerId && crew.MunicipalityId == preview.MunicipalityId, ct))
+            throw new WorkflowConflict("La cuadrilla o su responsable cambiaron. Calcula otra ruta.");
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             SELECT "Id" FROM public.work_orders WHERE "MunicipalityId" = {preview.MunicipalityId}
                 AND "Id" = ANY({ids}) ORDER BY "Id" FOR SHARE
             """, ct);
         var current = await Orders(preview.MunicipalityId).Where(order => ids.Contains(order.OrderId))
             .ToDictionaryAsync(order => order.OrderId, ct);
-        if (preview.Stops.Any(stop => !current.TryGetValue(stop.OrderId, out var order) || !Matches(stop, order, preview.WorkerId)))
+        if (preview.Stops.Any(stop => !current.TryGetValue(stop.OrderId, out var order) || !Matches(stop, order, preview.WorkerId, preview.CrewId)))
             throw new WorkflowConflict("Las órdenes o sus ubicaciones cambiaron. Calcula nuevamente el recorrido.");
     }
 
-    private static bool Matches(RouteStop stop, CurrentOrder row, Guid worker) =>
-        row.WorkerId == worker && row.IncidentId == stop.IncidentId &&
+    private static bool Matches(RouteStop stop, CurrentOrder row, Guid worker, Guid? crewId) =>
+        row.WorkerId == worker && row.CrewId == crewId && row.IncidentId == stop.IncidentId &&
         stop.Position == new RoutePoint(row.Latitude, row.Longitude) &&
         (row.Status == WorkOrderStatus.Assigned && row.IncidentStatus == IncidentStatus.Assigned ||
          row.Status == WorkOrderStatus.InProgress && row.IncidentStatus == IncidentStatus.InProgress);
 
     private IQueryable<RouteItinerary> Scoped(Guid municipality, Guid? worker) =>
         db.RouteItineraries.Where(row => row.MunicipalityId == municipality &&
-            (!worker.HasValue || row.WorkerId == worker && row.State == ItineraryState.Published));
+            (!worker.HasValue || row.WorkerId == worker && row.State == ItineraryState.Published &&
+                (row.CrewId == null || db.Set<Crew>().Any(crew => crew.Id == row.CrewId && crew.IsActive && crew.LeaderId == worker))));
 
     private IQueryable<CurrentOrder> Orders(Guid municipality) =>
         from order in db.WorkOrders.AsNoTracking()
@@ -156,7 +162,7 @@ internal sealed class RouteItineraryStore(IncidentDbContext db, TimeProvider clo
         where order.MunicipalityId == municipality
         select new CurrentOrder
         {
-            OrderId = order.Id, IncidentId = incident.Id, WorkerId = order.WorkerId, CategoryCode = incident.CategoryCode,
+            OrderId = order.Id, IncidentId = incident.Id, WorkerId = order.WorkerId, CrewId = order.CrewId, CategoryCode = incident.CategoryCode,
             Status = order.Status, IncidentStatus = incident.Status, Latitude = incident.Latitude, Longitude = incident.Longitude,
             CreatedAt = order.AssignedAt
         };
@@ -169,7 +175,7 @@ internal sealed class RouteItineraryStore(IncidentDbContext db, TimeProvider clo
     }
 
     private static ItinerarySummary ToSummary(RouteItinerary row) =>
-        new(row.Id, row.MunicipalityId, row.WorkerId, row.CreatedAt, row.PublishedAt, row.State, row.Revision);
+        new(row.Id, row.MunicipalityId, row.WorkerId, row.CreatedAt, row.PublishedAt, row.State, row.Revision, row.CrewId);
     private static RoutePreview Decode(RouteItinerary row) => JsonSerializer.Deserialize<RoutePreview>(row.Snapshot, SnapshotJson)!;
 
     private sealed class CurrentOrder
@@ -177,6 +183,7 @@ internal sealed class RouteItineraryStore(IncidentDbContext db, TimeProvider clo
         public Guid OrderId { get; init; }
         public Guid IncidentId { get; init; }
         public Guid WorkerId { get; init; }
+        public Guid? CrewId { get; init; }
         public string CategoryCode { get; init; } = "";
         public WorkOrderStatus Status { get; init; }
         public IncidentStatus IncidentStatus { get; init; }

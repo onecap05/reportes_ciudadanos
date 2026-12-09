@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Button, ErrorMessage, Logo, ThemeButton } from '../../components/ui'
 import { clearSession, login, publicPost, staffPortals, useAccount } from '../../services/connectedAccount'
 import { paths, roleHome } from '../../app/routes'
+import { isCommunityIncidentPath } from '../incidents/communityParticipation'
 import { NewPasswordFields, PasswordField } from './PasswordField'
 import { confirmationError, credentialError, passwordError } from './passwordPolicy'
 import { AccountField } from './AccountField'
@@ -13,6 +14,7 @@ export function Auth({ mode }: { mode: AuthMode }) {
   const navigate = useNavigate()
   const location = useLocation()
   const initial = location.state as {email?:string; message?:string; returnTo?:string; expired?:boolean} | null
+  const communityReturn = isCommunityIncidentPath(initial?.returnTo) ? initial?.returnTo : undefined
   const [email,setEmail] = useState(initial?.email ?? '')
   const [name,setName] = useState('')
   const [surname,setSurname] = useState('')
@@ -55,9 +57,9 @@ export function Auth({ mode }: { mode: AuthMode }) {
         const user = await login(email, password)
         const returnTo = initial?.returnTo
         const localPortal = returnTo && /^\/(admin|ciudadano|municipio|cuadrilla|cuenta|incidentes|aceptar-invitacion)(\/|\?|#|$)/.test(returnTo)
-        const incidentReturn = returnTo && /^\/incidentes\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(returnTo)
         const portals = staffPortals(user)
-        navigate(incidentReturn || localPortal && (returnTo.split(/[/?#]/)[1] === "aceptar-invitacion" ||
+        navigate(localPortal && (returnTo.split(/[/?#]/)[1] === "aceptar-invitacion" ||
+          (!portals.length && isCommunityIncidentPath(returnTo)) ||
           (portals.length ? portals.some((role) => returnTo.split(/[/?#]/)[1] === roleHome[role].slice(1))
             : returnTo.split(/[/?#]/)[1] === "ciudadano")) ? returnTo : portals.length > 1 ? paths.portals : roleHome[portals[0] ?? 'citizen'], { replace: true })
         return
@@ -76,7 +78,7 @@ export function Auth({ mode }: { mode: AuthMode }) {
       }
       if (mode === 'verify') {
         await publicPost('verify-email',{email:email.trim(),code})
-        navigate(paths.login,{replace:true,state:{email:email.trim(),message:'Correo verificado. Ya puedes iniciar sesión.'}})
+        navigate(paths.login,{replace:true,state:{email:email.trim(),message:'Correo verificado. Ya puedes iniciar sesión.',returnTo:communityReturn}})
         return
       }
       await publicPost('reset-password',{email:email.trim(),code,newPassword:password})
@@ -104,8 +106,8 @@ export function Auth({ mode }: { mode: AuthMode }) {
   {registrationReceived ? <>
     <p className="account-success" role="status">Si podemos procesar la solicitud, recibirás un código de verificación.</p>
     <p className="auth-switch">Correo indicado: <strong style={{overflowWrap:'anywhere'}}>{submittedEmail}</strong></p>
-    <Button type="button" onClick={()=>navigate('/verificar-correo',{state:{email:submittedEmail}})}>Introducir código de verificación</Button>
-    <Button type="button" variant="secondary" onClick={()=>navigate(paths.login,{state:{email:submittedEmail}})}>Iniciar sesión</Button>
+    <Button type="button" onClick={()=>navigate('/verificar-correo',{state:{email:submittedEmail,returnTo:communityReturn}})}>Introducir código de verificación</Button>
+    <Button type="button" variant="secondary" onClick={()=>navigate(paths.login,{state:{email:submittedEmail,returnTo:communityReturn}})}>Iniciar sesión</Button>
     <p className="auth-switch"><Link to={paths.recovery} state={{email:submittedEmail}}>Recuperar contraseña</Link></p>
     <p className="auth-switch">Si ya solicitaste un código y no lo recibiste, puedes reenviarlo desde la pantalla de verificación.</p>
     <Button type="button" variant="secondary" onClick={()=>{setSubmittedEmail(null);setEmail('');setError('');setMessage('');setAttempted(undefined)}}>Usar otro correo</Button>
@@ -139,10 +141,10 @@ export function Auth({ mode }: { mode: AuthMode }) {
   {mode==='verify'&&<Button type="button" variant="secondary" disabled={busy} onClick={()=>void resend()}>
     {busy && attempted === 'resend' ? 'Solicitando código…' : 'Reenviar código'}
   </Button>}
-  {mode==='login'&&<><p className="auth-switch">¿No tienes cuenta? <Link to={paths.register}>Regístrate</Link></p><p className="auth-switch"><Link to="/verificar-correo" state={{email:email.trim()}}>Verificar mi correo</Link></p></>}
-  {mode==='register'&&<><p className="auth-switch">¿Ya tienes una cuenta? <Link to={paths.login} state={{email:email.trim()}}>Inicia sesión</Link> o <Link to={paths.recovery} state={{email:email.trim()}}>recupera tu contraseña</Link>.</p><p className="auth-switch"><Link to="/verificar-correo" state={{email:email.trim()}}>¿Tu cuenta está pendiente de verificar?</Link></p></>}
-  {mode==='verify'&&<p className="auth-switch">¿Ya tienes una cuenta verificada? <Link to={paths.login} state={{email:email.trim()}}>Inicia sesión</Link> o <Link to={paths.recovery} state={{email:email.trim()}}>recupera tu contraseña</Link>. Si tu cuenta está pendiente y no recibiste el código, usa Reenviar código.</p>}
+  {mode==='login'&&<><p className="auth-switch">¿No tienes cuenta? <Link to={paths.register} state={{returnTo:communityReturn}}>Regístrate</Link></p><p className="auth-switch"><Link to="/verificar-correo" state={{email:email.trim(),returnTo:communityReturn}}>Verificar mi correo</Link></p></>}
+  {mode==='register'&&<><p className="auth-switch">¿Ya tienes una cuenta? <Link to={paths.login} state={{email:email.trim(),returnTo:communityReturn}}>Inicia sesión</Link> o <Link to={paths.recovery} state={{email:email.trim()}}>recupera tu contraseña</Link>.</p><p className="auth-switch"><Link to="/verificar-correo" state={{email:email.trim(),returnTo:communityReturn}}>¿Tu cuenta está pendiente de verificar?</Link></p></>}
+  {mode==='verify'&&<p className="auth-switch">¿Ya tienes una cuenta verificada? <Link to={paths.login} state={{email:email.trim(),returnTo:communityReturn}}>Inicia sesión</Link> o <Link to={paths.recovery} state={{email:email.trim()}}>recupera tu contraseña</Link>. Si tu cuenta está pendiente y no recibiste el código, usa Reenviar código.</p>}
   {mode==='recovery'&&<p className="auth-switch">¿Ya recibiste el código? <Link to="/restablecer-contrasena" state={{email:email.trim()}}>Restablecer contraseña</Link></p>}
   {mode==='reset'&&<p className="auth-switch"><Link to={paths.recovery} state={{email:email.trim()}}>Solicitar un nuevo código</Link></p>}
-  {mode!=='login'&&mode!=='register'&&mode!=='verify'&&<p className="auth-switch"><Link to={paths.login} state={{email:email.trim()}}>Volver a iniciar sesión</Link></p>}</>}</form></div></div>
+  {mode!=='login'&&mode!=='register'&&mode!=='verify'&&<p className="auth-switch"><Link to={paths.login} state={{email:email.trim(),returnTo:communityReturn}}>Volver a iniciar sesión</Link></p>}</>}</form></div></div>
 }

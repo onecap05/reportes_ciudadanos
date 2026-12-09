@@ -23,6 +23,7 @@ public static class InfrastructureModule
         services.AddScoped<IReportRepository, ReportRepository>();
         services.AddScoped<IReportSubmissionStore, ReportSubmissionStore>();
         services.AddScoped<IWorkflowStore, WorkflowStore>();
+        services.AddScoped<ICrewStore, CrewStore>();
         services.AddScoped<IIncidentPriorityStore, IncidentPriorityStore>();
         services.AddScoped<IRouteOrderReader, RouteOrderReader>();
         services.AddScoped<IRouteItineraries, RouteItineraryStore>();

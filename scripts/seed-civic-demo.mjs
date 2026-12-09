@@ -247,7 +247,14 @@ async function advance(call, fixture, report, entry, tokens, actors, batch, pers
   }
   if (order.status === 'Assigned') await change('start')
   if (order.status === 'InProgress' && order.progress < 45) await change('progress', { progress: 45 })
-  if (target === 'Resolved' && order.status === 'InProgress') await change('complete')
+  if (target === 'Resolved' && order.status === 'InProgress') {
+    if (order.resolutionPhotoRevision !== order.revision) {
+      const form = new FormData()
+      form.set('file', new Blob([readFileSync(new URL('civic-demo-card.png', import.meta.url))], { type: 'image/png' }), 'DEMO-reparacion.png')
+      await post(call, path + '/resolution-photo?revision=' + order.revision, workerToken, form, [200])
+    }
+    await change('complete')
+  }
   state = await get(call, incident, managerToken)
   if (target === 'Resolved' && state.status === 'InProgress' && order.status === 'Completed') {
     state = (await post(call, incident + '/status', managerToken, { status: 'Resolved', revision: state.revision, observation })).data

@@ -14,6 +14,7 @@ const planId = 'plan-xalapa'
 const fixtureOrders = new Map()
 const receipts = new Map()
 const workRequests = []
+const repairPhotos = []
 const time = '2026-12-08T08:00:00Z'
 const publicIncidentId = '6bdd34cc-0071-4a56-a000-6dc3a5397c71'
 const resolvedReport = {
@@ -56,6 +57,7 @@ const server = createServer(async (req, res) => {
   if (path === '/api/identity/me') return json({ id: owner, emailVerified: true, name: 'Cuenta', surname: 'Prueba', municipalRoles: workerRoles() })
   if (path === '/api/identity/municipalities/' + municipality + '/access') return workerRoles().length
     ? json({ municipalityId: municipality, roles: workerRoles() }) : json({}, 403)
+  if (path === '/api/incidents/worker/municipalities/' + municipality + '/crews') return json([])
   if (path.startsWith('/api/incidents/worker/municipalities/')) {
     const [, scope, resource, id, action] = /municipalities\/([^/]+)\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?/.exec(path)
     if (scope !== municipality || !workerRoles().length) return json({}, 403)
@@ -81,11 +83,21 @@ const server = createServer(async (req, res) => {
       status: order.status, latitude: 19.54, longitude: -96.92, createdAt: time, updatedAt: time, revision: 1 },
       problem: { description: 'Bache con indicaciones para atención', address: { street: 'Calle de prueba' } },
       latestObservation: 'Revisar acceso de peatones' })
+    if (action === 'resolution-photo') {
+      const revision = Number(new URL(req.url, 'http://localhost').searchParams.get('revision'))
+      const file = /filename="([^"]+)"/.exec((await body()).toString('latin1'))?.[1]
+      if (revision !== order.revision || order.status !== 'InProgress' || !file) return json({}, 409)
+      repairPhotos.push({ id, revision, file })
+      order.resolutionPhotoId = 'repair-photo'
+      order.resolutionPhotoRevision = revision
+      return json(order)
+    }
     const input = JSON.parse(await body())
     const operation = req.headers['idempotency-key']
     workRequests.push({ operation, id, action, input })
     if (receipts.has(operation)) return json(order)
     if (order.revision !== input.revision || order.status === 'Cancelled') return json({ title: 'Revisión distinta' }, 409)
+    if (action === 'complete' && order.resolutionPhotoRevision !== input.revision) return json({ title: 'Falta la foto.' }, 409)
     order.status = action === 'complete' ? 'Completed' : 'InProgress'
     order.progress = action === 'complete' ? 100 : action === 'progress' ? input.progress : order.progress
     order.revision++
@@ -123,7 +135,7 @@ const server = createServer(async (req, res) => {
   if (path.startsWith('/api/community/incidents/') && path.endsWith('/confirmations')) confirmed = true
   if (path.startsWith('/api/community/incidents/') && (path.endsWith('/summary') || path.endsWith('/confirmations'))) {
     return json({ incidentId: publicIncidentId, isOpen: true, isAuthor: false, confirmedByMe: confirmed,
-      confirmations: confirmed ? 4 : 3, priority: 'medium' })
+      confirmations: confirmed ? 4 : 3, priority: 'medium', revision: confirmed ? 2 : 1 })
   }
   if (path === '/api/incidents/reports' && req.method === 'POST') {
     const input = JSON.parse(await body())
@@ -509,10 +521,8 @@ try {
     })`)
     await navigate('/cuadrilla')
     await until(() => run('!!navigator.serviceWorker.controller'), 'Service Worker instalado')
-    await until(() => has('Trabajo sin conexión'), 'Panel de trabajo sin conexión')
-    await run('document.querySelector("details.civic-brief summary").click()')
-    await click('Guardar mis trabajos para usar sin conexión')
-    await until(() => has('quedaron guardados'), 'Descarga confirmada por IndexedDB')
+    await click('Guardar trabajos para usar sin internet')
+    await until(() => has('Copia guardada. Abre los trabajos descargados'), 'Descarga confirmada por IndexedDB')
     assert.ok(await run('!!document.querySelector(".app.dark")'))
     await run(`(() => {
       const put = IDBObjectStore.prototype.put
@@ -522,7 +532,7 @@ try {
         return put.apply(this, args)
       }
     })()`)
-    await click('Guardar mis trabajos para usar sin conexión')
+    await click('Actualizar copia de trabajos')
     await until(() => has('No hay espacio suficiente'), 'Una descarga sin espacio conserva la copia anterior')
     await run('window.restoreWorkerPut()')
     assert.equal(await run(`new Promise((resolve, reject) => {
@@ -538,31 +548,42 @@ try {
     await until(() => run('!navigator.onLine'), 'Chrome sin conexión')
     await navigate('/cuadrilla/ruta')
     await until(() => has('Próxima parada según la copia: 1'), 'Itinerario y próxima parada sin conexión')
-    assert.ok(await has('El mapa necesita conexión'))
+    assert.ok(await has('El mapa necesita internet'))
     assert.equal(await run('!!document.querySelector("canvas")'), false)
     await navigate('/cuadrilla/ordenes/desconocida')
     await until(() => has('Esta orden no está disponible'), 'Orden sin descarga')
     await navigate('/cuadrilla/ordenes/order-active')
     await until(() => has('Calle de prueba'), 'Detalle offline')
     await fill('textarea', 'Inicio guardado fuera de línea', 'HTMLTextAreaElement')
-    await click('Preparar inicio')
-    await until(() => has('Cambio guardado en este dispositivo'), 'Inicio persistido')
+    await click('Guardar inicio en este dispositivo')
+    await until(() => has('1 cambio guardado en este dispositivo'), 'Inicio persistido')
     await fill('input[type=number]', '50')
     await fill('textarea', 'Avance guardado fuera de línea', 'HTMLTextAreaElement')
-    await click('Guardar avance local')
+    await click('Guardar avance en este dispositivo')
     await until(() => has('50 %'), 'Progreso proyectado')
     await run('window.confirm = () => true')
-    await click('Preparar finalización')
-    await until(() => has('100 %'), 'Finalización proyectada')
+    await run(`(async () => {
+      const canvas = document.createElement('canvas')
+      canvas.getContext('2d').fillRect(0, 0, 20, 20)
+      const blob = await new Promise(resolve => canvas.toBlob(resolve))
+      const transfer = new DataTransfer()
+      transfer.items.add(new File([blob], 'reparacion.png', { type: blob.type }))
+      const field = document.querySelector('input[type=file]')
+      field.files = transfer.files
+      field.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    await click('Guardar foto y finalización para enviar')
+    await until(() => has('Finalización preparada') && has('La foto también está guardada'), 'Finalización y fotografía en copia local')
     await navigate('/cuadrilla/ordenes/order-cancelled')
-    await click('Preparar inicio')
-    await until(() => has('Cambio guardado en este dispositivo'), 'Otra orden en cola')
+    await click('Guardar inicio en este dispositivo')
+    await until(() => has('1 cambio guardado en este dispositivo'), 'Otra orden en cola')
     await navigate('/cuadrilla/ordenes/order-reassigned')
-    await click('Preparar inicio')
-    await until(() => has('Cambio guardado en este dispositivo'), 'Orden que se reasignará en cola')
+    await click('Guardar inicio en este dispositivo')
+    await until(() => has('1 cambio guardado en este dispositivo'), 'Orden que se reasignará en cola')
     await navigate('/cuadrilla/cambios')
     await until(() => has('Avance guardado fuera de línea'), 'Cola persistida tras cambios de documento')
     assert.equal(workRequests.length, 0)
+    assert.equal(repairPhotos.length, 0)
 
     fixtureOrders.get('order-cancelled').revision = 2
     fixtureOrders.get('order-cancelled').status = 'Cancelled'
@@ -570,7 +591,7 @@ try {
     visiblePlan = false
     await network(false)
     await click('Comprobar sesión y conexión')
-    await until(() => has('Sincronizar cambios'), 'Portal en línea')
+    await until(() => has('Enviar cambios y fotos al municipio'), 'Portal en línea')
     await run(`new Promise(resolve => {
       const secondTab = window.open('about:blank', 'worker-second-tab')
       secondTab.navigator.locks.request('urbango-worker/test-worker/xalapa-test', () => new Promise(release => {
@@ -578,21 +599,22 @@ try {
         resolve()
       }))
     })`)
-    await click('Sincronizar cambios')
+    await click('Enviar cambios y fotos al municipio')
     await until(() => has('Otra pestaña está procesando'), 'Bloqueo real entre pestañas')
     assert.equal(workRequests.length, 0)
     await run('window.endWorkerLock()')
-    await click('Sincronizar cambios')
-    await until(() => has('Error recuperable') && has('Conflicto'), 'Respuesta perdida y cancelación detectadas')
+    await click('Enviar cambios y fotos al municipio')
+    await until(() => has('No se confirmó · vuelve a enviar') && has('La orden cambió · revisa antes de enviar'), 'Respuesta perdida y cancelación detectadas')
     assert.equal(workRequests.length, 1)
-    await click('Sincronizar cambios')
-    await until(() => has('3 actividades sincronizadas'), 'Tres actividades secuenciales recibidas')
+    await click('Enviar cambios y fotos al municipio')
+    await until(() => has('3 actividades confirmadas por el servidor'), 'Tres actividades secuenciales recibidas')
     assert.equal(receipts.size, 3)
     assert.equal(workRequests.length, 4)
     assert.deepEqual(workRequests[0], workRequests[1])
     assert.deepEqual(workRequests.filter(({ id }) => id === 'order-active').map(({ action, input }) => [action, input.revision]),
       [['start', 1], ['start', 1], ['progress', 2], ['complete', 3]])
     assert.equal(fixtureOrders.get('order-active').status, 'Completed')
+    assert.deepEqual(repairPhotos, [{ id: 'order-active', revision: 3, file: 'reparacion.png' }])
     assert.equal(fixtureOrders.get('order-cancelled').status, 'Cancelled')
     assert.ok(await has('La orden ya no está disponible'))
     await network(true)
@@ -602,15 +624,17 @@ try {
     await until(() => has('Esta orden no está disponible'), 'Se retiró la copia de la orden reasignada')
     await navigate('/cuadrilla/cambios')
     await run('window.confirm = () => true')
+    await until(() => has('Administrar almacenamiento de este dispositivo'), 'Controles de almacenamiento')
+    await run('document.querySelector(".offline-guide details summary").click()')
     await click('Eliminar copia local')
     await until(() => has('Se eliminó la copia'), 'Eliminación local confirmada')
     await network(false)
     allowWorker = false
     await navigate('/cuadrilla')
-    await until(() => has('Acceso no autorizado'), 'Permiso retirado')
+    await until(() => has('Esta cuenta no tiene acceso a esta sección'), 'Permiso retirado')
     owner = 'other-worker'
     await navigate('/cuadrilla')
-    await until(() => has('Acceso no autorizado'), 'Otra cuenta sin acceso a la copia')
+    await until(() => has('Esta cuenta no tiene acceso a esta sección'), 'Otra cuenta sin acceso a la copia')
     owner = ''
     await navigate('/cuadrilla/cambios')
     await until(() => run('location.pathname === "/iniciar-sesion"'), 'Sesión caducada requiere autenticación')

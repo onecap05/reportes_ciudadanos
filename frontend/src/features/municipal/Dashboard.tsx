@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Clock, Search, ClipboardList, Wrench, CheckCircle2 } from 'lucide-react'
 import { countOf, municipalIncidents, type CountByKey } from '../../services/incidents'
 import { categories, type Category } from "../../types/civic"
 import { QueryContent } from "../incidents/IncidentUi"
@@ -14,8 +15,8 @@ import { CommunityAlertsPanel } from './CommunityAlertsPanel'
 import './municipalDashboard.css'
 import './communityRanking.css'
 
-const stats = [['Pending', 'Pendientes'], ['InReview', 'En revisión'], ['Assigned', 'Asignados'],
-  ['InProgress', 'En proceso'], ['Resolved', 'Resueltos']] as const
+const stats = [['Pending', 'Pendientes', Clock], ['InReview', 'En revisión', Search], ['Assigned', 'Asignados', ClipboardList],
+  ['InProgress', 'En proceso', Wrench], ['Resolved', 'Resueltos', CheckCircle2]] as const
 
 function Counts({ items, label }: { items: CountByKey[]; label: (key: string) => string }) {
   const max = Math.max(1, ...items.map((item) => item.count))
@@ -25,25 +26,27 @@ function Counts({ items, label }: { items: CountByKey[]; label: (key: string) =>
 }
 
 export function Dashboard() {
-  const { id } = useMunicipalScope()
+  const { id, label } = useMunicipalScope()
   const [communityOpen, setCommunityOpen] = useState(false)
   const overview = useApiQuery(id, (signal) => municipalIncidents.overview(id, signal))
+  const staff = useApiQuery(id, signal => municipalIncidents.staff(id, signal))
   const ranking = useApiQuery(id, (signal) => community.ranking(id, signal))
   return <main className="admin-content municipal-dashboard">
-    <section className="card civic-brief">
-      <h2>Atención municipal</h2>
-      <div className="button-row"><Link className="btn primary" to={paths.incidents + '?status=Pending'}>Revisar pendientes</Link>
-        <Link className="btn secondary" to={paths.orders}>Consultar Órdenes</Link>
-        <Link className="btn secondary" to={paths.municipalRoutes}>Planificar ruta</Link></div>
+    <div className="guided-intro"><span className="guided-eyebrow">Panel municipal · {label}</span><h2>Organiza la atención de tu municipio</h2><p>Empieza por los problemas nuevos o prepara a tu personal si todavía no hay trabajadores.</p></div>
+    <section className="guided-task-grid" aria-label="Tareas principales">
+      <Link className="card guided-task" to={paths.incidents + '?status=Pending'}><Search aria-hidden="true"/><h3>Revisar problemas nuevos</h3><strong>{overview.state.status === 'success' ? countOf(overview.state.data.incidents,'Pending') + ' pendientes' : 'Consultar reportes'}</strong><p>Lee lo que sucedió y revisa fotos y ubicación.</p><span>Revisar reportes →</span></Link>
+      <Link className="card guided-task" to={paths.staff}><Wrench aria-hidden="true"/><h3>Preparar personal</h3><strong>{staff.state.status === 'success' ? staff.state.data.filter(member => member.role === 'worker' && !member.isSuspended).length + ' trabajadores habilitados' : 'Consultar personal'}</strong><p>Invita trabajadores y forma equipos de reparación.</p><span>Organizar personal →</span></Link>
+      <Link className="card guided-task" to={paths.orders}><ClipboardList aria-hidden="true"/><h3>Supervisar reparaciones</h3><strong>{overview.state.status === 'success' ? (countOf(overview.state.data.orders,'Assigned')+countOf(overview.state.data.orders,'InProgress')) + ' trabajos activos' : 'Consultar trabajos'}</strong><p>Consulta quién atiende cada problema y su avance.</p><span>Ver reparaciones →</span></Link>
     </section>
+    <div className="button-row"><Link className="btn secondary" to={paths.municipalMap}>Encontrar problemas en el mapa</Link><Link className="btn secondary" to={paths.zones}>Decidir qué atender primero</Link><Link className="btn secondary" to={paths.municipalRoutes}>Organizar recorridos</Link></div>
     <QueryContent query={overview} loading="Cargando indicadores del municipio…">{(data) => <>
-      <div className="stat-grid civic-metrics">{stats.map(([status, label]) => <Link className="stat-card" key={status}
-        to={paths.incidents + '?status=' + status}><span>{label}</span><strong>{countOf(data.incidents, status)}</strong></Link>)}</div>
+      <div className="stat-grid civic-metrics">{stats.map(([status, label, Icon]) => <Link className="stat-card" data-state={status} key={status}
+        to={paths.incidents + '?status=' + status}><Icon aria-hidden="true"/><strong>{countOf(data.incidents, status)}</strong><span>{label}</span></Link>)}</div>
       <section className="card civic-brief"><h2>Órdenes de trabajo</h2>
         <p><strong>{countOf(data.orders, 'Assigned') + countOf(data.orders, 'InProgress')}</strong> activas · <strong>{countOf(data.orders, 'Completed')}</strong> finalizadas</p>
       </section>
       <div className="admin-grid">
-        <section className="card civic-brief"><h2>Incidentes por día</h2><p>Últimos 30 días · UTC</p>
+        <section className="card civic-brief"><h2>Incidentes por día</h2><p>Últimos 30 días · fechas del registro (UTC)</p>
           <Counts items={data.daily.map(({ day, count }) => ({ key: day, count }))}
             label={(day) => new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(day.endsWith('Z') ? day : day + 'Z'))} />
         </section>
@@ -79,10 +82,10 @@ function CommunityRankingRow({ row, rank }: { row: CommunitySummary; rank: numbe
   const report = query.state.status === 'success' ? query.state.data.items[0] : undefined
   const tone = row.priority === 'high' ? 'orange' : row.priority === 'medium' ? 'blue' : 'gray'
   return <article className="community-ranking-row">
-    <div><strong>{rank}. {report?.folio ?? 'Incidente comunitario'}</strong>
-      <p>{report?.title ?? (query.state.status === 'loading' ? 'Consultando reporte…' : 'Ficha del reporte no disponible')}</p>
+    <div><strong>{rank}. {report?.title ?? (query.state.status === 'loading' ? 'Consultando reporte…' : 'Incidente comunitario')}</strong>
+      {report && <p className="folio-secondary">{report.folio}</p>}
     </div>
-    <div><Badge tone={tone}>{communityPriorityLabel(row.priority)}</Badge><p>{row.confirmations} {row.confirmations === 1 ? 'confirmación' : 'confirmaciones'}</p></div>
+    <div><Badge tone={tone}>{communityPriorityLabel(row.priority)}</Badge>{row.confirmations > 0 && <p>{row.confirmations} {row.confirmations === 1 ? 'confirmación' : 'confirmaciones'}</p>}</div>
     {report && <Link className="btn secondary" to={paths.review(row.incidentId)}>Ver incidente</Link>}
   </article>
 }

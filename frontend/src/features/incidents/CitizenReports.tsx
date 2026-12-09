@@ -136,6 +136,8 @@ export function CitizenReportDetail() {
 }
 
 function ReportSheet({ report }: { report: CitizenReport }) {
+  const [shareStatus, setShareStatus] = useState('')
+  const shareUrl = new URL(paths.incident(report.incidentId), window.location.origin).href
   const catalog = useApiQuery('citizen-report-municipalities', geospatial.municipalities)
   const municipality = catalog.state.status === 'success'
     ? catalog.state.data.find(({ id }) => id === report.municipalityId)?.name : undefined
@@ -178,7 +180,7 @@ function ReportSheet({ report }: { report: CitizenReport }) {
       <h2>Participación comunitaria</h2>
       <p>Las confirmaciones indican cuántos vecinos reportan haber observado el mismo problema.</p>
       <CommunityPanel id={report.incidentId} reportAuthor />
-      <Link className="text-action" to={paths.incident(report.incidentId)}>Ver incidente en la comunidad <ArrowRight size={16} /></Link>
+      <div className="guided-next"><div><strong>Invita a otros vecinos a confirmar</strong><p>Comparte este enlace con alguien que haya visto el mismo problema. Podrá confirmar con su propia cuenta, incluso antes de que el incidente aparezca en el mapa. El enlace no concede acceso a tu reporte privado.</p><label>Enlace de participación<input readOnly value={shareUrl} onFocus={event => event.currentTarget.select()} /></label><div className="button-row"><button type="button" className="btn primary" onClick={async () => { try { await navigator.clipboard.writeText(shareUrl); setShareStatus('Enlace copiado. Compártelo con otro vecino.') } catch { setShareStatus('Selecciona y copia el enlace del campo anterior.') } }}>Copiar enlace para confirmar</button><Link className="btn secondary" to={paths.incident(report.incidentId)}>Abrir página de confirmación</Link></div><p role="status">{shareStatus}</p></div></div>
     </aside>
   </article>
 }

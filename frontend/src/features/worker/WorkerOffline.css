@@ -20,3 +20,13 @@
   padding-block: .75rem;
   border-top: 1px solid var(--border);
 }
+
+.offline-guide { margin-block: 1rem; }
+.offline-guide h2 { margin: 0 0 .35rem; }
+.offline-steps { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .75rem; list-style: none; padding: 0; margin: 1rem 0; }
+.offline-steps li { border: 1px solid var(--border); border-radius: .75rem; padding: .8rem; display: grid; gap: .35rem; }
+.offline-steps span { font-size: .9rem; }
+.offline-next { border: 1px solid var(--border); border-radius: .75rem; padding: .85rem; margin-block: .75rem; }
+.offline-next p { margin: .25rem 0 0; }
+.offline-activity-status { font-weight: 600; }
+@media (max-width: 650px) { .offline-steps { grid-template-columns: 1fr; } .offline-guide .button-row > .btn { width: 100%; } }

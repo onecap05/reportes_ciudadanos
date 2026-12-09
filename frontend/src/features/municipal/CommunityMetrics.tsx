@@ -32,7 +32,7 @@ export function CommunityMetrics({ municipalityId }: { municipalityId: string })
       const max = Math.max(1, ...m.daily.map(d => d.confirmations))
       const cards = [
         [m.confirmations, 'Confirmaciones del periodo'],
-        [m.participants, 'Ciudadanos participantes'],
+        [m.participants, 'Personas que confirmaron problemas'],
         [m.openIncidents, 'Incidentes abiertos actualmente'],
         [m.closedIncidents, 'Incidentes cerrados actualmente'],
       ] as const

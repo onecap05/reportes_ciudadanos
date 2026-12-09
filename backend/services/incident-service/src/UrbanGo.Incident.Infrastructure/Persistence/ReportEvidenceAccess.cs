@@ -81,8 +81,8 @@ public sealed class ReportEvidenceAccess(IncidentDbContext db, IEvidenceObjectSt
             .Where(row => row.Id == municipal.IncidentId && row.MunicipalityId == municipal.MunicipalityId
                 && row.Reports.Any(report => report.Id == municipal.ReportId))
             .Select(row => (Guid?)row.Id).SingleOrDefaultAsync(ct),
-        EvidenceTarget.Worker worker => await db.WorkOrders.AsNoTracking()
-            .Where(row => row.Id == worker.OrderId && row.MunicipalityId == worker.MunicipalityId && row.WorkerId == worker.WorkerId)
+        EvidenceTarget.Worker worker => await WorkflowStore.ScopedOrders(db, new(worker.MunicipalityId, worker.WorkerId)).AsNoTracking()
+            .Where(row => row.Id == worker.OrderId)
             .Select(row => (Guid?)row.IncidentId).SingleOrDefaultAsync(ct),
         _ => null
     };

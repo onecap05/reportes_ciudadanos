@@ -3,6 +3,7 @@ import { Link, Outlet, useLocation } from 'react-router-dom'
 import { LocalMunicipalScope, RequireRole } from '../../app/access'
 import { useNetworkHint } from '../../app/pwa'
 import { useApiQuery } from '../../app/useApiQuery'
+import { paths } from '../../app/routes'
 import { Button, Empty, ErrorMessage } from '../../components/ui'
 import { ScopeSelect } from '../../layouts/PortalLayouts'
 import { closeOfflineReports, offlineOwnerKey, offlineReportOwner, restoreSession, useAccount } from '../../services/connectedAccount'
@@ -74,7 +75,7 @@ function OfflineWorkerAccount() {
   }, [])
   return <>
     <div className="page-shell button-row">
-      <Button onClick={() => void restoreSession()}>Comprobar sesión y conexión</Button>
+      <Button onClick={() => void restoreSession()}>Comprobar sesión y conexión</Button><p>Si volviste a tener internet, recupera tu sesión para enviar los cambios guardados.</p>
       {owner && owner === initial && <Button variant="secondary" onClick={() => { closeOfflineReports(); setOwner('') }}>
         Cerrar acceso local
       </Button>}
@@ -101,9 +102,9 @@ function OfflineScopes({ owner, authorized }: { owner: string; authorized?: stri
   return <LocalWorker.Provider value={owner}>
     <LocalMunicipalScope value={{ ...current, options, select }}>
       <div className="page-shell button-row">
-        <span role="status">{connected ? 'Consultando copia local' : 'Sin conexión'}</span>
+        <span role="status">{connected ? 'Copia local · la red está disponible' : 'Sin internet · estás usando la copia guardada'}</span>
         <ScopeSelect />
-        {new URLSearchParams(search).has('copia') && <Link to={pathname}>Volver a la consulta en línea</Link>}
+        {new URLSearchParams(search).has('copia') && connected && <><Link to={pathname}>Volver a la consulta en línea</Link><Link className="btn secondary" to={paths.workerChanges}>Ir a enviar cambios al municipio</Link></>}
       </div>
       <Outlet key={current.id} />
     </LocalMunicipalScope>

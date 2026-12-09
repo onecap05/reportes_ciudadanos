@@ -1,0 +1,10 @@
+/* Keep the existing portal layout and themes; emphasize tasks and next actions. */
+.admin-coverage-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.admin-coverage > p, .admin-invitation-next { margin: 0; line-height: 1.5; }
+.admin-coverage > .btn { justify-self: start; }
+.admin-invitation-help { border: 1px solid var(--border); border-radius: .65rem; padding: .9rem; }
+.admin-invitation-help summary { font-weight: 650; cursor: pointer; }
+.admin-invitation-help ol { padding-inline-start: 1.5rem; display: grid; gap: .35rem; }
+.admin-invitation-help p { color: var(--muted); line-height: 1.5; }
+.admin-invitation-next { margin-block: .4rem; max-width: 26rem; }
+.system-admin-section td small { color: var(--muted); }

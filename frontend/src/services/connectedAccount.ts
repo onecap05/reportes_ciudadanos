@@ -146,7 +146,7 @@ async function send<T>(
 ): Promise<T> {
   const multipart = data instanceof FormData
   const headers: Record<string, string> = {
-    Accept: options?.response === 'blob' ? 'image/jpeg, image/png, image/webp, application/problem+json' : 'application/json',
+    Accept: options?.response === 'blob' ? 'image/jpeg, image/png, image/webp, video/mp4, video/webm, application/problem+json' : 'application/json',
     ...(path.startsWith('/identity/browser/') ? { 'X-UrbanGo-Browser': '1' } : {}),
     ...(data === undefined || multipart ? {} : { 'Content-Type': 'application/json' }),
     ...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),

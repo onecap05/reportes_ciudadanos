@@ -8,12 +8,12 @@ import { useApiQuery } from '../../app/useApiQuery'
 import { Button, Empty, ErrorMessage, errorText } from '../../components/ui'
 import { ApiError, useAccount } from '../../services/connectedAccount'
 import { addressLine, workerIncidents, type OrderDetails, type OrderStatus, type WorkOrder, type WorkUpdate } from '../../services/incidents'
-import { routing } from '../../services/routing'
+import { navigationUrl, routing } from '../../services/routing'
 import { enqueueWork, projectedOrder, type WorkEdit } from '../../services/workerOfflineStore'
 import { ScopeSelect } from '../../layouts/PortalLayouts'
 import { categories } from '../../types/civic'
 import { IncidentDate, PageControls, EvidenceList, QueryContent, StatusBadge } from '../incidents/IncidentUi'
-import { ActivityList, OrderBadge, OrderFacts } from '../incidents/OrderUi'
+import { ActivityList, OrderBadge, OrderFacts, ResolutionPhoto } from '../incidents/OrderUi'
 import { WorkCopyTools } from './WorkerChanges'
 import { useLocalWorker, useWorkerCopy, useWorkPath } from './WorkerOfflineAccess'
 
@@ -47,6 +47,7 @@ function LiveWorkerHome({ history }: { history: boolean }) {
   const query = useApiQuery(key + ':' + offset, (signal) => workerIncidents.list(municipality, history, offset, signal))
   const counts = useApiQuery(key, (signal) => Promise.all(metrics.map(([, , status]) => countOrders(municipality, status, signal))))
   const online = useNetworkHint()
+  const teams = useApiQuery(history ? '' : municipality, signal => workerIncidents.crews(municipality, signal))
   const next = useApiQuery(history ? '' : key, async (signal) => {
     const list = await routing.list(municipality, 0, true, signal)
     const latest = list.items[0]
@@ -60,16 +61,17 @@ function LiveWorkerHome({ history }: { history: boolean }) {
   return <main>
     <div className="worker-greeting">
       <small>CUADRILLAS</small>
-      <h1>{history ? 'Historial de trabajos' : `Hola, ${user?.name ?? ''}`}</h1>
+      <h1>{history ? 'Historial de trabajos' : 'Mis trabajos'}</h1>
       <ScopeSelect />
     </div>
     {!history && <section className="civic-brief card">
-      <h2>Tu jornada</h2><p role="status">{online ? 'En línea' : 'Sin conexión'}</p>
+      <h2>Tu jornada</h2><p>Abre una orden para ver el problema, llegar al lugar y registrar el avance.</p><p role="status">{online ? 'En línea' : 'Sin conexión'}</p>
       {next.state.status === 'success' && (next.state.data
         ? <Link to={paths.job(next.state.data.orderId)}>Ver trabajo de la próxima parada · {next.state.data.sequence}</Link>
         : <p>No hay una próxima parada publicada.</p>)}
-      <div><Link className="btn primary" to={paths.workerRoutes}>Abrir mi ruta</Link></div>
+      <div className="button-row">{next.state.status === 'success' && next.state.data ? <Link className="btn primary" to={paths.job(next.state.data.orderId)}>Abrir próximo trabajo</Link> : query.state.status === 'success' && query.state.data.items.length > 0 ? <Link className="btn primary" to={paths.job(query.state.data.items[0].id)}>Abrir primer trabajo</Link> : null}<Link className="btn secondary" to={paths.workerRoutes}>Consultar recorrido</Link></div>
     </section>}
+    {!history && <QueryContent query={teams} loading="Consultando tu equipo…">{rows => rows.length > 0 ? <section className="card civic-brief"><h2>Mis cuadrillas</h2>{rows.map(team => <p key={team.id}><strong>{team.name}</strong> · {team.memberCount} integrantes{team.leaderId === user?.id ? ' · Eres responsable' : ''}</p>)}</section> : <p>No perteneces a una cuadrilla. Puedes recibir trabajos individuales.</p>}</QueryContent>}
     <QueryContent query={counts} loading="Cargando resumen de trabajos…">
       {(values) => <div className="worker-summary">
         {metrics.map(([Icon, label], index) => <div key={label}>
@@ -87,7 +89,7 @@ function LiveWorkerHome({ history }: { history: boolean }) {
         <PageControls offset={offset} next={page.nextOffset} move={setOffset} />
       </>}</QueryContent>
     </section>
-    {!history && <details className="card civic-brief"><summary>Trabajo sin conexión</summary><WorkCopyTools /></details>}
+    {!history && <WorkCopyTools />}
   </main>
 }
 
@@ -102,11 +104,15 @@ function LocalWorkerHome({ owner, history }: { owner: string; history: boolean }
     <section className="card worker-copy">
       <ErrorMessage error={snapshot?.error || ''} />
       {!snapshot && <Empty>Abriendo trabajos descargados…</Empty>}
-      {snapshot?.data && (orders?.length ? <ul className="worker-offline-list">{orders.map(({ order, incident }) => <li key={order.id}>
-        <strong>{categories[incident.categoryCode]}</strong>
-        <p><OrderBadge status={order.status} /> · {order.progress} % · <IncidentDate value={order.updatedAt} /></p>
-        <Link to={workPath(paths.job(order.id))}>Ver trabajo {order.id.slice(0, 8)}</Link>
-      </li>)}</ul> : <Empty>{history ? 'La descarga incluye los trabajos activos y las órdenes con cambios guardados.'
+      {snapshot?.data && (orders?.length ? <ul className="worker-offline-list">{orders.map(({ order, incident }) => {
+        const pending = snapshot.data?.queue.filter(item => item.orderId === order.id && item.status !== 'synced') ?? []
+        return <li key={order.id}>
+          <strong>{incident.report?.title ?? categories[incident.categoryCode]}</strong>
+          <p>Último estado confirmado: <OrderBadge status={order.status} /> · {order.progress} % · <IncidentDate value={order.updatedAt} /></p>
+          {pending.length > 0 && <p role="status">{pending.length} cambios pendientes de envío{pending.some(item => item.photo) ? ' · foto guardada aquí' : ''}.</p>}
+          <Link className="btn secondary" to={workPath(paths.job(order.id))}>Abrir trabajo descargado</Link>
+        </li>
+      })}</ul> : <Empty>{history ? 'La descarga incluye los trabajos activos y las órdenes con cambios guardados.'
         : 'No hay trabajos activos en esta copia local.'}</Empty>)}
     </section>
   </main>
@@ -124,11 +130,12 @@ function LiveWorkerOrder() {
   const { id = '' } = useParams()
   const { state } = useLocation()
   const fromHistory = (state as { fromHistory?: boolean } | null)?.fromHistory === true
+  const fromNotice = (state as { fromNotice?: boolean } | null)?.fromNotice === true
   const key = municipality + '/' + id
   const query = useApiQuery(key, (signal) => workerIncidents.order(municipality, id, signal))
   return <main className="worker-order">
     <div className="button-row">
-      <Link to={fromHistory ? paths.history : paths.worker}>{fromHistory ? 'Volver al historial' : 'Volver a mis trabajos'}</Link>
+      <Link to={fromNotice ? paths.workerNotes : fromHistory ? paths.history : paths.worker}>{fromNotice ? 'Volver a notificaciones' : fromHistory ? 'Volver al historial' : 'Volver a mis trabajos'}</Link>
     </div>
     <h1>Detalle del trabajo</h1>
     <QueryContent query={query} loading="Cargando orden…">{(details) => <>
@@ -143,6 +150,7 @@ function LiveWorkerOrder() {
         <ActivityList scope={key + ':' + details.order.revision} load={(offset, signal) =>
           workerIncidents.activity(municipality, id, offset, signal)} />
       </div>
+      <ResolutionPhoto order={details.order} load={signal => workerIncidents.resolutionPhoto(municipality, id, signal)} />
       <WorkerPhotos key={key} municipality={municipality} id={id} />
     </>}</QueryContent>
   </main>
@@ -153,13 +161,15 @@ function WorkDetails({ details: { incident, order, problem, latestObservation } 
   const addressText = address && [[address.street, address.exteriorNumber].filter(Boolean).join(' '),
     address.neighborhood, address.postalCode, address.municipality, address.state].filter(Boolean).join(', ')
   return <>
-    <h2>{categories[incident.categoryCode]}</h2>
+    <h2>{incident.report?.title ?? categories[incident.categoryCode]}</h2>
+    <p className="folio-secondary">{incident.report?.folio} · {categories[incident.categoryCode]}</p>
     {problem?.description && <p>{problem.description}</p>}
     {addressText && <p>{addressText}</p>}
     {address?.reference && <p>Referencia: {address.reference}</p>}
-    <p>Ubicación: {incident.latitude}, {incident.longitude}</p>
+    {!addressText && <p>Ubicación seleccionada en el mapa</p>}
+    {navigationUrl(incident) && <a className="btn secondary" href={navigationUrl(incident)} target="_blank" rel="noopener noreferrer">Cómo llegar</a>}
     <OrderFacts order={order} />
-    <p>Última actualización <IncidentDate value={order.updatedAt} /> · Revisión {order.revision}</p>
+    <p>Última actualización <IncidentDate value={order.updatedAt} /></p>
     {latestObservation && <p>Última observación: {latestObservation}</p>}
     <p>Estado del incidente: <StatusBadge status={incident.status} /></p>
   </>
@@ -176,16 +186,16 @@ function LocalWorkerOrder({ owner }: { owner: string }) {
   return <main className="worker-order">
     <Link to={workPath(paths.worker)}>Volver a mis trabajos</Link>
     <h1>Detalle del trabajo</h1>
-    <p role="status">Mostrando la última copia guardada.</p>
+    <div className="guided-next" role="status"><div><strong>Estás trabajando en una copia local</strong><p>Guarda tus avances y la foto aquí. El municipio no los recibirá hasta que los envíes desde Cambios pendientes.</p><Link to={workPath(paths.workerChanges)}>Revisar cambios y fotos pendientes</Link></div></div>
     <ErrorMessage error={snapshot?.error || ''} />
     {!snapshot && <Empty>Abriendo orden descargada…</Empty>}
     {snapshot?.data && !details && <Empty>Esta orden no está disponible sin conexión.</Empty>}
     {details && projected && <section className="card profile-form">
       <WorkDetails details={details} />
       {pending.length > 0 && <div className="worker-copy">
-        <p role="status">Cambio guardado en este dispositivo. Pendiente de sincronización.</p>
+        <p role="status">{pending.length} {pending.length === 1 ? 'cambio guardado' : 'cambios guardados'} en este dispositivo. {pending.some(item => item.photo) ? 'La foto también está guardada. ' : ''}Todavía no se han confirmado en el servidor.</p>
         {projected.blocked ? <p>Revisa los cambios pendientes antes de preparar otra actividad para esta orden.</p>
-          : <p>Cambio preparado: <OrderBadge status={projected.order.status} /> · {projected.order.progress} %</p>}
+          : <p>{projected.order.status === 'Completed' ? 'Finalización preparada, aún sin confirmar por el servidor.' : <>Cambio preparado: <OrderBadge status={projected.order.status} /> · {projected.order.progress} %</>}</p>}
         <Link to={workPath(paths.workerChanges)}>Cambios pendientes</Link>
       </div>}
       {!projected.blocked && <WorkerActions key={projected.order.revision} municipality={municipality} order={projected.order}
@@ -198,6 +208,8 @@ function WorkerActions({ municipality, order, refresh, save }: {
   municipality: string; order: WorkOrder; refresh: () => void; save?: (edit: WorkEdit) => Promise<void>
 }) {
   const [observation, setObservation] = useState('')
+  const [photo, setPhoto] = useState<File>()
+  const hasPhoto = Boolean(order.resolutionPhotoId && order.resolutionPhotoRevision === order.revision)
   const [progress, setProgress] = useState(String(order.progress))
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<unknown>()
@@ -214,15 +226,19 @@ function WorkerActions({ municipality, order, refresh, save }: {
       setFailure(new Error('Introduce un avance entre el registrado y 99 %.'))
       return
     }
+    if (action === 'complete' && !photo && !hasPhoto) { setFailure(new Error('Adjunta una foto del trabajo terminado.')); return }
     if (action === 'complete' && !window.confirm(save ? '¿Guardar la finalización para sincronizarla más tarde?'
       : '¿Finalizar el trabajo y dejarlo listo para revisión municipal?')) return
     inFlight.current = true
     setBusy(true)
     setFailure(undefined)
     try {
-      if (save) await save({ action, observation: input.observation, progress: action === 'progress' ? percentage : undefined })
-      else await workerIncidents.update(municipality, order.id, action === 'progress'
-        ? { ...input, action, progress: percentage } : { ...input, action })
+      if (save) await save({ action, observation: input.observation, progress: action === 'progress' ? percentage : undefined, photo: action === 'complete' ? photo : undefined })
+      else {
+        if (action === 'complete' && photo) await workerIncidents.uploadResolution(municipality, order.id, order.revision, photo)
+        await workerIncidents.update(municipality, order.id, action === 'progress'
+          ? { ...input, action, progress: percentage } : { ...input, action })
+      }
       refresh()
     } catch (error) {
       setFailure(error instanceof DOMException && error.name === 'QuotaExceededError'
@@ -243,11 +259,17 @@ function WorkerActions({ municipality, order, refresh, save }: {
         onChange={(event) => setProgress(event.target.value)} />
     </label>}
     <label>Observación<textarea value={observation} maxLength={1000} onChange={(event) => setObservation(event.target.value)} /></label>
+    {working && <div className="guided-next"><div><strong>¿Terminaste la reparación?</strong><p>Adjunta una foto que muestre el resultado. {save ? 'Se guardará en este dispositivo hasta que puedas sincronizar.' : 'El municipio podrá comprobarla antes de resolver el incidente.'}</p>
+      {!hasPhoto && <label>Foto del trabajo terminado<input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={event => {
+        const file = event.target.files?.[0]
+        if (file && (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024 || file.size === 0)) { setFailure(new Error('Selecciona una foto JPEG, PNG o WebP de hasta 10 MB.')); setPhoto(undefined); return }
+        setPhoto(file); setFailure(undefined)
+      }}/></label>}{hasPhoto && <p>Ya existe una foto confirmada para esta revisión.</p>}{photo && <p>Foto seleccionada: {photo.name}</p>}</div></div>}
     <div className="button-row">
-      <Button type="submit" disabled={busy || changed}>{save ? working ? 'Guardar avance local' : 'Preparar inicio'
+      <Button type="submit" disabled={busy || changed}>{save ? working ? 'Guardar avance en este dispositivo' : 'Guardar inicio en este dispositivo'
         : working ? 'Guardar avance' : 'Iniciar trabajo'}</Button>
-      {working && <Button variant="secondary" disabled={busy || changed} onClick={() => void update('complete')}>
-        {save ? 'Preparar finalización' : 'Finalizar trabajo'}
+      {working && <Button variant="secondary" disabled={busy || changed || (!photo && !hasPhoto)} onClick={() => void update('complete')}>
+        {save ? 'Guardar foto y finalización para enviar' : 'Finalizar trabajo'}
       </Button>}
     </div>
     {busy && <p role="status">Guardando cambios…</p>}
@@ -273,9 +295,9 @@ function WorkCard({ municipality, order, history }: { municipality: string; orde
   const info = detail.state.status === 'success' ? detail.state.data : undefined
   const title = info?.incident.report?.title ?? (info ? categories[info.incident.categoryCode] : 'Orden de trabajo')
   return <article className="card civic-brief">
-    <OrderBadge status={order.status} /><h3>{title}</h3>
-    {info && <p>{addressLine(info.problem?.address) || 'Ubicación en el detalle del trabajo'}</p>}
+    <h3>{title}</h3><p className="folio-secondary">{info?.incident.report?.folio}</p><OrderBadge status={order.status} />
+    {info && <p>{addressLine(info.problem?.address ?? info.incident.report?.address) || 'Ubicación seleccionada en el mapa'}</p>}
     <p><IncidentDate value={order.assignedAt} /> · {order.progress} % de avance</p>
-    <Link className="btn secondary" to={paths.job(order.id)} state={{ fromHistory: history }}>Ver detalles</Link>
+    <Link className="btn secondary" to={paths.job(order.id)} state={{ fromHistory: history }}>Abrir trabajo</Link>
   </article>
 }

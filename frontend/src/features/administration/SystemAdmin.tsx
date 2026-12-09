@@ -8,11 +8,13 @@ import { PortalSwitch } from '../../layouts/PortalNavigation'
 import { authed, logout } from '../../services/connectedAccount'
 import { IncidentDate, PageControls, QueryContent } from '../incidents/IncidentUi'
 import { PersonnelInvitations, useAdministrativeAction, type Municipality } from './PersonnelInvitations'
+import { activeManagers, loadManagerPages, managerCoverage } from './managerCoverage'
 import './SystemAdmin.css'
+import './adminClarity.css'
 
 const root = '/identity/admin'
-const nav = [[paths.admin, 'Dashboard', LayoutDashboard], [paths.adminMunicipalities, 'Municipios', Building2],
-  [paths.adminManagers, 'Encargados municipales', Users], [paths.adminAudit, 'Auditoría', ClipboardList]] as const
+const nav = [[paths.admin, 'Inicio', LayoutDashboard], [paths.adminMunicipalities, 'Habilitar municipios', Building2],
+  [paths.adminManagers, 'Encargados y permisos', Users], [paths.adminAudit, 'Auditoría', ClipboardList]] as const
 type Catalog = { municipalities: Municipality[]; pending: { id: string; code: string; requestedAt: string }[] }
 type Dashboard = Catalog & { registered: number; active: number; inactive: number; managers: number; workers: number }
 type Manager = { userId: string; municipalityId: string; name: string; surname: string; email: string
@@ -20,13 +22,28 @@ type Manager = { userId: string; municipalityId: string; name: string; surname: 
 type Audit = { id: string; actorId?: string; action: string; resourceId?: string; municipalityId?: string
   occurredAt: string; result: string; correlationId: string }
 const auditActions: Record<string, string> = {
-  'system-admin.bootstrap': 'Aprovisionamiento de administrador general',
+  'system-admin.bootstrap': 'Activación de cuenta de administrador general',
   'municipality.incorporation-requested': 'Solicitud de incorporación territorial',
   'municipality.activate': 'Activación de municipio',
   'municipality.deactivate': 'Desactivación de municipio',
   'municipal.transfer-in': 'Traslado de encargado',
   'municipal.invitation-accept': 'Aceptación de invitación de encargado',
   'worker.invitation-accept': 'Aceptación de invitación de trabajador',
+  'municipal.suspend': 'Suspensión de encargado',
+  'municipal.resume': 'Reactivación de encargado',
+  'municipal.revoke': 'Revocación de encargado',
+  'municipal.transfer': 'Traslado de encargado (origen)',
+  'worker.suspend': 'Suspensión de trabajador',
+  'worker.resume': 'Reactivación de trabajador',
+  'worker.revoke': 'Revocación de trabajador',
+  'municipal.invitation': 'Envío de invitación de encargado',
+  'municipal.invitation-resend': 'Reenvío de invitación de encargado',
+  'municipal.invitation-delivery': 'Entrega de correo de encargado',
+  'worker.invitation': 'Envío de invitación de trabajador',
+  'worker.invitation-resend': 'Reenvío de invitación de trabajador',
+  'worker.invitation-delivery': 'Entrega de correo de trabajador',
+  'municipal.invitation-revoke': 'Cancelación de invitación de encargado',
+  'worker.invitation-revoke': 'Cancelación de invitación de trabajador',
 }
 
 function useCatalog() {
@@ -57,20 +74,53 @@ export function SystemAdminLayout() {
 }
 
 export function SystemDashboard() {
+  const [chosen, choose] = useState(() => new URLSearchParams(window.location.search).get('municipio') ?? '')
   const query = useApiQuery('system-dashboard', (signal) => authed<Dashboard>(root + '/dashboard', 'GET', undefined, signal))
-  return <main className="system-admin-main">
-    <h1>Dashboard general</h1>
-    <QueryContent query={query} loading="Cargando indicadores…">{(stats) => <>
-      <dl className="system-admin-metrics">{[
-        ['Municipios registrados', stats.registered], ['Municipios activos', stats.active],
-        ['Municipios inactivos', stats.inactive], ['Encargados activos', stats.managers], ['Trabajadores registrados', stats.workers],
-      ].map(([label, count]) => <div key={label} className="card"><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
-      <section className="card system-admin-section"><h2>Municipios</h2>
-        <MunicipalityTable municipalities={stats.municipalities} />
-        <p>El total global de incidentes y el estado operativo de los servicios todavía carecen de una fuente administrativa.</p>
-      </section>
+  return <main className="system-admin-main guided-home">
+    <div className="guided-intro"><span className="guided-eyebrow">Administración general</span><h1>¿Qué municipio quieres preparar?</h1><p>Habilita un municipio y designa a quien atenderá sus reportes. Todo desde esta pantalla.</p></div>
+    <QueryContent query={query} loading="Consultando los municipios disponibles…">{stats => <>
+      <MunicipalityWorkspace municipalities={stats.municipalities} refresh={query.retry} chosen={chosen} choose={choose} />
+      <details className="card system-admin-section"><summary>Ver estadísticas generales</summary><dl className="system-admin-metrics">{[
+        ['Municipios registrados', stats.registered], ['Municipios activos', stats.active], ['Municipios inactivos', stats.inactive], ['Encargados activos', stats.managers], ['Trabajadores registrados', stats.workers],
+      ].map(([label, count]) => <div key={label} className="card"><dt>{label}</dt><dd>{count}</dd></div>)}</dl></details>
     </>}</QueryContent>
   </main>
+}
+
+function MunicipalityWorkspace({ municipalities, refresh, chosen, choose }: { municipalities: Municipality[]; refresh: () => void; chosen: string; choose: (id: string) => void }) {
+  const [search, setSearch] = useState('')
+  const selected = municipalities.find(item => item.id === chosen)
+  const action = useAdministrativeAction(refresh)
+  const visible = municipalities.filter(item => item.name.toLocaleLowerCase('es-MX').includes(search.trim().toLocaleLowerCase('es-MX')))
+  const managers = useApiQuery('municipal-manager-coverage', signal => loadManagerPages(offset =>
+    authed<Manager[]>(root + '/managers?' + new URLSearchParams({ offset: String(offset) }), 'GET', undefined, signal)))
+  const knownManagers = managers.state.status === 'success' ? managers.state.data : undefined
+  const needsManager = municipalities.filter(item => managerCoverage(item, knownManagers) === 'missing')
+  return <><section className="card system-admin-section admin-coverage" aria-label="Municipios que necesitan encargado">
+    <h2>Municipios que necesitan encargado</h2>
+    <QueryContent query={managers} loading="Comprobando los encargados de cada municipio…" failureMessage={() => 'No pudimos consultar los encargados. No sabemos todavía qué municipios necesitan uno.'}>{() => needsManager.length ? <>
+      <p>{needsManager.length === 1 ? 'Hay 1 municipio habilitado sin encargado activo.' : `Hay ${needsManager.length} municipios habilitados sin encargado activo.`} Elige uno para consultar o enviar su invitación.</p>
+      <div className="admin-coverage-actions">{needsManager.map(item => <Button key={item.id} variant="secondary" onClick={() => { setSearch(''); choose(item.id) }}>{`Preparar ${item.name}`}</Button>)}</div>
+    </> : <p>{municipalities.some(item => item.isActive) ? 'Todos los municipios habilitados tienen al menos un encargado activo.' : 'Todavía no hay municipios habilitados. Elige uno en el listado inferior para empezar.'}</p>}</QueryContent>
+    <Button variant="secondary" onClick={managers.retry}>Actualizar estado de encargados</Button>
+  </section><div className="guided-admin-workspace">
+    <section className="card system-admin-section guided-choices"><h2>1. Elige el municipio</h2><label>Buscar por nombre<input placeholder="Ej. Xalapa" value={search} onChange={event => setSearch(event.target.value)} /></label>
+      {!municipalities.length ? <Empty>No hay municipios con cobertura cargada. Solicita la incorporación territorial desde Habilitar municipios.</Empty> : !visible.length ? <Empty>No encontramos ese nombre. Prueba otra búsqueda.</Empty> : visible.map(item => <button type="button" key={item.id} className="guided-choice" aria-pressed={chosen === item.id} onClick={() => choose(item.id)}><Building2 size={21} aria-hidden="true"/><span><strong>{item.name}</strong><small>{({ inactive: 'Primero necesita habilitación', unknown: 'Encargado: sin comprobar', missing: 'Necesita encargado', ready: 'Tiene encargado activo' })[managerCoverage(item, knownManagers)]}</small></span><Badge tone={item.isActive ? 'green' : 'gray'}>{item.isActive ? 'Activo' : 'Inactivo'}</Badge></button>)}
+    </section>
+    <div className="guided-steps">{!selected ? <section className="card system-admin-section guided-empty"><Building2 size={42} aria-hidden="true"/><h2>Selecciona un municipio para empezar</h2><p>Podrás ver qué le falta y realizar el siguiente paso aquí mismo.</p></section> : <>
+      <section className="card system-admin-section" aria-label="Habilitación del municipio"><div className="guided-step-heading"><span className="guided-number">2</span><div><h2>{selected.isActive ? `${selected.name} está habilitado` : `Habilitar ${selected.name}`}</h2><p>{selected.isActive ? 'Ya puede recibir reportes e incorporar personal.' : 'Permite que los ciudadanos reporten problemas y que el municipio organice reparaciones.'}</p></div></div>
+      {action.feedback}{selected.isActive ? <Badge tone="green">Paso completado</Badge> : <Button disabled={action.busy} onClick={() => void action.perform(async () => { await authed(`${root}/municipalities/${selected.id}/active`, 'PUT', {active:true}); return `${selected.name} quedó habilitado.` })}>{action.busy ? 'Habilitando…' : `Habilitar ${selected.name}`}</Button>}</section>
+      {selected.isActive ? <MunicipalityManagers key={selected.id} municipality={selected} managers={managers} /> : <section className="card system-admin-section"><h2>3. Designar encargado</h2><p>Este paso se abrirá al habilitar el municipio.</p></section>}
+    </>}</div>
+  </div></>
+}
+
+function MunicipalityManagers({ municipality, managers: query }: { municipality: Municipality; managers: ReturnType<typeof useApiQuery<Manager[]>> }) {
+  return <section className="guided-steps"><div className="card system-admin-section"><div className="guided-step-heading"><span className="guided-number">3</span><div><h2>Designar encargado de {municipality.name}</h2><p>Esta persona revisará reportes, invitará trabajadores y organizará reparaciones.</p></div></div>
+    <QueryContent query={query} loading="Comprobando quién tiene acceso…">{items => {const active=activeManagers(items, municipality.id); return active.length ? <><Badge tone="green">Ya tiene encargado activo</Badge><ul className="guided-names">{active.map(item => <li key={item.userId}>{item.name} {item.surname} · {item.email}</li>)}</ul><p>El encargado debe iniciar sesión con su propia cuenta para abrir el panel municipal.</p></> : <p>Este municipio no tiene encargado activo. Consulta las invitaciones de abajo; si ya hay una pendiente, espera a que la persona la acepte antes de enviar otra.</p>}}</QueryContent>
+    <div className="button-row"><Button variant="secondary" onClick={query.retry}>Comprobar aceptación</Button><Link className="btn secondary" to={paths.adminManagers + '?municipio=' + municipality.id}>Administrar permisos</Link></div></div>
+    <PersonnelInvitations municipalities={[municipality]} initialMunicipality={municipality.id}/>
+  </section>
 }
 
 function MunicipalityTable({ municipalities }: { municipalities: Municipality[] }) {
@@ -87,9 +137,8 @@ function MunicipalityTable({ municipalities }: { municipalities: Municipality[] 
 
 export function SystemMunicipalities() {
   const { id } = useParams()
+  const [chosen, choose] = useState('')
   const query = useCatalog()
-  const [search, setSearch] = useState('')
-  const [state, setState] = useState('')
   const [code, setCode] = useState('')
   const action = useAdministrativeAction(query.retry)
   function request(event: FormEvent) {
@@ -107,7 +156,7 @@ export function SystemMunicipalities() {
       const item = municipalities.find((entry) => entry.id === id)
       if (id) return item ? <section className="card system-admin-section">
         <Link to={paths.adminMunicipalities}>Volver a municipios</Link>
-        <h2>{item.name}</h2>
+        <h2>{item.name}</h2><p>{item.isActive ? 'Este municipio puede incorporar personal y recibir reportes.' : 'Habilita el municipio para que pueda recibir reportes e incorporar personal.'}</p>
         <MunicipalityTable municipalities={[item]} />
         <div className="button-row">
           <Link className="btn secondary" to={paths.adminManagers + '?municipio=' + item.id}>Consultar encargados</Link>
@@ -121,17 +170,8 @@ export function SystemMunicipalities() {
         </div>
       </section> : <Empty>No se encontró el municipio en Geospatial.</Empty>
       return <>
-        <section className="card system-admin-section">
-          <div className="system-admin-fields">
-            <label>Buscar municipio<input value={search} onChange={(event) => setSearch(event.target.value)} /></label>
-            <label>Estado<select value={state} onChange={(event) => setState(event.target.value)}>
-              <option value="">Todos</option><option value="active">Activos</option><option value="inactive">Inactivos</option>
-            </select></label>
-          </div>
-          <MunicipalityTable municipalities={municipalities.filter((entry) =>
-            (!state || entry.isActive === (state === 'active')) &&
-            `${entry.name} ${entry.stateCode}${entry.municipalityCode}`.toLocaleLowerCase('es-MX').includes(search.trim().toLocaleLowerCase('es-MX')))} />
-        </section>
+        <MunicipalityWorkspace municipalities={municipalities} refresh={query.retry} chosen={chosen} choose={choose} />
+        <details className="card system-admin-section"><summary>Administrar cobertura existente (incluye desactivar)</summary><MunicipalityTable municipalities={municipalities} /></details>
         <section className="card system-admin-section">
           <h2>Incorporación territorial</h2>
           <p>Solicita cobertura mediante la clave INEGI. Geospatial validará la cartografía antes de que se pueda habilitar la recepción de reportes.</p>
@@ -159,7 +199,7 @@ export function SystemManagers() {
   const query = useApiQuery(params.toString(), (signal) => authed<Manager[]>(root + '/managers?' + params, 'GET', undefined, signal))
   const action = useAdministrativeAction(query.retry)
   return <main className="system-admin-main">
-    <h1>Encargados municipales</h1>
+    <div className="guided-intro"><h1>Encargados municipales</h1><p>El encargado es la persona responsable de organizar la atención de problemas de un municipio. Revisa los reportes, incorpora trabajadores y supervisa las reparaciones. No administra otros municipios a menos que tenga autorización para hacerlo.</p></div>
     <QueryContent query={catalog} loading="Cargando municipios…">{({ municipalities }) => <>
       <section className="card system-admin-section">
         <form className="system-admin-fields" onSubmit={(event) => { event.preventDefault(); move(0); submitSearch(search) }}>
@@ -177,7 +217,7 @@ export function SystemManagers() {
           <PageControls offset={offset} next={items.length > 50 ? offset + 50 : null} move={move} limit={50} />
         </>}</QueryContent>
       </section>
-      <PersonnelInvitations municipalities={municipalities} />
+      <PersonnelInvitations key={municipality} municipalities={municipalities} initialMunicipality={municipality} />
     </>}</QueryContent>
   </main>
 }
@@ -215,6 +255,7 @@ function ManagerEntry({ item, municipalities, action }: {
 export function SystemAudit() {
   const [action, setAction] = useState('')
   const [filter, setFilter] = useState('')
+  const [customAction, setCustomAction] = useState('')
   const [municipality, setMunicipality] = useState('')
   const [offset, move] = useState(0)
   const catalog = useCatalog()
@@ -223,10 +264,11 @@ export function SystemAudit() {
   if (municipality) params.set('municipalityId', municipality)
   const query = useApiQuery(params.toString(), (signal) => authed<Audit[]>(root + '/audit?' + params, 'GET', undefined, signal))
   return <main className="system-admin-main">
-    <h1>Auditoría</h1>
+    <div className="guided-intro"><h1>Auditoría</h1><p>Consulta el historial de cambios administrativos para saber qué se hizo, cuándo y con qué resultado. Por ejemplo, habilitar un municipio, aceptar una invitación o suspender a un encargado. Esta pantalla es de consulta: no cambia permisos ni municipios.</p></div>
     <section className="card system-admin-section">
-      <form className="system-admin-fields" onSubmit={(event) => { event.preventDefault(); move(0); setFilter(action.trim()) }}>
-        <label>Acción exacta<input maxLength={80} value={action} onChange={(event) => setAction(event.target.value)} /></label>
+      <form className="system-admin-fields" onSubmit={(event) => { event.preventDefault(); move(0); setFilter((action === '__custom__' ? customAction : action).trim()) }}>
+        <label>Tipo de actividad<select value={action} onChange={(event) => setAction(event.target.value)}><option value="">Todas las actividades</option>{Object.entries(auditActions).map(([code, label]) => <option key={code} value={code}>{label}</option>)}<option value="__custom__">Otra actividad (búsqueda avanzada)</option></select></label>
+        {action === '__custom__' && <label>Código de actividad (opcional)<input maxLength={80} value={customAction} onChange={event => setCustomAction(event.target.value)} /></label>}
         <label>Municipio<select value={municipality} onChange={(event) => { move(0); setMunicipality(event.target.value) }}>
           <option value="">Todos</option>{catalog.state.status === 'success' && catalog.state.data.municipalities
             .map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -237,8 +279,8 @@ export function SystemAudit() {
         {items.length ? <div className="table-wrap"><table>
           <thead><tr><th scope="col">Fecha</th><th scope="col">Acción</th><th scope="col">Resultado</th><th scope="col">Referencias</th></tr></thead>
           <tbody>{items.slice(0, 50).map((item) => <tr key={item.id}>
-            <td><IncidentDate value={item.occurredAt} /></td><td>{auditActions[item.action] ?? item.action}</td><td>{item.result}</td>
-            <td><details><summary>Ver referencias</summary><p>Actor {item.actorId ?? 'Aprovisionamiento local'}</p>
+            <td><IncidentDate value={item.occurredAt} /></td><td>{auditActions[item.action] ?? item.action}</td><td><Badge tone={item.result === 'ok' ? 'green' : item.result === 'pending' ? 'orange' : 'gray'}>{({ ok: 'Exitosa', pending: 'Pendiente', 'smtp-accepted': 'Aceptada por servidor de correo', failed: 'Fallida' } as Record<string, string>)[item.result] ?? item.result}</Badge></td>
+            <td><details><summary>Ver detalles de la actividad</summary><p>Actor {item.actorId ?? 'Aprovisionamiento local'}</p>
               {item.resourceId && <p>Recurso {item.resourceId}</p>}{item.municipalityId && <p>Municipio {item.municipalityId}</p>}
               <p>Código de acción <code>{item.action}</code></p><p>Correlación {item.correlationId}</p></details></td>
           </tr>)}</tbody>

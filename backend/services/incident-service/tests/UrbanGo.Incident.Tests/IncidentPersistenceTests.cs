@@ -44,6 +44,14 @@ public sealed class IncidentPersistenceTests
         Assert.False(fixture.Db.Database.HasPendingModelChanges());
     }
 
+    [Fact]
+    public void Merged_migrations_match_the_model_without_connecting_to_Postgres()
+    {
+        using var db = new IncidentDbContext(new DbContextOptionsBuilder<IncidentDbContext>()
+            .UseNpgsql("Host=unused;Database=incident_db").Options);
+        Assert.False(db.Database.HasPendingModelChanges());
+    }
+
     [PostgresFact]
     public async Task Saves_and_recovers_aggregate_reports_and_history_with_their_ids()
     {

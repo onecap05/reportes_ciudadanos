@@ -57,10 +57,17 @@ public sealed class Incident
         return ChangeStatus(IncidentStatus.InReview, IncidentStatus.Assigned, order.AssignedBy, order.AssignedAt, observation);
     }
 
-    public IncidentStatusHistory Start(WorkOrder order, string? observation)
+    public IncidentStatusHistory Start(WorkOrder order, string? observation, Guid? actor = null)
     {
         EnsureOrder(order, WorkOrderStatus.InProgress);
-        return ChangeStatus(IncidentStatus.Assigned, IncidentStatus.InProgress, order.WorkerId, order.StartedAt!.Value, observation);
+        return ChangeStatus(IncidentStatus.Assigned, IncidentStatus.InProgress, actor ?? order.WorkerId, order.StartedAt!.Value, observation);
+    }
+
+    public void RecordAssignmentChange(DateTimeOffset at)
+    {
+        if (Status is not (IncidentStatus.Assigned or IncidentStatus.InProgress)) throw WorkflowConflict.InvalidTransition();
+        UpdatedAt = Latest(IncidentData.RequiredUtc(at, nameof(at)), UpdatedAt.AddTicks(TimeSpan.TicksPerMicrosecond));
+        Revision = checked(Revision + 1);
     }
 
     public IncidentStatusHistory Resolve(WorkOrder order, Guid actor, DateTimeOffset at, string? observation)

@@ -22,8 +22,8 @@ public sealed class WorkOrderRoutePlanner(IRouteOrderReader orders, IRoadRouter 
         var selected = (await orders.ReadAsync(municipalityId, input.OrderIds, ct)).OrderBy(item => item.OrderId).ToArray();
         if (selected.Length != input.OrderIds.Count)
             throw new RoutePlanningException("orders_not_found", "No se encontraron todas las órdenes seleccionadas en este municipio.");
-        if (selected.Any(item => item.WorkerId != selected[0].WorkerId))
-            throw new RoutePlanningException("mixed_workers", "Selecciona órdenes asignadas al mismo trabajador.");
+        if (selected.Any(item => item.WorkerId != selected[0].WorkerId || item.CrewId != selected[0].CrewId))
+            throw new RoutePlanningException("mixed_workers", "Selecciona órdenes asignadas al mismo trabajador o a la misma cuadrilla.");
 
         var ineligible = selected.Where(item => item.OrderStatus switch
         {
@@ -89,7 +89,7 @@ public sealed class WorkOrderRoutePlanner(IRouteOrderReader orders, IRoadRouter 
             return new RoutePreview(municipalityId, input.Criterion, "work-order-routing-v1", PriorityPolicy.Version, roads.Name, asOf,
                 invalid.Count == 0 ? "complete" : "partial", input.Start, input.End, stops, invalid, legs,
                 path.Total.DistanceMeters, path.Total.DurationSeconds, null, path.Geometry, warnings)
-            { WorkerId = selected[0].WorkerId, FixedOrder = input.FixedOrder };
+            { WorkerId = selected[0].WorkerId, CrewId = selected[0].CrewId, FixedOrder = input.FixedOrder };
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && budget.IsCancellationRequested)
         {

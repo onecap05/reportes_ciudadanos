@@ -3,10 +3,10 @@ import type { ItineraryDetail } from './routing'
 import { localTransaction, request } from './localDatabase'
 
 export type WorkScope = { owner: string; municipality: string }
-export type WorkEdit = { action: WorkUpdate['action']; observation: string; progress?: number }
+export type WorkEdit = { action: WorkUpdate['action']; observation: string; progress?: number; photo?: File }
 export type QueueStatus = 'pending' | 'sending' | 'synced' | 'conflict' | 'retry' | 'attention'
 type Scoped = WorkScope & { id: string }
-type Activity = Scoped & { orderId: string; input: WorkUpdate; createdAt: number }
+type Activity = Scoped & { orderId: string; input: WorkUpdate; createdAt: number; photo?: File }
 type QueueEntry = Scoped & { status: QueueStatus; message?: string; attempted?: boolean }
 export type QueuedWork = Activity & QueueEntry
 export type DownloadMeta = WorkScope & { label: string; downloadedAt: number; syncedAt?: number; revoked?: boolean }
@@ -144,8 +144,10 @@ export function enqueueWork(scope: WorkScope, order: WorkOrder, edit: WorkEdit) 
     const input: WorkUpdate = edit.action === 'progress'
       ? { ...base, action: edit.action, progress: edit.progress ?? NaN } : { ...base, action: edit.action }
     applyWorkEdit(current.order, input)
+    if (edit.action === 'complete' && !edit.photo && !(order.resolutionPhotoId && order.resolutionPhotoRevision === order.revision))
+      throw new Error('Selecciona la foto de la reparación antes de guardar la finalización.')
     const id = crypto.randomUUID()
-    await request(tx.objectStore('workerActivities').add({ ...scope, id, orderId: order.id, input, createdAt: Date.now() }))
+    await request(tx.objectStore('workerActivities').add({ ...scope, id, orderId: order.id, input, createdAt: Date.now(), ...(edit.photo ? { photo: edit.photo } : {}) }))
     await request(tx.objectStore('workerQueue').add({ ...scope, id, status: 'pending' }))
   })
 }
@@ -157,6 +159,8 @@ export function updateQueuedWork(item: QueuedWork, status: QueueStatus, message?
       attempted: item.attempted || status === 'sending' }))
     if (details) await request(tx.objectStore('workerOrders').put({ owner, municipality, id: item.orderId, details }))
     if (status === 'synced') {
+      const activity = await request<Activity | undefined>(tx.objectStore('workerActivities').get(key(item, id)))
+      if (activity?.photo) { delete activity.photo; await request(tx.objectStore('workerActivities').put(activity)) }
       const meta = await request<DownloadMeta | undefined>(tx.objectStore('workerMeta').get(scopeKey(item)))
       if (meta) await request(tx.objectStore('workerMeta').put({ ...meta, syncedAt: Date.now() }))
     }

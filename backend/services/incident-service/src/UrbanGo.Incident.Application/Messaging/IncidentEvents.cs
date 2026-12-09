@@ -34,7 +34,7 @@ public sealed class IncidentEvents(IIncidentOutbox outbox)
             Notify(incident, authors.Single(), "incident-created", incident.CreatedAt, position);
     }
 
-    public void StatusChanged(IncidentAggregate incident, IncidentStatusHistory change, Guid[] authors, WorkOrder? assignment = null)
+    public void StatusChanged(IncidentAggregate incident, IncidentStatusHistory change, Guid[] authors, WorkOrder? assignment = null, Guid[]? recipients = null)
     {
         var position = 0;
         var status = new IncidentStatusChangedV1(change.Id, change.OccurredAt, incident.Id, incident.MunicipalityId,
@@ -53,12 +53,20 @@ public sealed class IncidentEvents(IIncidentOutbox outbox)
 
         foreach (var author in authors.Distinct().Order())
         {
-            if (author != assignment?.WorkerId)
+            if (!(recipients ?? (assignment is null ? [] : new[] { assignment.WorkerId })).Contains(author))
                 Notify(incident, author, resolved ? "incident-resolved" : "status-changed", change.OccurredAt, position++);
         }
 
         if (assignment is not null)
-            Notify(incident, assignment.WorkerId, "work-assigned", change.OccurredAt, position);
+            foreach (var recipient in (recipients ?? new[] { assignment.WorkerId }).Distinct().Order())
+                Notify(incident, recipient, "work-assigned", change.OccurredAt, position++);
+    }
+
+    public void Reassigned(IncidentAggregate incident, Guid[] recipients)
+    {
+        var position = 0;
+        foreach (var recipient in recipients.Distinct().Order())
+            Notify(incident, recipient, "work-assigned", incident.UpdatedAt, position++);
     }
 
     private void Snapshot(IncidentAggregate incident, Guid[] authors, DateTimeOffset at, int position)

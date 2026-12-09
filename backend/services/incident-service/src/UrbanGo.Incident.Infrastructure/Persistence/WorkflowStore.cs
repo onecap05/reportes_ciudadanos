@@ -17,7 +17,7 @@ internal sealed class WorkflowStore(IncidentDbContext db) : IWorkflowStore
 
     private static readonly Expression<Func<WorkOrder, OrderSummary>> OrderView =
         row => new(row.Id, row.IncidentId, row.MunicipalityId, row.WorkerId, row.AssignedBy,
-            row.Status, row.Progress, row.AssignedAt, row.StartedAt, row.FinishedAt, row.UpdatedAt, row.Revision);
+            row.Status, row.Progress, row.AssignedAt, row.StartedAt, row.FinishedAt, row.UpdatedAt, row.Revision, row.CrewId, row.ResolutionPhotoId, row.ResolutionPhotoActor, row.ResolutionPhotoAt, row.ResolutionPhotoRevision);
 
     public async Task<MunicipalOverview> OverviewAsync(Guid municipality, DateTimeOffset now, CancellationToken ct)
     {
@@ -99,15 +99,11 @@ internal sealed class WorkflowStore(IncidentDbContext db) : IWorkflowStore
         if (order is null) return null;
         var incident = await FindIncidentAsync(scope.MunicipalityId, order.IncidentId, ct);
         if (incident is null) return null;
-        var problem = scope.WorkerId.HasValue
-            ? await db.Reports.AsNoTracking().Where(row => row.IncidentId == order.IncidentId)
+        var problem = await db.Reports.AsNoTracking().Where(row => row.IncidentId == order.IncidentId)
                 .OrderBy(row => row.CreatedAt).ThenBy(row => row.Id)
-                .Select(row => new WorkProblem(row.Description, row.Address)).FirstOrDefaultAsync(ct)
-            : null;
-        var observation = scope.WorkerId.HasValue
-            ? await db.WorkOrderActivity.AsNoTracking().Where(row => row.OrderId == id && row.Revision <= order.Revision
-                && row.Observation != null).OrderByDescending(row => row.Revision).Select(row => row.Observation).FirstOrDefaultAsync(ct)
-            : null;
+                .Select(row => new WorkProblem(row.Description, row.Address)).FirstOrDefaultAsync(ct);
+        var observation = await db.WorkOrderActivity.AsNoTracking().Where(row => row.OrderId == id && row.Revision <= order.Revision
+                && row.Observation != null).OrderByDescending(row => row.Revision).Select(row => row.Observation).FirstOrDefaultAsync(ct);
         return new(order, incident, problem, observation);
     }
 
@@ -155,9 +151,14 @@ internal sealed class WorkflowStore(IncidentDbContext db) : IWorkflowStore
     private IQueryable<IncidentAggregate> Incidents(Guid municipality) =>
         db.Incidents.Where(row => row.MunicipalityId == municipality);
 
-    private IQueryable<WorkOrder> Orders(WorkScope scope) =>
+    internal static IQueryable<WorkOrder> ScopedOrders(IncidentDbContext db, WorkScope scope) =>
         db.WorkOrders.Where(row => row.MunicipalityId == scope.MunicipalityId &&
-            (!scope.WorkerId.HasValue || row.WorkerId == scope.WorkerId.Value));
+            (!scope.WorkerId.HasValue || (row.CrewId == null && row.WorkerId == scope.WorkerId.Value) ||
+             (row.CrewId != null && db.Set<Crew>().Any(crew => crew.Id == row.CrewId &&
+                 crew.MunicipalityId == scope.MunicipalityId && crew.IsActive &&
+                 crew.Members.Any(member => member.WorkerId == scope.WorkerId.Value)))));
+
+    private IQueryable<WorkOrder> Orders(WorkScope scope) => ScopedOrders(db, scope);
 
     internal static async Task<Page<T>> PaginateAsync<T>(IQueryable<T> query, PageRequest page, CancellationToken ct)
     {

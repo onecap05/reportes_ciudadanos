@@ -25,11 +25,12 @@ public sealed record MunicipalOverview(IReadOnlyList<CountByKey> Incidents, IRea
 public sealed record AssociatedReport(Guid Id, string Folio, string Title, string Description, DateTimeOffset CreatedAt);
 public sealed record OrderSummary(Guid Id, Guid IncidentId, Guid MunicipalityId, Guid WorkerId, Guid AssignedBy,
     WorkOrderStatus Status, int Progress, DateTimeOffset AssignedAt, DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt,
-    DateTimeOffset UpdatedAt, long Revision)
+    DateTimeOffset UpdatedAt, long Revision, Guid? CrewId = null, Guid? ResolutionPhotoId = null,
+    Guid? ResolutionPhotoActor = null, DateTimeOffset? ResolutionPhotoAt = null, long? ResolutionPhotoRevision = null)
 {
     public static OrderSummary From(WorkOrder order) => new(order.Id, order.IncidentId, order.MunicipalityId, order.WorkerId,
         order.AssignedBy, order.Status, order.Progress, order.AssignedAt, order.StartedAt, order.FinishedAt,
-        order.UpdatedAt, order.Revision);
+        order.UpdatedAt, order.Revision, order.CrewId, order.ResolutionPhotoId, order.ResolutionPhotoActor, order.ResolutionPhotoAt, order.ResolutionPhotoRevision);
 }
 
 public sealed record OrderDetails(OrderSummary Order, IncidentSummary Incident, WorkProblem? Problem = null,
@@ -84,7 +85,7 @@ public sealed class MunicipalWorkflow(IWorkflowStore store, TimeProvider clock, 
     }
 
     public async Task<OrderSummary?> AssignAsync(Guid municipality, Guid incidentId, Guid actor, Guid worker, long revision,
-        string? observation, CancellationToken ct)
+        string? observation, CancellationToken ct, Guid? crewId = null, Guid[]? recipients = null)
     {
         var incident = await store.LoadIncidentAsync(municipality, incidentId, ct);
         if (incident is null) return null;
@@ -92,11 +93,11 @@ public sealed class MunicipalWorkflow(IWorkflowStore store, TimeProvider clock, 
         if (await store.LoadOrderForIncidentAsync(municipality, incidentId, ct) is not null)
             throw new WorkflowConflict("El incidente ya tiene una orden de trabajo.");
 
-        var order = new WorkOrder(Guid.NewGuid(), incident, worker, actor, Now(), observation);
+        var order = new WorkOrder(Guid.NewGuid(), incident, worker, actor, Now(), observation, crewId);
         var change = incident.Assign(order, observation);
         store.Add(change);
         store.Add(order);
-        events.StatusChanged(incident, change, await store.FindAuthorsAsync(incidentId, ct), order);
+        events.StatusChanged(incident, change, await store.FindAuthorsAsync(incidentId, ct), order, recipients);
         await store.SaveAsync(ct);
         return OrderSummary.From(order);
     }
@@ -127,16 +128,18 @@ public sealed class MunicipalWorkflow(IWorkflowStore store, TimeProvider clock, 
                 var incident = await store.LoadIncidentAsync(scope.MunicipalityId, order.IncidentId, ct);
                 if (incident is null) return null;
                 if (now < incident.UpdatedAt) now = incident.UpdatedAt;
-                order.Start(actor, now, observation, activityId);
-                var change = incident.Start(order, observation);
+                order.Start(actor, now, observation, activityId, order.CrewId.HasValue);
+                var change = incident.Start(order, observation, actor);
                 store.Add(change);
                 events.StatusChanged(incident, change, await store.FindAuthorsAsync(incident.Id, ct));
                 break;
             case WorkOrderAction.Progress:
-                order.UpdateProgress(actor, now, progress ?? throw new ArgumentNullException(nameof(progress)), observation, activityId);
+                order.UpdateProgress(actor, now, progress ?? throw new ArgumentNullException(nameof(progress)), observation, activityId, order.CrewId.HasValue);
                 break;
             case WorkOrderAction.Completed:
-                order.Complete(actor, now, observation, activityId);
+                if (order.ResolutionPhotoId is null || order.ResolutionPhotoRevision != order.Revision)
+                    throw new WorkflowConflict("Adjunta la foto del trabajo terminado antes de finalizar.");
+                order.Complete(actor, now, observation, activityId, order.CrewId.HasValue);
                 break;
             default:
                 throw new WorkflowConflict("Operación de orden no disponible.");
@@ -147,6 +150,22 @@ public sealed class MunicipalWorkflow(IWorkflowStore store, TimeProvider clock, 
             if (await ReplayAsync() is { } concurrentReplay) return concurrentReplay;
             throw;
         }
+        return OrderSummary.From(order);
+    }
+
+    public async Task<OrderSummary?> ReassignAsync(Guid municipality, Guid id, Guid actor, Guid worker, Guid? crewId,
+        long revision, string reason, CancellationToken ct, Guid[]? recipients = null)
+    {
+        var order = await store.LoadOrderAsync(new(municipality), id, ct);
+        if (order is null) return null;
+        ExpectRevision(revision, order.Revision);
+        var incident = await store.LoadIncidentAsync(municipality, order.IncidentId, ct);
+        if (incident is null) return null;
+        var now = Now();
+        order.Reassign(worker, crewId, actor, now, reason);
+        incident.RecordAssignmentChange(now);
+        events.Reassigned(incident, recipients ?? [worker]);
+        await store.SaveAsync(ct);
         return OrderSummary.From(order);
     }
 

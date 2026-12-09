@@ -59,7 +59,7 @@ export function PriorityRecommendation({ item, page }: { item: IncidentPriority;
       <PriorityLabel level={item.level} /><strong>{item.score} puntos</strong><StatusBadge status={item.status} />
     </div>
     <p>{item.explanation}</p>
-    <dl className="priority-factors">
+    <details><summary>Ver factores y cálculo de prioridad</summary><dl className="priority-factors">
       {item.factors.map((factor) => <div key={factor.key}>
         <dt>{factorLabels[factor.key] ?? factor.key}</dt>
         <dd>{factor.available ? `${factor.points > 0 ? '+' : ''}${factor.points} pts` : 'No disponible'}</dd>
@@ -72,7 +72,7 @@ export function PriorityRecommendation({ item, page }: { item: IncidentPriority;
       {item.communityUpdatedAt && <> · <IncidentDate value={item.communityUpdatedAt} /></>}
       {communityFactor?.available && ` · ${communityFactor.points} ${communityFactor.points === 1 ? 'punto' : 'puntos'} por participación comunitaria`}
     </p>}
-    <p className="priority-muted">Metodología <strong>{page.methodologyVersion}</strong> · <IncidentDate value={page.calculatedAt} /></p>
+    <p className="priority-muted">Metodología <strong>{page.methodologyVersion}</strong> · <IncidentDate value={page.calculatedAt} /></p></details>
     <p className="priority-disclaimer">La prioridad es una recomendación del sistema y no sustituye la evaluación del personal municipal.</p>
   </section>
 }

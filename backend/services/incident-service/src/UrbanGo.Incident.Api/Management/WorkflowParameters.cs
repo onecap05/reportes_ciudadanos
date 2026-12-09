@@ -9,7 +9,7 @@ namespace UrbanGo.Incident.Api.Management;
 internal sealed record StatusRequest(string? Status, long Revision, string? Observation);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record AssignmentRequest(Guid WorkerId, long Revision, string? Observation);
+internal sealed record AssignmentRequest(Guid WorkerId, long Revision, string? Observation, Guid? CrewId = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record OperationRequest(long Revision, string? Observation);

@@ -90,11 +90,15 @@ export type WorkOrder = {
   id: string; incidentId: string; municipalityId: string; workerId: string; assignedBy: string
   status: OrderStatus; progress: number; assignedAt: string; startedAt: string | null; finishedAt: string | null
   updatedAt: string; revision: number
+  crewId?: string | null; resolutionPhotoId?: string | null; resolutionPhotoActor?: string | null
+  resolutionPhotoAt?: string | null; resolutionPhotoRevision?: number | null
 }
+export type RepairCrew = { id: string; name: string; leaderId: string; memberIds: string[]; isActive: boolean }
+export type MyRepairCrew = { id: string; name: string; leaderId: string; memberCount: number }
 export type OrderDetails = { order: WorkOrder; incident: IncidentSummary
   problem?: { description: string; address?: ReportAddress | null } | null; latestObservation?: string | null }
 export type OrderActivity = {
-  id: string; orderId: string; revision: number; action: 'Assigned' | 'Started' | 'Progress' | 'Completed' | 'Cancelled'
+  id: string; orderId: string; revision: number; action: 'Assigned' | 'Started' | 'Progress' | 'Completed' | 'Cancelled' | 'Reassigned'
   actorId: string; occurredAt: string; progress: number; observation: string | null
 }
 export type MunicipalDecision = 'InReview' | 'Rejected' | 'Cancelled' | 'Resolved'
@@ -194,8 +198,12 @@ export const municipalIncidents = {
     read<Staff[]>('/identity/municipalities/' + segment(municipality) + '/staff', signal),
   status: (municipality: string, id: string, input: RevisionInput & { status: MunicipalDecision }) =>
     post<IncidentSummary>(municipalIncident(municipality, id) + '/status', input),
-  assign: (municipality: string, id: string, input: RevisionInput & { workerId: string }) =>
+  assign: (municipality: string, id: string, input: RevisionInput & { workerId?: string; crewId?: string }) =>
     post<WorkOrder>(municipalIncident(municipality, id) + '/orders', input),
+  crews: (municipality: string, signal: AbortSignal) => read<RepairCrew[]>(municipal(municipality) + '/crews', signal),
+  reassign: (municipality: string, id: string, input: RevisionInput & { workerId?: string; crewId?: string }) =>
+    post<WorkOrder>(order(municipal(municipality), id) + '/reassign', input),
+  resolutionPhoto: (municipality: string, id: string, signal: AbortSignal) => binary(order(municipal(municipality), id) + '/resolution-photo', signal),
   orders: (municipality: string, offset: number, status: OrderStatus | undefined, signal: AbortSignal, limit = 20) =>
     read<Page<WorkOrder>>(municipal(municipality) + '/orders?' + orderPage(offset, status, limit), signal),
   order: (municipality: string, id: string, signal: AbortSignal) =>
@@ -214,6 +222,13 @@ export const municipalIncidents = {
 }
 
 export const workerIncidents = {
+  crews: (municipality: string, signal: AbortSignal) => read<MyRepairCrew[]>(worker(municipality) + '/crews', signal),
+  resolutionPhoto: (municipality: string, id: string, signal: AbortSignal) => binary(order(worker(municipality), id) + '/resolution-photo', signal),
+  uploadResolution: (municipality: string, id: string, revision: number, file: File, signal?: AbortSignal, owner?: string) => {
+    const form = new FormData()
+    form.set('file', file)
+    return authed<WorkOrder>(order(worker(municipality), id) + '/resolution-photo?revision=' + revision, 'POST', form, signal, { owner })
+  },
   list: (municipality: string, history: boolean, offset: number, signal: AbortSignal,
     status?: OrderStatus, limit = 20, owner?: string) =>
     read<Page<WorkOrder>>(`${worker(municipality)}/orders${history ? '/history' : ''}?${orderPage(offset, status, limit)}`, signal, owner),
