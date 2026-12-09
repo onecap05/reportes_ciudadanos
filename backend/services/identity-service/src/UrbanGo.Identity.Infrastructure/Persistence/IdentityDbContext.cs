@@ -20,11 +20,30 @@ public class IdentityDbContext : DbContext
     public DbSet<RefreshSession> RefreshSessions => Set<RefreshSession>();
 
     public DbSet<MunicipalRoleAssignment> MunicipalRoles => Set<MunicipalRoleAssignment>();
+    public DbSet<SystemAdministrator> SystemAdministrators => Set<SystemAdministrator>();
+    public DbSet<AdministrativeAudit> AdministrativeAudits => Set<AdministrativeAudit>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
 
+        modelBuilder.Entity<SystemAdministrator>(entity =>
+        {
+            entity.ToTable("system_administrators");
+            entity.HasKey(row => row.UserId);
+            entity.HasOne<User>().WithOne().HasForeignKey<SystemAdministrator>(row => row.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<AdministrativeAudit>(entity =>
+        {
+            entity.ToTable("administrative_audit");
+            entity.HasKey(row => row.Id);
+            entity.Property(row => row.Action).HasMaxLength(80);
+            entity.Property(row => row.Result).HasMaxLength(40);
+            entity.Property(row => row.CorrelationId).HasMaxLength(128);
+            entity.HasIndex(row => new { row.OccurredAt, row.Id });
+            entity.HasIndex(row => new { row.MunicipalityId, row.OccurredAt });
+        });
         modelBuilder.Entity<MunicipalRoleAssignment>(entity =>
         {
             entity.ToTable("municipal_role_assignments", t => t.HasCheckConstraint(

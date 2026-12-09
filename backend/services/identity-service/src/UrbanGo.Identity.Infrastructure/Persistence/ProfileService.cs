@@ -19,7 +19,8 @@ public sealed class ProfileService(IdentityDbContext db) : IProfileService
         var roles = await db.MunicipalRoles.AsNoTracking().Where(r => r.UserId == userId)
             .Select(r => new MunicipalRole(r.MunicipalityId, r.Role)).ToArrayAsync(ct);
         return new UserProfile(user.Id, user.Name, user.Surname, user.Email,
-            user.EmailVerified, user.PreferredMunicipalityId, user.Updates, roles);
+            user.EmailVerified, user.PreferredMunicipalityId, user.Updates, roles,
+            await db.SystemAdministrators.AnyAsync(r => r.UserId == userId, ct));
     }
 
     public async Task<bool> UpdateAsync(Guid userId, UpdateProfileRequest request, CancellationToken ct)

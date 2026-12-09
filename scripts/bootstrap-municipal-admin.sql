@@ -28,6 +28,7 @@ SELECT
         WHEN target."Id" IS NULL THEN 'not_found'
         WHEN NOT target."IsActive" THEN 'inactive'
         WHEN NOT target."EmailVerified" THEN 'unverified'
+        WHEN to_regclass('public.system_administrators') IS NOT NULL THEN 'central_administration'
         WHEN $3::boolean AND target."Id" <> $4::uuid THEN 'account_changed'
         WHEN EXISTS (SELECT 1 FROM scope WHERE "Role" = 'municipal' AND "UserId" = target."Id") THEN 'duplicate'
         WHEN EXISTS (SELECT 1 FROM scope WHERE "Role" = 'municipal') THEN 'administrator_exists'

@@ -5,13 +5,16 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using UrbanGo.Identity.Application.Users;
 using UrbanGo.Identity.Infrastructure;
 using UrbanGo.Identity.Infrastructure.Security;
+using UrbanGo.Identity.Infrastructure.Persistence;
 using UrbanGo.Identity.Api;
 
-var builder = WebApplication.CreateBuilder(args);
+var migrate = args is ["migrate"];
+var builder = WebApplication.CreateBuilder(migrate ? [] : args);
 
 builder.Services.AddProblemDetails();
 var mailProtector = new MailRequestProtector(builder.Configuration["MailProtection:Key"]);
@@ -123,6 +126,13 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var app = builder.Build();
+if (migrate)
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+    await db.Database.MigrateAsync();
+    return;
+}
 
 app.UseExceptionHandler();
 app.UseRateLimiter();

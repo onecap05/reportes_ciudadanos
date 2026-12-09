@@ -106,6 +106,7 @@ function Assert-Eligible($Result) {
         'not_found' { throw 'Identity account not found.' }
         'inactive' { throw 'The Identity account is inactive.' }
         'unverified' { throw 'The account must verify its email through Identity first.' }
+        'central_administration' { throw 'Use bootstrap-system-admin.ps1 and invite staff through /admin.' }
         'account_changed' { throw 'The account changed after the preview. Run a fresh preview.' }
         'duplicate' { throw 'This account already has the municipal role. Use /municipio/personal.' }
         'administrator_exists' { throw 'This municipality already has a municipal assignment. Use /municipio/personal or recover the existing administrator.' }

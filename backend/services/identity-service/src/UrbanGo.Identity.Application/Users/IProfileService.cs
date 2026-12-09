@@ -2,7 +2,8 @@ namespace UrbanGo.Identity.Application.Users;
 
 public sealed record MunicipalRole(Guid MunicipalityId, string Role);
 public sealed record UserProfile(Guid Id, string Name, string Surname, string Email,
-    bool EmailVerified, Guid? PreferredMunicipalityId, bool Updates, MunicipalRole[] MunicipalRoles);
+    bool EmailVerified, Guid? PreferredMunicipalityId, bool Updates, MunicipalRole[] MunicipalRoles,
+    bool SystemAdmin = false);
 public sealed record UpdateProfileRequest(string? Name, string? Surname,
     Guid? PreferredMunicipalityId, bool? Updates);
 public sealed record StaffMember(Guid UserId, string Name, string Surname, string Email, string Role);
