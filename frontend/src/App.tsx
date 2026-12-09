@@ -83,7 +83,9 @@ export default function App() {
           <Route path={paths.landing} element={<Landing />} />
           <Route path={paths.map} element={<ConnectedExploreMap />} />
           <Route path="/incidentes/:folio" element={<IncidentDetail />} />
+          <Route path={paths.suggestions} element={<ReportWizard key="preview" preview />} />
           <Route element={<RequireRole role="citizen" />}>
+            <Route path={paths.report} element={<ReportWizard key="report" />} />
             <Route path={paths.citizen} element={<CitizenHome />} />
             <Route path={paths.reports} element={<MyReports />} />
             <Route path={paths.drafts} element={<ReportDrafts />} />
@@ -105,10 +107,6 @@ export default function App() {
         <Route path="/verificar-correo" element={<Auth key="verify" mode="verify" />} />
         <Route path="/restablecer-contrasena" element={<Auth key="reset" mode="reset" />} />
         <Route path={paths.acceptInvitation} element={<AcceptInvitation />} />
-        <Route path={paths.suggestions} element={<ReportWizard key="preview" preview />} />
-        <Route element={<RequireRole role="citizen" />}>
-          <Route path={paths.report} element={<ReportWizard key="report" />} />
-        </Route>
         <Route element={<RequireRole role="account" />}>
           <Route path={paths.portals} element={<PortalChoices />} />
           <Route path={paths.account} element={<Profile />} />

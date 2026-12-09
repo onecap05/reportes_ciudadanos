@@ -15,6 +15,13 @@ const fixtureOrders = new Map()
 const receipts = new Map()
 const workRequests = []
 const time = '2026-12-08T08:00:00Z'
+const publicIncidentId = '6bdd34cc-0071-4a56-a000-6dc3a5397c71'
+const resolvedReport = {
+  id: 'resolved-report', incidentId: 'resolved-incident', municipalityId: municipality, status: 'Resolved',
+  title: 'Bache reparado en la avenida', folio: 'RPT-RESUELTO', categoryCode: 'pothole',
+  description: 'La reparación quedó registrada.', latitude: 19.54, longitude: -96.92, createdAt: time,
+}
+let confirmed = false
 let visiblePlan = true
 let allowWorker = true
 function fixtureOrder(id) {
@@ -41,6 +48,10 @@ const server = createServer(async (req, res) => {
   }
   if (path === '/api/identity/browser/refresh') return owner
     ? json({ accessToken: 'test-grant', expiresIn: 3600, userId: owner, sessionId: 'test-session' }) : json({}, 401)
+  if (path === '/api/identity/browser/login') {
+    owner = 'test-citizen'
+    return json({ accessToken: 'test-grant', expiresIn: 3600, userId: owner, sessionId: 'test-session' })
+  }
   if (path === '/api/identity/me') return json({ id: owner, emailVerified: true, name: 'Cuenta', surname: 'Prueba', municipalRoles: workerRoles() })
   if (path === '/api/identity/municipalities/' + municipality + '/access') return workerRoles().length
     ? json({ municipalityId: municipality, roles: workerRoles() }) : json({}, 403)
@@ -88,8 +99,27 @@ const server = createServer(async (req, res) => {
   }
   if (path.endsWith('/location')) return json({ municipalityId: 'xalapa-test', addressStatus: 'not_configured', address: null })
   if (path.endsWith('/duplicate-candidates')) return json({ candidates: [] })
-  if (path.endsWith('/suggestions')) return json({ suggestions: [] })
+  if (path.endsWith('/suggestions')) return json({ suggestions: [{ code: 'pothole', name: 'Bache en vialidad', matchedTerms: ['bache'] }] })
   if (path === '/api/geo/municipalities') return json([{ id: 'xalapa-test', name: 'Xalapa', isActive: true }])
+  if (path === '/api/incidents/reports' && req.method === 'GET') return json({ items: [resolvedReport], nextOffset: null })
+  if (path === '/api/incidents/reports/resolved-report') return json(resolvedReport)
+  if (path === '/api/incidents/reports/resolved-report/evidence') return json({ items: [
+    { id: 'vid', kind: 'video', mimeType: 'video/webm', originalName: 'video.webm' },
+    { id: 'photo', kind: 'image', mimeType: 'image/png', publiclyVisible: true, originalName: 'foto.png' },
+  ] })
+  if (path === '/api/incidents/reports/resolved-report/evidence/photo') {
+    assert.equal(req.headers.authorization, 'Bearer test-grant')
+    return res.writeHead(200, { 'content-type': 'image/png' }).end(Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aB9sAAAAASUVORK5CYII=', 'base64'))
+  }
+  if (path === '/api/incidents/public/incidents/' + publicIncidentId) return json({
+    ...resolvedReport, incidentId: publicIncidentId, status: 'Pending', report: { ...resolvedReport, address: null }, history: [],
+  })
+  if (path.startsWith('/api/community/incidents/') && path.endsWith('/confirmations')) confirmed = true
+  if (path.startsWith('/api/community/incidents/') && (path.endsWith('/summary') || path.endsWith('/confirmations'))) {
+    return json({ incidentId: publicIncidentId, isOpen: true, isAuthor: false, confirmedByMe: confirmed,
+      confirmations: confirmed ? 4 : 3, priority: 'medium' })
+  }
   if (path === '/api/incidents/reports' && req.method === 'POST') {
     const input = JSON.parse(await body())
     submissions.push({ key: req.headers['idempotency-key'], input, owner })
@@ -163,11 +193,14 @@ try {
     await until(() => run('!!(' + expression + ')'), 'Botón ' + label)
     await run('(' + expression + ').click()')
   }
-  const fill = (selector, value, type = 'HTMLInputElement') => run(`(() => {
-    const field = document.querySelector(${JSON.stringify(selector)})
-    Object.getOwnPropertyDescriptor(${type}.prototype, 'value').set.call(field, ${JSON.stringify(value)})
-    field.dispatchEvent(new Event('input', { bubbles: true }))
-  })()`)
+  const fill = async (selector, value, type = 'HTMLInputElement') => {
+    await until(() => run('!!document.querySelector(' + JSON.stringify(selector) + ')'), selector)
+    return run(`(() => {
+      const field = document.querySelector(${JSON.stringify(selector)})
+      Object.getOwnPropertyDescriptor(${type}.prototype, 'value').set.call(field, ${JSON.stringify(value)})
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })()`)
+  }
   const network = (offline) => command('Network.emulateNetworkConditions',
     { offline, latency: 0, downloadThroughput: offline ? 0 : -1, uploadThroughput: offline ? 0 : -1 })
 
@@ -178,8 +211,98 @@ try {
   else await runCitizen()
 
   async function runCitizen() {
-  await command('Page.navigate', { url: url + '/ciudadano/reportar' })
+  const navigate = (path) => command('Page.navigate', { url: url + path })
+  const dimensions = (width, height) => command('Emulation.setDeviceMetricsOverride',
+    { width, height, deviceScaleFactor: 1, mobile: width < 600 })
+  const follow = async (selector) => {
+    await until(() => run('!!document.querySelector(' + JSON.stringify(selector) + ')'), selector)
+    await run(`(() => {
+      const link = document.querySelector(${JSON.stringify(selector)})
+      const toggle = document.querySelector('.citizen-topbar .mobile-menu')
+      if (!link.getClientRects().length && link.closest('#main-navigation')) toggle.click()
+    })()`)
+    await until(() => run('document.querySelector(' + JSON.stringify(selector) + ')?.getClientRects().length > 0'), 'Enlace visible ' + selector)
+    await run('document.querySelector(' + JSON.stringify(selector) + ').click()')
+  }
+  owner = ''
+  await navigate('/')
+  await until(() => run('!!document.querySelector(".citizen-topbar .public-login")'), 'Inicio público')
+  await follow('#main-navigation a[href="/mapa"]')
+  await until(() => run('location.pathname === "/mapa" && !!document.querySelector(".map-page")'), 'Mapa público')
+  await follow('#main-navigation a[href="/ciudadano/reportar"]')
+  await until(() => run('location.pathname === "/iniciar-sesion"'), 'Crear reporte exige autenticación')
+  await fill('[name=email]', 'vecina@example.test')
+  await fill('[name=password]', 'Clave de prueba 123')
+  await click('Iniciar sesión')
   await until(() => run('!!navigator.serviceWorker.controller && !!document.querySelector("[name=title]")'), 'Worker y formulario')
+  const labels = await run('[...document.querySelectorAll("#main-navigation a")].map(a => a.textContent.trim())')
+  assert.deepEqual(labels, ['Inicio', 'Explorar mapa', 'Crear reporte', 'Mis reportes', 'Cómo funciona'])
+  await command('Page.bringToFront')
+  await run('document.querySelector(".citizen-topbar .mobile-menu").focus()')
+  assert.ok(await run('document.activeElement.matches(".citizen-topbar .mobile-menu")'), 'El botón del menú recibe el foco')
+  await command('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 })
+  await command('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 })
+  await until(() => run('!!document.querySelector(".citizen-topbar .mobile-menu[aria-expanded=true]")'), 'Teclado abre el menú')
+  const { nodes } = await command('Accessibility.getFullAXTree')
+  assert.ok(nodes.some(({ role, name }) => role?.value === 'navigation' && name?.value === 'Navegación principal'))
+  assert.ok(nodes.some(({ role, name }) => role?.value === 'link' && name?.value === 'Crear reporte'))
+  await command('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+  assert.equal(await run('document.activeElement.textContent.trim()'), 'Inicio')
+  await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+  assert.ok(await run('document.activeElement.matches(".citizen-topbar .mobile-menu[aria-expanded=false]")'))
+  await fill('textarea[name=description]', 'Un bache en la avenida', 'HTMLTextAreaElement')
+  await click('Usar categoría')
+  assert.equal(await run('document.querySelector("[name=category]").value'), 'pothole')
+  await until(() => has('Borrador guardado'), 'Guardado de borrador en el formulario')
+  await follow('#main-navigation a[href="/ciudadano/reportes"]')
+  await until(() => has('RPT-RESUELTO'), 'Reporte resuelto en Mis reportes')
+  assert.ok(await has('Resuelto'))
+  await until(() => run('document.querySelector(".citizen-report-thumbnail img")?.naturalWidth > 0'), 'Portada autorizada')
+  await follow('.citizen-report-sections a[href="/ciudadano/borradores"]')
+  await until(() => has('Continuar reporte'), 'Borrador editable separado')
+  assert.ok(await run('!!document.querySelector(".citizen-topbar nav")'))
+  assert.ok(await run(`(() => {
+    const confirm = window.confirm
+    let requested = false
+    window.confirm = () => { requested = true; return false }
+    document.querySelector('.report-draft-card button').click()
+    window.confirm = confirm
+    return requested
+  })()`), 'La eliminación de un borrador requiere confirmación')
+  await follow('.report-draft-card a')
+  await until(() => run('document.querySelector("[name=category]")?.value === "pothole"'), 'Se recuperó la categoría guardada')
+  await follow('.citizen-report-back')
+  await until(() => has('Continuar reporte'), 'El formulario vuelve a su sección de origen')
+  await follow('.citizen-report-sections a[href="/ciudadano/reportes"]')
+  await until(() => has('RPT-RESUELTO'), 'Regreso a Mis reportes')
+  for (const [width, height] of [[1600, 960], [1366, 768], [768, 1024], [390, 844]]) {
+    await dimensions(width, height)
+    for (const theme of ['claro', 'oscuro']) {
+      const themeButton = JSON.stringify('.citizen-topbar [aria-label="Activar modo ' + theme + '"]')
+      await run('document.querySelector(' + themeButton + ')?.click()')
+      assert.equal(await run('!!document.querySelector(".app.dark")'), theme === 'oscuro')
+      for (const [path, title] of [['/ciudadano/reportes', 'RPT-RESUELTO'], ['/ciudadano/borradores', 'Continuar reporte'], ['/ciudadano/reportar', 'Descripción del problema']]) {
+        await follow('a[href="' + path + '"]')
+        await until(() => has(title), 'Vista ' + path)
+        assert.ok(await run('document.documentElement.scrollWidth <= innerWidth'), 'Desbordamiento en ' + path + ' a ' + width)
+        assert.ok(await run(`[...document.querySelectorAll("main .button-row .btn, .top-actions > *")]
+          .filter(element => element.getClientRects().length)
+          .every(element => { const box = element.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth + 1 })`),
+          'Acciones fuera de pantalla en ' + path + ' a ' + width)
+        assert.ok(await run(`[...document.querySelectorAll("main .button-row, .top-actions")].every(group => {
+          const boxes = [...group.children].filter(child => child.getClientRects().length)
+            .map(child => child.getBoundingClientRect())
+          return boxes.every((a, index) => boxes.slice(index + 1).every(b =>
+            a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top))
+        })`), 'Acciones superpuestas en ' + path + ' a ' + width)
+      }
+    }
+  }
+  await navigate('/incidentes/' + publicIncidentId)
+  await click('Yo también tengo este problema')
+  await until(() => has('Ya confirmaste este problema'), 'Confirmación comunitaria registrada')
+  await navigate('/ciudadano/reportar')
+  await until(() => run('!!document.querySelector("[name=title]")'), 'Formulario nuevo')
   await network(true)
   await until(() => run('!navigator.onLine'), 'Red deshabilitada en Chrome')
   await command('Page.reload')
@@ -236,7 +359,7 @@ try {
   await until(() => has('Pendiente de envío. Revisa'), 'Transacción local confirmada')
   assert.equal(submissions.length, 0)
   const draftUrl = await run('location.href')
-  await command('Page.navigate', { url: url + '/ciudadano/borradores' })
+  await command('Page.navigate', { url: url + '/ciudadano/borradores?vista=sincronizacion' })
   await until(() => has('2 evidencias'), 'Lista offline con inventario')
   await command('Page.navigate', { url: draftUrl })
   await until(() => run('document.querySelector("[name=title]")?.value === "Bache guardado sin conexión"'), 'Borrador recuperado')
@@ -289,7 +412,7 @@ try {
   owner = ''
   await command('Page.navigate', { url: url + '/ciudadano/borradores' })
   await until(() => run('location.pathname === "/iniciar-sesion"'), 'Sesión expirada requiere autenticación')
-  console.log('OK Chrome móvil, trabajador de servicio, red realmente deshabilitada, fotos y videos en IndexedDB, reconexión, idempotencia, carga parcial y aislamiento de cuentas.')
+  console.log('OK Chrome: visita pública, autenticación, menú por teclado, pantallas y temas, reportes, portada, confirmación y sincronización IndexedDB.')
   }
 
   async function runWorker() {
@@ -309,6 +432,8 @@ try {
     })`)
     await navigate('/cuadrilla')
     await until(() => run('!!navigator.serviceWorker.controller'), 'Service Worker instalado')
+    await until(() => has('Trabajo sin conexión'), 'Panel de trabajo sin conexión')
+    await run('document.querySelector("details.civic-brief summary").click()')
     await click('Guardar mis trabajos para usar sin conexión')
     await until(() => has('quedaron guardados'), 'Descarga confirmada por IndexedDB')
     assert.ok(await run('!!document.querySelector(".app.dark")'))

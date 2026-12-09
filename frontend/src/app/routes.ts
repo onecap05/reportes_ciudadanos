@@ -19,6 +19,7 @@ export const paths = {
   citizen: '/ciudadano',
   report: '/ciudadano/reportar',
   drafts: '/ciudadano/borradores',
+  reportSync: '/ciudadano/borradores?vista=sincronizacion',
   reports: '/ciudadano/reportes',
   citizenReport: (id: string) => `/ciudadano/reportes/${encodeURIComponent(id)}`,
   citizenNotes: '/ciudadano/notificaciones',

@@ -1,9 +1,9 @@
 ﻿import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, Check, FileText, X } from 'lucide-react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { ArrowLeft, Check, FileText } from 'lucide-react'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { paths } from '../../app/routes'
 import { useApiQuery } from '../../app/useApiQuery'
-import { Button, Empty, ErrorMessage, ThemeButton } from '../../components/ui'
+import { Button, Empty, ErrorMessage } from '../../components/ui'
 import { geospatial } from '../../services/geospatial'
 import { community, type PublicCommunitySummaryState } from '../../services/community'
 import { citizenIncidents, type ReportAddress, type ReportInput } from '../../services/incidents'
@@ -34,17 +34,19 @@ const stepOrder: Step[] = ['description', 'location', 'evidence', 'review']
 
 export function ReportWizard({ preview = false, localOwner }: { preview?: boolean; localOwner?: string }) {
   const account = useAccount()
+  const { state } = useLocation()
   const online = useNetworkHint()
   const owner = localOwner ?? account?.id
   const [description, setDescription] = useState('')
   const [category, setCategory] = useState<Category | ''>('')
-  const back = preview ? paths.landing : paths.drafts
-  return <div className="wizard-page">
-    <div className="wizard-header">
-      <Link to={back} aria-label="Volver"><ArrowLeft /></Link>
+  const back = preview ? paths.landing : state?.from === paths.drafts || state?.from === paths.reportSync ? state.from : paths.reports
+  const backLabel = preview ? 'Inicio' : back === paths.drafts ? 'Mis borradores'
+    : back === paths.reportSync ? 'Pendientes de sincronización' : 'Mis reportes'
+  return <main className="page-shell citizen-reports report-wizard">
+    <Link className="text-action citizen-report-back" to={back}><ArrowLeft size={17} aria-hidden="true" /> Volver a {backLabel}</Link>
+    <header className="citizen-reports-header">
       <div><h1>{preview ? 'Sugerencias de categorías' : 'Crear reporte'}</h1><p>Descripción y ubicación del problema</p></div>
-      {preview ? <ThemeButton /> : <Link to={back} aria-label="Cerrar reporte"><X /></Link>}
-    </div>
+    </header>
     {preview ? <div className="wizard-body">
       <div className="form-section">
         <div className="section-icon"><FileText /></div>
@@ -53,7 +55,7 @@ export function ReportWizard({ preview = false, localOwner }: { preview?: boolea
         <CategoryFields description={description} category={category} onDescription={setDescription} onCategory={setCategory} />
       </div>
     </div> : owner && <DraftWizard key={owner} owner={owner} offline={!online || Boolean(localOwner)} />}
-  </div>
+  </main>
 }
 
 function DraftWizard({ owner, offline }: { owner: string; offline: boolean }) {

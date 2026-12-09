@@ -28,7 +28,8 @@ export function ReportThumbnail({ id }: { id: string }) {
     return () => observer.disconnect()
   }, [])
   const query = useApiQuery(visible ? id : '', (signal) => citizenIncidents.evidence(id, signal))
-  const item = query.state.status === 'success' ? query.state.data.items[0] : undefined
+  const items = query.state.status === 'success' ? query.state.data.items : []
+  const item = items.find((evidence) => !isVideo(evidence)) ?? items[0]
   return <div ref={element} className="citizen-report-thumbnail">
     {item ? isVideo(item) ? <VideoIndicator /> : <Photo id={id} item={item} thumbnail /> : <Images aria-hidden="true" />}
   </div>

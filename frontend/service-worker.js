@@ -1,6 +1,6 @@
 const CACHE = 'urbango-shell-__BUILD_VERSION__'
 const assets = new Set(__SHELL_ASSETS__)
-const offlineRoutes = new Set(['/', '/ciudadano/reportar', '/ciudadano/borradores',
+const offlineRoutes = new Set(['/', '/ciudadano/reportar', '/ciudadano/borradores', '/ciudadano/reportes',
   '/cuadrilla', '/cuadrilla/ruta', '/cuadrilla/historial', '/cuadrilla/cambios'])
 
 self.addEventListener('install', (event) => {
