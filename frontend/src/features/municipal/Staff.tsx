@@ -1,16 +1,12 @@
 import { useMunicipalScope } from '../../app/access'
 import { useApiQuery } from '../../app/useApiQuery'
 import { Badge, Button, Empty } from '../../components/ui'
+import { municipalIncidents, countOf } from '../../services/incidents'
+import { Link } from 'react-router-dom'
+import { paths } from '../../app/routes'
 import { authed, type Staff as StaffMember } from '../../services/connectedAccount'
 import { PersonnelInvitations, useAdministrativeAction } from '../administration/PersonnelInvitations'
 import { QueryContent } from '../incidents/IncidentUi'
-
-export function Crews() {
-  return <main className="admin-content">
-    <div className="admin-toolbar"><div><h2>Cuadrillas</h2><p>Organiza los equipos de trabajo del municipio.</p></div><Button disabled>Nueva cuadrilla</Button></div>
-    <section className="card profile-form"><Empty>La gestión de cuadrillas y sus integrantes estará disponible próximamente.</Empty></section>
-  </main>
-}
 
 export function Staff() {
   const { id } = useMunicipalScope()
@@ -20,6 +16,7 @@ export function Staff() {
 function MunicipalStaff({ id }: { id: string }) {
   const scope = '/identity/municipalities/' + encodeURIComponent(id)
   const staff = useApiQuery(scope, (signal) => authed<StaffMember[]>(scope + '/staff', 'GET', undefined, signal))
+  const overview = useApiQuery(id, (signal) => municipalIncidents.overview(id, signal))
   const action = useAdministrativeAction(staff.retry)
 
   function change(member: StaffMember, value: string, label: string) {
@@ -31,16 +28,17 @@ function MunicipalStaff({ id }: { id: string }) {
   }
 
   return <main className="admin-content system-admin-main">
-    <h1>Personal municipal</h1>
+    <div className="admin-toolbar"><h2>Trabajadores y personal</h2><Link className="btn secondary" to={paths.orders}>Consultar Órdenes</Link></div>
     <section className="card system-admin-section">
       <h2>Trabajadores</h2>
       {action.feedback}
       <QueryContent query={staff} loading="Cargando trabajadores…">{(members) => members.length
         ? <div className="table-wrap"><table>
-          <thead><tr><th scope="col">Nombre</th><th scope="col">Correo</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead>
+          <thead><tr><th scope="col">Nombre</th><th scope="col">Correo</th><th scope="col">Estado</th><th scope="col">Órdenes</th><th scope="col">Permisos</th></tr></thead>
           <tbody>{members.map((member) => <tr key={member.userId}>
             <td>{member.name} {member.surname}</td><td>{member.email}</td>
             <td><Badge tone={member.isSuspended ? 'gray' : 'green'}>{member.isSuspended ? 'Suspendido' : 'Activo'}</Badge></td>
+            <td><WorkerCounts counts={overview.state.status === "success" ? overview.state.data.workers.find((row) => row.workerId === member.userId)?.statuses ?? [] : undefined} /></td>
             <td><div className="button-row">
               <Button variant="secondary" disabled={action.busy} onClick={() =>
                 change(member, member.isSuspended ? 'resume' : 'suspend', member.isSuspended ? 'Reactivar' : 'Suspender')}>
@@ -53,4 +51,8 @@ function MunicipalStaff({ id }: { id: string }) {
     </section>
     <PersonnelInvitations municipalities={[]} workerScope={id} />
   </main>
+}
+function WorkerCounts({ counts }: { counts?: import('../../services/incidents').CountByKey[] }) {
+  if (!counts) return <span>Resumen no disponible</span>
+  return <span>{countOf(counts, 'Assigned')} pendientes ? {countOf(counts, 'InProgress')} en proceso ? {countOf(counts, 'Completed')} finalizadas</span>
 }

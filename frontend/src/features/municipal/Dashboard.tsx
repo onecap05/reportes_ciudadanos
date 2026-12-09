@@ -1,4 +1,7 @@
-import { CheckCircle2, Clock3, Eye, Wrench } from 'lucide-react'
+import { useState } from 'react'
+import { countOf, municipalIncidents, type CountByKey } from '../../services/incidents'
+import { categories, type Category } from "../../types/civic"
+import { QueryContent } from "../incidents/IncidentUi"
 import { Link } from 'react-router-dom'
 import { useMunicipalScope } from '../../app/access'
 import { paths } from '../../app/routes'
@@ -11,25 +14,45 @@ import { CommunityAlertsPanel } from './CommunityAlertsPanel'
 import './municipalDashboard.css'
 import './communityRanking.css'
 
-const stats = [
-  ['Pendientes', Clock3, 'gray', 'Incidentes por atender'], ['En revisión', Eye, 'blue', 'Revisión municipal'],
-  ['En proceso', Wrench, 'orange', 'Atención en curso'], ['Resueltos', CheckCircle2, 'green', 'Casos concluidos'],
-] as const
+const stats = [['Pending', 'Pendientes'], ['InReview', 'En revisión'], ['Assigned', 'Asignados'],
+  ['InProgress', 'En proceso'], ['Resolved', 'Resueltos']] as const
+
+function Counts({ items, label }: { items: CountByKey[]; label: (key: string) => string }) {
+  const max = Math.max(1, ...items.map((item) => item.count))
+  return items.length ? <ul className="civic-bars">{items.map((item) => <li key={item.key}>
+    <span>{label(item.key)}</span><meter aria-label={label(item.key)} min={0} max={max} value={item.count} /><strong>{item.count}</strong>
+  </li>)}</ul> : <Empty>No hay incidentes para este resumen.</Empty>
+}
 
 export function Dashboard() {
   const { id } = useMunicipalScope()
+  const [communityOpen, setCommunityOpen] = useState(false)
+  const overview = useApiQuery(id, (signal) => municipalIncidents.overview(id, signal))
   const ranking = useApiQuery(id, (signal) => community.ranking(id, signal))
   return <main className="admin-content municipal-dashboard">
-    <div className="stat-grid municipal-status-grid">{stats.map(([name, Icon, tone, description]) => <div className="stat-card" key={name}>
-      <div><span className={`municipal-stat-icon ${tone}`}><Icon /></span><Badge tone={tone}>{name}</Badge></div>
-      <b aria-label="Dato aún no disponible">—</b><p>{description}</p>
-    </div>)}</div>
-    <div className="admin-grid">
-      <section className="card profile-form"><h3>Evolución de incidentes</h3><Empty>Las estadísticas de reportes estarán disponibles próximamente.</Empty></section>
-      <section className="card profile-form"><h3>Por categoría</h3><Empty>La distribución por categoría estará disponible próximamente.</Empty></section>
-    </div>
-    <CommunityMetrics municipalityId={id} />
-    <CommunityAlertsPanel municipalityId={id} />
+    <section className="card civic-brief">
+      <h2>Atención municipal</h2>
+      <div className="button-row"><Link className="btn primary" to={paths.incidents + '?status=Pending'}>Revisar pendientes</Link>
+        <Link className="btn secondary" to={paths.orders}>Consultar Órdenes</Link>
+        <Link className="btn secondary" to={paths.municipalRoutes}>Planificar ruta</Link></div>
+    </section>
+    <QueryContent query={overview} loading="Cargando indicadores del municipio…">{(data) => <>
+      <div className="stat-grid civic-metrics">{stats.map(([status, label]) => <Link className="stat-card" key={status}
+        to={paths.incidents + '?status=' + status}><span>{label}</span><strong>{countOf(data.incidents, status)}</strong></Link>)}</div>
+      <section className="card civic-brief"><h2>Órdenes de trabajo</h2>
+        <p><strong>{countOf(data.orders, 'Assigned') + countOf(data.orders, 'InProgress')}</strong> activas · <strong>{countOf(data.orders, 'Completed')}</strong> finalizadas</p>
+      </section>
+      <div className="admin-grid">
+        <section className="card civic-brief"><h2>Incidentes por día</h2><p>Últimos 30 días · UTC</p>
+          <Counts items={data.daily.map(({ day, count }) => ({ key: day, count }))}
+            label={(day) => new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(day.endsWith('Z') ? day : day + 'Z'))} />
+        </section>
+        <section className="card civic-brief"><h2>Incidentes por categoría</h2>
+          <Counts items={data.categories} label={(key) => categories[key as Category] ?? key} /></section>
+      </div>
+    </>}</QueryContent>
+    <details className="card civic-brief" onToggle={(event) => setCommunityOpen(event.currentTarget.open)}><summary>Participación comunitaria</summary>
+    {communityOpen && <><CommunityMetrics municipalityId={id} /><CommunityAlertsPanel municipalityId={id} /></>}
     <section className="card priority-table">
       <div className="card-head"><div><h3>Prioridad comunitaria</h3><p>Incidentes con seguimiento de la comunidad</p></div>
         <div className="button-row"><Button variant="secondary" onClick={ranking.retry}>Actualizar</Button><Link className="btn secondary" to={paths.incidents}>Ir a incidentes</Link></div>
@@ -46,6 +69,7 @@ export function Dashboard() {
         </> : <Empty>No hay incidentes en el ranking de este municipio.</Empty>
       )}
     </section>
+    </details>
   </main>
 }
 

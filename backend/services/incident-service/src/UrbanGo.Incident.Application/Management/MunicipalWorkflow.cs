@@ -14,8 +14,14 @@ public sealed record IncidentFilter(IncidentStatus? Status, string? CategoryCode
     DateTimeOffset? To, string? Folio, bool Ascending, PageRequest Page);
 public sealed record WorkScope(Guid MunicipalityId, Guid? WorkerId = null);
 public sealed record OrderFilter(WorkOrderStatus? Status, bool History, PageRequest Page);
+public sealed record ReportHeading(string Folio, string Title, ReportAddress? Address);
 public sealed record IncidentSummary(Guid Id, Guid MunicipalityId, string CategoryCode, double Latitude, double Longitude,
-    IncidentStatus Status, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, long Revision);
+    IncidentStatus Status, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, long Revision, ReportHeading? Report = null);
+public sealed record CountByKey(string Key, int Count);
+public sealed record DailyIncidentCount(DateTime Day, int Count);
+public sealed record WorkerOrderCounts(Guid WorkerId, IReadOnlyList<CountByKey> Statuses);
+public sealed record MunicipalOverview(IReadOnlyList<CountByKey> Incidents, IReadOnlyList<CountByKey> Categories,
+    IReadOnlyList<DailyIncidentCount> Daily, IReadOnlyList<CountByKey> Orders, IReadOnlyList<WorkerOrderCounts> Workers);
 public sealed record AssociatedReport(Guid Id, string Folio, string Title, string Description, DateTimeOffset CreatedAt);
 public sealed record OrderSummary(Guid Id, Guid IncidentId, Guid MunicipalityId, Guid WorkerId, Guid AssignedBy,
     WorkOrderStatus Status, int Progress, DateTimeOffset AssignedAt, DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt,
@@ -32,6 +38,7 @@ public sealed record WorkProblem(string Description, ReportAddress? Address);
 
 public interface IWorkflowStore
 {
+    Task<MunicipalOverview> OverviewAsync(Guid municipality, DateTimeOffset now, CancellationToken ct);
     Task<Page<IncidentSummary>> ListIncidentsAsync(Guid municipality, IncidentFilter filter, CancellationToken ct);
     Task<IncidentSummary?> FindIncidentAsync(Guid municipality, Guid id, CancellationToken ct);
     Task<Page<AssociatedReport>?> ListReportsAsync(Guid municipality, Guid id, PageRequest page, CancellationToken ct);

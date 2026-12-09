@@ -11,11 +11,39 @@ internal sealed class WorkflowStore(IncidentDbContext db) : IWorkflowStore
 {
     private static readonly Expression<Func<IncidentAggregate, IncidentSummary>> IncidentView =
         row => new(row.Id, row.MunicipalityId, row.CategoryCode, row.Latitude, row.Longitude,
-            row.Status, row.CreatedAt, row.UpdatedAt, row.Revision);
+            row.Status, row.CreatedAt, row.UpdatedAt, row.Revision,
+            row.Reports.OrderBy(report => report.CreatedAt).ThenBy(report => report.Id)
+                .Select(report => new ReportHeading(report.Folio, report.Title, report.Address)).FirstOrDefault());
 
     private static readonly Expression<Func<WorkOrder, OrderSummary>> OrderView =
         row => new(row.Id, row.IncidentId, row.MunicipalityId, row.WorkerId, row.AssignedBy,
             row.Status, row.Progress, row.AssignedAt, row.StartedAt, row.FinishedAt, row.UpdatedAt, row.Revision);
+
+    public async Task<MunicipalOverview> OverviewAsync(Guid municipality, DateTimeOffset now, CancellationToken ct)
+    {
+        now = now.ToUniversalTime();
+        var incidents = Incidents(municipality).AsNoTracking();
+        var breakdown = await incidents.GroupBy(row => new { row.Status, row.CategoryCode })
+            .Select(group => new { group.Key, Count = group.Count() }).ToArrayAsync(ct);
+        var cutoff = new DateTimeOffset(now.UtcDateTime.Date.AddDays(-29), TimeSpan.Zero);
+        var daily = await db.Database.SqlQuery<DailyIncidentCount>($"""
+            SELECT date_trunc('day', "CreatedAt", 'UTC') AS "Day", count(*)::integer AS "Count"
+            FROM incidents
+            WHERE "MunicipalityId" = {municipality} AND "CreatedAt" >= {cutoff} AND "CreatedAt" <= {now}
+            GROUP BY 1
+            ORDER BY 1
+            """).ToArrayAsync(ct);
+        var orders = await db.WorkOrders.AsNoTracking().Where(row => row.MunicipalityId == municipality)
+            .GroupBy(row => new { row.WorkerId, row.Status })
+            .Select(group => new { group.Key, Count = group.Count() }).ToArrayAsync(ct);
+        return new(
+            breakdown.GroupBy(row => row.Key.Status).Select(group => new CountByKey(group.Key.ToString(), group.Sum(row => row.Count))).ToArray(),
+            breakdown.GroupBy(row => row.Key.CategoryCode).Select(group => new CountByKey(group.Key, group.Sum(row => row.Count))).ToArray(),
+            daily,
+            orders.GroupBy(row => row.Key.Status).Select(group => new CountByKey(group.Key.ToString(), group.Sum(row => row.Count))).ToArray(),
+            orders.GroupBy(row => row.Key.WorkerId).Select(group => new WorkerOrderCounts(group.Key,
+                group.Select(row => new CountByKey(row.Key.Status.ToString(), row.Count)).ToArray())).ToArray());
+    }
 
     public Task<Page<IncidentSummary>> ListIncidentsAsync(Guid municipality, IncidentFilter filter, CancellationToken ct)
     {

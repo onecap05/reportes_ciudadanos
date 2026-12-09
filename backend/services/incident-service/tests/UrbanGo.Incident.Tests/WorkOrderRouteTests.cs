@@ -213,6 +213,7 @@ public sealed class WorkOrderRouteTests
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddIncidentPersistence("Host=unused;Database=incident_db");
+        builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<MunicipalWorkflow>();
         builder.Services.AddScoped<IOperationalEvidence>(_ => throw new InvalidOperationException());
         builder.Services.AddScoped<IncidentPriorities>();
@@ -235,6 +236,13 @@ public sealed class WorkOrderRouteTests
         using var caller = new HttpClient { BaseAddress = new(app.Urls.Single()) };
         var path = $"/municipalities/{Municipality}/routes/preview";
         var input = new { start = Start, orderIds = new[] { First.OrderId }, criterion = "efficient" };
+        var overview = $"/municipalities/{Municipality}/overview";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await caller.GetAsync(overview, Ct)).StatusCode);
+        using (var workerOverview = new HttpRequestMessage(HttpMethod.Get, overview))
+        {
+            workerOverview.Headers.Authorization = new("Bearer", "worker");
+            Assert.Equal(HttpStatusCode.Forbidden, (await caller.SendAsync(workerOverview, Ct)).StatusCode);
+        }
         Assert.Equal(HttpStatusCode.Unauthorized, await Call(path, "", null));
         Assert.Equal(HttpStatusCode.Forbidden, await Call(path, input, "worker"));
         Assert.Equal(HttpStatusCode.Forbidden, await Call($"/municipalities/{Guid.NewGuid()}/routes/preview", input, "municipal"));

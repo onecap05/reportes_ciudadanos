@@ -13,6 +13,8 @@ internal static class WorkflowEndpoints
         var municipal = app.MapGroup("/municipalities/{municipalityId:guid}")
             .AddEndpointFilter((context, next) => AuthorizeAsync(context, next, "municipal"));
         municipal.MapPost("/routes/preview", RoutePlanningEndpoint.PreviewAsync);
+        municipal.MapGet("/overview", (HttpContext http, IWorkflowStore store, TimeProvider clock, CancellationToken ct) =>
+            store.OverviewAsync(Actor(http).MunicipalityId, clock.GetUtcNow(), ct));
         municipal.MapRouteItineraries(app);
         var incidents = municipal.MapGroup("/incidents");
         incidents.MapGet("", ListIncidentsAsync);

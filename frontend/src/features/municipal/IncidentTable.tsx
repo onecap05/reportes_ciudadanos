@@ -5,7 +5,7 @@ import { paths } from '../../app/routes'
 import { useApiQuery } from '../../app/useApiQuery'
 import { Button, Empty, ErrorMessage, Modal, errorText } from '../../components/ui'
 import { ApiError } from '../../services/connectedAccount'
-import { incidentStatuses, municipalIncidents, type IncidentSummary, type MunicipalDecision } from '../../services/incidents'
+import { addressLine, incidentStatuses, municipalIncidents, type IncidentSummary, type MunicipalDecision } from '../../services/incidents'
 import { categories } from '../../types/civic'
 import { IncidentDate, PageControls, EvidenceList, QueryContent, StatusBadge } from '../incidents/IncidentUi'
 
@@ -73,9 +73,9 @@ export function IncidentsAdmin() {
         {page.items.length === 0 ? <Empty>No hay incidentes con estos filtros.</Empty> : <div className="table-wrap"><table>
           <thead><tr><th scope="col">Categoría</th><th scope="col">Fecha</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead>
           <tbody>{page.items.map((item) => <tr key={item.id}>
-            <td>{categories[item.categoryCode]}</td><td><IncidentDate value={item.createdAt} /></td>
+            <td><strong>{item.report?.title ?? categories[item.categoryCode]}</strong><div>{item.report?.folio} ? {categories[item.categoryCode]}</div></td><td>{addressLine(item.report?.address) || "Punto registrado en el mapa"}</td><td><IncidentDate value={item.createdAt} /></td>
             <td><StatusBadge status={item.status} /></td>
-            <td><Link to={{ pathname: paths.review(item.id), search: serialized }} aria-label={'Revisar incidente ' + item.id}>Revisar</Link></td>
+            <td><Link to={{ pathname: paths.review(item.id), search: serialized }} aria-label={'Revisar incidente ' + item.id}>{item.status === "Pending" ? "Revisar" : "Ver gesti?n"}</Link></td>
           </tr>)}</tbody>
         </table></div>}
         <PageControls offset={offset} next={page.nextOffset} move={(next) => update((params) => {
@@ -112,8 +112,10 @@ function ReviewContent({ incident, refresh }: { incident: IncidentSummary; refre
   const reports = useApiQuery(id + ':' + reportOffset, (signal) => municipalIncidents.reports(municipality, id, reportOffset, signal))
   const history = useApiQuery(id + ':' + statusOffset, (signal) => municipalIncidents.history(municipality, id, statusOffset, signal))
   return <>
-    <h3>{categories[incident.categoryCode]}</h3>
+    <h3>{incident.report?.title ?? categories[incident.categoryCode]}</h3>
+    <p>{incident.report?.folio} ? {categories[incident.categoryCode]}</p>
     <p><StatusBadge status={incident.status} /> · {incident.latitude}, {incident.longitude}</p>
+    <p>{addressLine(incident.report?.address) || "Ubicación registrada en el mapa"}</p>
     <p>Creado el <IncidentDate value={incident.createdAt} /></p>
     <IncidentActions incident={incident} refresh={refresh} />
     <section>

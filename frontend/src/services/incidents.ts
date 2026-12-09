@@ -51,8 +51,16 @@ export type PriorityPage = Page<IncidentPriority> & {
   geospatialStatus: 'available' | 'unavailable' | 'invalid_response' | 'municipality_unavailable' | 'input_limit'
   geospatialFrom: string | null; geospatialTo: string | null; epsMeters: number | null; minPoints: number | null
 }
+export type CountByKey = { key: string; count: number }
+export type MunicipalOverview = { incidents: CountByKey[]; orders: CountByKey[]; categories: CountByKey[];
+  daily: { day: string; count: number }[]; workers: { workerId: string; statuses: CountByKey[] }[] }
+export const countOf = (items: CountByKey[], key: string) => items.find((item) => item.key === key)?.count ?? 0
+export function addressLine(address?: ReportAddress | null) {
+  return [[address?.street, address?.exteriorNumber].filter(Boolean).join(" "), address?.neighborhood, address?.reference].filter(Boolean).join(", ")
+}
 export type IncidentSummary = ReportLocation & {
   id: string; municipalityId: string; status: IncidentStatus; createdAt: string; updatedAt: string; revision: number
+  report?: { title: string; folio: string; address?: ReportAddress | null } | null
 }
 export type AssociatedReport = Pick<CitizenReport, 'id' | 'folio' | 'title' | 'description' | 'createdAt'>
 export type StatusChange = {
@@ -122,6 +130,8 @@ export const citizenIncidents = {
 }
 
 export const municipalIncidents = {
+  overview: (municipality: string, signal: AbortSignal) =>
+    read<MunicipalOverview>(municipal(municipality) + "/overview", signal),
   async priorities(municipality: string, filters: PriorityFilters, offset: number, limit: number, signal: AbortSignal) {
     const query = new URLSearchParams({ offset: String(offset), limit: String(limit), order: 'desc' })
     if (filters.categoryCode) query.set('categoryCode', filters.categoryCode)

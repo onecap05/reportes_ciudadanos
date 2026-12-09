@@ -11,10 +11,9 @@ import { geospatial, type GeoAnalysis, type GeoPosition } from '../../services/g
 import { incidentStatuses, municipalIncidents, type ActiveIncidentStatus, type IncidentPriority,
   type PriorityFilters, type PriorityLevel } from '../../services/incidents'
 import { categories, type Category } from '../../types/civic'
-import { ConnectedExploreMap } from '../geospatial/ConnectedExploreMap'
 import { CivicMap } from '../geospatial/Map'
 import { priorityMarkers, priorityPoints } from '../geospatial/priorityMarkers'
-import { IncidentDate, PageControls } from '../incidents/IncidentUi'
+import { IncidentDate, PageControls, QueryContent, StatusBadge } from '../incidents/IncidentUi'
 import { PriorityLabel, PriorityRanking, PriorityRecommendation } from './PriorityRanking'
 import './priorityMap.css'
 
@@ -32,7 +31,49 @@ const timeout = (signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.ti
 
 export function MunicipalMap() {
   const { id } = useMunicipalScope()
-  return <ConnectedExploreMap key={id} municipalityId={id} />
+  return <OperationalMap key={id} municipality={id} />
+}
+
+function OperationalMap({ municipality }: { municipality: string }) {
+  const [status, setStatus] = useState('')
+  const [offset, setOffset] = useState(0)
+  const [selected, select] = useState('')
+  const [focus, setFocus] = useState<{ center: GeoPosition; zoom: number }>()
+  const query = useApiQuery([municipality, status, offset].join('/'), (signal) => {
+    const params = new URLSearchParams({ limit: '30', offset: String(offset) })
+    if (status) params.set('status', status)
+    return municipalIncidents.list(municipality, params, signal)
+  })
+  const boundary = useApiQuery(municipality, (signal) => geospatial.boundary(municipality, signal))
+  const items = query.state.status === 'success' ? query.state.data.items : []
+  const item = items.find((entry) => entry.id === selected)
+  function changePage(value: number) {
+    setOffset(value)
+    select('')
+    setFocus(undefined)
+  }
+  return <main className="admin-content">
+    <section className="card civic-brief">
+      <div className="admin-toolbar"><div><h2>Mapa operativo</h2><p>Incidentes municipales, incluidos los estados internos.</p></div>
+        <Link className="btn secondary" to={paths.zones}>Prioridades y concentración</Link></div>
+      <label>Estado<select value={status} onChange={(event) => { setStatus(event.target.value); changePage(0) }}>
+        <option value="">Todos los estados</option>{Object.entries(incidentStatuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select></label>
+      <div className="priority-map-frame"><CivicMap interactive showGeolocate={false} label="Mapa operativo municipal" focus={focus}
+        boundary={boundary.state.status === 'success' ? boundary.state.data : undefined} onRouteStop={select}
+        routePins={items.map((entry, index) => ({ id: entry.id, point: [entry.longitude, entry.latitude], text: String(offset + index + 1),
+          label: entry.report?.title ?? categories[entry.categoryCode], kind: 'stop', active: entry.id === selected }))} /></div>
+      {item && <section className="civic-brief"><h3>{item.report?.title ?? categories[item.categoryCode]}</h3>
+        <p>{item.report?.folio} · {categories[item.categoryCode]}</p><StatusBadge status={item.status} /> <Link to={paths.review(item.id)}>Abrir gestión</Link></section>}
+      <QueryContent query={query} loading="Cargando incidentes…">{(page) => <>
+        {page.items.length ? <ul className="civic-map-list">{page.items.map((entry, index) => <li key={entry.id}>
+          <Button variant="secondary" onClick={() => { select(entry.id); setFocus({ center: [entry.longitude, entry.latitude], zoom: 16 }) }}>
+            {offset + index + 1}. {entry.report?.title ?? categories[entry.categoryCode]}
+          </Button><StatusBadge status={entry.status} /></li>)}</ul> : <Empty>No hay incidentes con este filtro.</Empty>}
+        <PageControls offset={offset} next={page.nextOffset} limit={30} move={changePage} />
+      </>}</QueryContent>
+    </section>
+  </main>
 }
 
 export function Zones() {

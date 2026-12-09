@@ -45,7 +45,16 @@ public sealed class MunicipalWorkflowTests
             await db.SaveChangesAsync();
             db.ChangeTracker.Clear();
             var store = new WorkflowStore(db);
+            var overview = await store.OverviewAsync(incident.MunicipalityId, now.AddDays(1), default);
+            Assert.Equal(new CountByKey("Assigned", 1), Assert.Single(overview.Incidents));
+            Assert.Equal(new CountByKey(incident.CategoryCode, 1), Assert.Single(overview.Categories));
+            Assert.Equal(1, Assert.Single(overview.Daily).Count);
+            Assert.Equal(new CountByKey("Assigned", 1), Assert.Single(overview.Orders));
+            Assert.Equal(worker, Assert.Single(overview.Workers).WorkerId);
+            Assert.Empty((await store.OverviewAsync(Guid.NewGuid(), now.AddDays(1), default)).Incidents);
             var details = Assert.IsType<OrderDetails>(await store.FindOrderAsync(scope, order.Id, default));
+            Assert.Equal(report.Folio, details.Incident.Report?.Folio);
+            Assert.Equal("Calle de prueba", details.Incident.Report?.Address?.Street);
             Assert.Equal(report.Description, details.Problem?.Description);
             Assert.Equal("Calle de prueba", details.Problem?.Address?.Street);
             Assert.Equal("Indicación municipal", details.LatestObservation);
