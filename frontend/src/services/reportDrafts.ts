@@ -1,3 +1,4 @@
+import { localTransaction, request } from './localDatabase'
 import type { Category } from '../types/civic'
 import type { CitizenReport, ReportAddress, ReportInput } from './incidents'
 import type { LocalEvidence } from '../features/incidents/evidenceFiles'
@@ -32,49 +33,8 @@ function notify(owner: string, id: string) {
   channel?.postMessage({ owner, id })
 }
 
-function request<T>(value: IDBRequest<T>) {
-  return new Promise<T>((resolve, reject) => {
-    value.onsuccess = () => resolve(value.result)
-    value.onerror = () => reject(value.error)
-  })
-}
-
-let opening: Promise<IDBDatabase> | undefined
-function database() {
-  opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const open = indexedDB.open('urbango-reports', 1)
-    open.onupgradeneeded = () => {
-      const drafts = open.result.createObjectStore('drafts', { keyPath: ['owner', 'id'] })
-      drafts.createIndex('owner', 'owner')
-      open.result.createObjectStore('files', { keyPath: ['owner', 'draftId', 'id'] })
-    }
-    open.onsuccess = () => {
-      open.result.onversionchange = () => { open.result.close(); opening = undefined }
-      resolve(open.result)
-    }
-    open.onerror = () => reject(open.error)
-    open.onblocked = () => { open.addEventListener('success', () => open.result.close()); reject(new Error('Cierra otras pestañas de UrbanGo para abrir los borradores.')) }
-  }).catch((error: unknown) => { opening = undefined; throw error })
-  return opening
-}
-
-async function transact<T>(mode: IDBTransactionMode, act: (drafts: IDBObjectStore, files: IDBObjectStore) => Promise<T>): Promise<T> {
-  const db = await database()
-  const transaction = db.transaction(['drafts', 'files'], mode, mode === 'readwrite' ? { durability: 'strict' } : undefined)
-  const done = new Promise<void>((resolve, reject) => {
-    transaction.oncomplete = () => resolve()
-    transaction.onabort = () => reject(transaction.error ?? new Error('Se canceló el guardado local.'))
-  })
-  // The transaction can abort before its last request settles.
-  void done.catch(() => {})
-  try {
-    const result = await act(transaction.objectStore('drafts'), transaction.objectStore('files'))
-    await done
-    return result
-  } catch (error) {
-    try { transaction.abort() } catch { /* Already completed or aborted. */ }
-    throw error
-  }
+function transact<T>(mode: IDBTransactionMode, act: (drafts: IDBObjectStore, files: IDBObjectStore) => Promise<T>) {
+  return localTransaction(['drafts', 'files'], mode, (tx) => act(tx.objectStore('drafts'), tx.objectStore('files')))
 }
 
 export function newDraft(owner: string, id: string): ReportDraft {

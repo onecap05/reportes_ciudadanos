@@ -102,24 +102,27 @@ export function ScopeSelect() {
   </select>
 }
 
-export function WorkerLayout() {
+export function WorkerLayout({ local = false }: { local?: boolean }) {
   const user = useAccount()
   const { id } = useMunicipalScope()
+  const { search } = useLocation()
+  const offlineSearch = local && new URLSearchParams(search).get('copia') === '1' ? '?copia=1' : ''
   return (
     <div className="worker-app">
       <header>
         <Logo />
         <ThemeButton />
-        <NotificationBell to={paths.workerNotes} municipalityId={id} label="Notificaciones de cuadrillas" />
-        <Link to={paths.account} className="avatar" aria-label="Mi cuenta">{user?.name[0]}{user?.surname[0]}</Link>
+        {!local && <NotificationBell to={paths.workerNotes} municipalityId={id} label="Notificaciones de cuadrillas" />}
+        {!local && <Link to={paths.account} className="avatar" aria-label="Mi cuenta">{user?.name[0]}{user?.surname[0]}</Link>}
       </header>
-      <PortalNavigation includeHome />
+      {!local && <PortalNavigation includeHome />}
       <Outlet />
       <nav className="worker-nav" aria-label="Portal de cuadrillas">
-        <NavLink to={paths.worker} end><ClipboardCheck /><span>Trabajos</span></NavLink>
-        <NavLink to={paths.workerRoutes}><Map /><span>Mi ruta</span></NavLink>
-        <NavLink to={paths.history}><Clock3 /><span>Historial</span></NavLink>
-        <NavLink to={paths.account}><User /><span>Mi cuenta</span></NavLink>
+        <NavLink to={paths.worker + offlineSearch} end><ClipboardCheck /><span>Trabajos</span></NavLink>
+        <NavLink to={paths.workerRoutes + offlineSearch}><Map /><span>Mi ruta</span></NavLink>
+        <NavLink to={paths.history + offlineSearch}><Clock3 /><span>Historial</span></NavLink>
+        {local ? <NavLink to={paths.workerChanges + offlineSearch}><ClipboardCheck /><span>Cambios</span></NavLink>
+          : <NavLink to={paths.account}><User /><span>Mi cuenta</span></NavLink>}
       </nav>
     </div>
   )

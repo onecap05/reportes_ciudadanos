@@ -482,3 +482,12 @@ El trabajador utiliza `GET /api/incidents/worker/municipalities/{municipalityId}
 Antes de habilitar estas pantallas en el entorno habitual, aplica las migraciones de Incident y actualiza su imagen. Para calcular rutas activa el perfil OSRM con el grafo completo descrito anteriormente. La búsqueda opcional reutiliza el endpoint privado `/reverse` configurado por `ReverseGeocoding:Endpoint` para obtener el endpoint hermano `/search`. Comparte el límite y la caché con la búsqueda inversa. La selección manual del mapa y de coordenadas funciona sin geocodificación.
 
 Las pruebas de itinerarios usan PostgreSQL aislado con la migración aplicada y `INCIDENT_TEST_CONNECTION`. Verifican firma, idempotencia, sustitución, cancelación, estados actuales y ocultación ante reasignación. El recálculo exacto se cubre en las pruebas del planificador. Usa `npm test` y `npm run build` desde `frontend` para las comprobaciones de interfaz y contratos.
+### Operaciones de cuadrillas preparadas sin conexión
+
+Los endpoints `POST /api/incidents/worker/municipalities/{municipalityId}/orders/{id}/start`, `/progress` y `/complete` admiten el encabezado opcional `Idempotency-Key` con un UUID. El cliente conserva la clave junto con la revisión y el cuerpo de la actividad. Los clientes existentes pueden seguir usando los endpoints sin el encabezado.
+
+Incident verifica el municipio, el rol de trabajador y la asignación antes de buscar una actividad previa. El identificador de la actividad se deriva del UUID de la orden y la clave. La actividad, la revisión y los eventos que correspondan se guardan en la transacción habitual. Una repetición con los mismos datos devuelve HTTP 200 y la vista vigente de la orden. Una clave reutilizada con otros datos, una revisión obsoleta o una transición inválida devuelven HTTP 409. Una orden fuera del alcance del trabajador devuelve HTTP 404. El esquema de PostgreSQL permanece compatible con las migraciones existentes.
+
+La lectura protegida del detalle del trabajador incorpora `problem`, con la descripción y la dirección registradas en el reporte inicial cuando existen, y `latestObservation`, con la última observación registrada. El detalle omite los identificadores de los ciudadanos y sus datos de cuenta.
+
+La prueba de concurrencia, reenvío e integridad se ejecuta con `dotnet test backend/services/incident-service/tests/UrbanGo.Incident.Tests -c Release` y `INCIDENT_TEST_CONNECTION` apuntando a un PostgreSQL de pruebas. Verifica el historial y el ámbito de acceso en un esquema temporal.

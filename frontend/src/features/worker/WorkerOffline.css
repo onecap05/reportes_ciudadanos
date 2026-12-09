@@ -1,0 +1,22 @@
+.worker-copy {
+  margin-block: 1rem;
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.worker-copy .button-row {
+  flex-wrap: wrap;
+  margin-block-start: .75rem;
+}
+
+.worker-offline-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: .75rem;
+}
+
+.worker-offline-list > li {
+  padding-block: .75rem;
+  border-top: 1px solid var(--border);
+}

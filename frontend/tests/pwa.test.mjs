@@ -40,7 +40,10 @@ test('El trabajador sirve recursos de la app sin conexión y deja intactas API, 
     return response
   }
   assert.equal(await handle('/ciudadano/reportar?draft=local', { mode: 'navigate' }), '/index.html')
-  assert.equal(await handle('/cuadrilla', { mode: 'navigate' }), '/offline.html')
+  assert.equal(await handle('/cuadrilla', { mode: 'navigate' }), '/index.html')
+  assert.equal(await handle('/cuadrilla/ruta', { mode: 'navigate' }), '/index.html')
+  assert.equal(await handle('/cuadrilla/ordenes/local', { mode: 'navigate' }), '/index.html')
+  assert.equal(await handle('/cuadrilla/notificaciones', { mode: 'navigate' }), '/offline.html')
   assert.equal(await handle('/assets/app.js'), '/assets/app.js')
   assert.equal(handle('/api/incidents/reports'), undefined)
   assert.equal(handle('/api/identity/browser/refresh', { method: 'POST' }), undefined)

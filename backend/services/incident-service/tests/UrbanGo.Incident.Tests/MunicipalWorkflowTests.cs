@@ -1,13 +1,91 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using UrbanGo.Incident.Api.Integrations;
+using UrbanGo.Incident.Application.Management;
+using UrbanGo.Incident.Application.Messaging;
 using UrbanGo.Incident.Domain.Incidents;
+using UrbanGo.Incident.Infrastructure.Messaging;
+using UrbanGo.Incident.Infrastructure.Persistence;
 using Xunit;
 
 namespace UrbanGo.Incident.Tests;
 
 public sealed class MunicipalWorkflowTests
 {
+    [PostgresFact]
+    public async Task Worker_replays_are_scoped_and_record_exactly_one_activity_under_concurrency()
+    {
+        var connection = Environment.GetEnvironmentVariable(PostgresFactAttribute.ConnectionVariable)!;
+        var schema = $"incident_worker_test_{Guid.NewGuid():N}";
+        await using var admin = new NpgsqlConnection(connection);
+        await admin.OpenAsync();
+        await using var create = new NpgsqlCommand($"CREATE SCHEMA {schema}", admin);
+        await create.ExecuteNonQueryAsync();
+        try
+        {
+            var scoped = new NpgsqlConnectionStringBuilder(connection) { SearchPath = schema }.ConnectionString;
+            var options = new DbContextOptionsBuilder<IncidentDbContext>().UseNpgsql(scoped).Options;
+            await using var db = new IncidentDbContext(options);
+            await db.Database.MigrateAsync();
+            var incident = IncidentDomainTests.CreateIncident();
+            var now = IncidentDomainTests.CreatedAt;
+            var manager = Guid.NewGuid();
+            var worker = Guid.NewGuid();
+            var scope = new WorkScope(incident.MunicipalityId, worker);
+            var report = incident.AddReport(Guid.NewGuid(), $"TEST-{Guid.NewGuid():N}", Guid.NewGuid(), "Bache", "Descripción de prueba", now,
+                address: new ReportAddress("Calle de prueba"));
+            var review = incident.Review(manager, now, null);
+            var order = new WorkOrder(Guid.NewGuid(), incident, worker, manager, now, "Indicación municipal");
+            var assignment = incident.Assign(order, null);
+            db.Incidents.Add(incident);
+            db.StatusHistory.AddRange(review, assignment);
+            db.WorkOrders.Add(order);
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+            var store = new WorkflowStore(db);
+            var details = Assert.IsType<OrderDetails>(await store.FindOrderAsync(scope, order.Id, default));
+            Assert.Equal(report.Description, details.Problem?.Description);
+            Assert.Equal("Calle de prueba", details.Problem?.Address?.Street);
+            Assert.Equal("Indicación municipal", details.LatestObservation);
+            Assert.Null(await store.FindOrderAsync(scope with { WorkerId = Guid.NewGuid() }, order.Id, default));
+            Assert.Null((await store.FindOrderAsync(scope with { WorkerId = null }, order.Id, default))!.Problem);
+
+            var started = Guid.NewGuid();
+            Assert.Equal(2, (await Change(scope, 1, WorkOrderAction.Started, null, "Inicio", started))!.Revision);
+            var progress = Guid.NewGuid();
+            var replies = await Task.WhenAll(
+                Change(scope, 2, WorkOrderAction.Progress, 50, "Avance", progress),
+                Change(scope, 2, WorkOrderAction.Progress, 50, "Avance", progress));
+            Assert.All(replies, item => Assert.Equal(3, item!.Revision));
+            Assert.Equal(3, (await Change(scope, 1, WorkOrderAction.Started, null, " Inicio ", started))!.Revision);
+            await Assert.ThrowsAsync<WorkflowConflict>(() => Change(scope, 2, WorkOrderAction.Progress, 60, "Avance", progress));
+            await Assert.ThrowsAsync<WorkflowConflict>(() => Change(scope, 2, WorkOrderAction.Progress, 50, "Avance", Guid.NewGuid()));
+            Assert.Null(await Change(scope with { MunicipalityId = Guid.NewGuid() }, 2, WorkOrderAction.Progress, 50, "Avance", progress));
+            Assert.Null(await Change(scope with { WorkerId = Guid.NewGuid() }, 2, WorkOrderAction.Progress, 50, "Avance", progress));
+            var complete = Guid.NewGuid();
+            Assert.Equal(WorkOrderStatus.Completed, (await Change(scope, 3, WorkOrderAction.Completed, null, null, complete))!.Status);
+            Assert.Equal(4, (await Change(scope, 3, WorkOrderAction.Completed, null, null, complete))!.Revision);
+
+            Assert.Equal(4, await db.WorkOrderActivity.CountAsync(item => item.OrderId == order.Id));
+            Assert.Equal(1, await db.StatusHistory.CountAsync(item => item.IncidentId == incident.Id && item.NewStatus == IncidentStatus.InProgress));
+
+            async Task<OrderSummary?> Change(WorkScope workScope, long revision, WorkOrderAction action, int? percentage,
+                string? observation, Guid key)
+            {
+                await using var dbRequest = new IncidentDbContext(options);
+                return await new MunicipalWorkflow(new WorkflowStore(dbRequest), TimeProvider.System, new IncidentEvents(new IncidentOutbox(dbRequest)))
+                    .ChangeOrderAsync(workScope, order.Id, workScope.WorkerId!.Value, revision, action, percentage, observation, default, key);
+            }
+        }
+        finally
+        {
+            await using var drop = new NpgsqlCommand($"DROP SCHEMA {schema} CASCADE", admin);
+            await drop.ExecuteNonQueryAsync();
+        }
+    }
+
     [Fact]
     public void Requires_review_and_completion_before_administrative_resolution()
     {

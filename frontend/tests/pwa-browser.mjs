@@ -7,7 +7,26 @@ import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
-let owner = 'test-citizen'
+const workerMode = process.argv.includes('--worker')
+let owner = workerMode ? 'test-worker' : 'test-citizen'
+const municipality = 'xalapa-test'
+const planId = 'plan-xalapa'
+const fixtureOrders = new Map()
+const receipts = new Map()
+const workRequests = []
+const time = '2026-12-08T08:00:00Z'
+let visiblePlan = true
+let allowWorker = true
+function fixtureOrder(id) {
+  return {
+    id, incidentId: 'incident-' + id, municipalityId: municipality, workerId: 'test-worker', assignedBy: 'manager',
+    status: 'Assigned', assignedAt: time, startedAt: null, finishedAt: null, updatedAt: time, progress: 0, revision: 1,
+  }
+}
+fixtureOrders.set('order-active', fixtureOrder('order-active'))
+fixtureOrders.set('order-cancelled', fixtureOrder('order-cancelled'))
+fixtureOrders.set('order-reassigned', fixtureOrder('order-reassigned'))
+const workerRoles = () => workerMode && allowWorker && owner === 'test-worker' ? [{ municipalityId: municipality, role: 'worker' }] : []
 const submissions = []
 const uploads = []
 const profile = await mkdtemp(join(tmpdir(), 'urbango-pwa-'))
@@ -22,7 +41,51 @@ const server = createServer(async (req, res) => {
   }
   if (path === '/api/identity/browser/refresh') return owner
     ? json({ accessToken: 'test-grant', expiresIn: 3600, userId: owner, sessionId: 'test-session' }) : json({}, 401)
-  if (path === '/api/identity/me') return json({ id: owner, emailVerified: true, name: 'Cuenta', surname: 'Prueba', municipalRoles: [] })
+  if (path === '/api/identity/me') return json({ id: owner, emailVerified: true, name: 'Cuenta', surname: 'Prueba', municipalRoles: workerRoles() })
+  if (path === '/api/identity/municipalities/' + municipality + '/access') return workerRoles().length
+    ? json({ municipalityId: municipality, roles: workerRoles() }) : json({}, 403)
+  if (path.startsWith('/api/incidents/worker/municipalities/')) {
+    const [, scope, resource, id, action] = /municipalities\/([^/]+)\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?/.exec(path)
+    if (scope !== municipality || !workerRoles().length) return json({}, 403)
+    if (resource === 'routes') {
+      const itinerary = { id: planId, municipalityId: municipality, workerId: owner, createdAt: time, publishedAt: time,
+        state: 'Published', revision: 2 }
+      if (!id) return json({ items: visiblePlan ? [itinerary] : [], nextOffset: null })
+      if (!visiblePlan || id !== planId) return json({}, 404)
+      const point = { latitude: 19.54, longitude: -96.92 }
+      return json({ itinerary, needsReview: false, currentOrders: [{ orderId: 'order-active', incidentId: 'incident-order-active',
+        categoryCode: 'pothole', status: 'Assigned' }], preview: { municipalityId: municipality, workerId: owner,
+        start: point, end: null, criterion: 'efficient', calculatedAt: time, status: 'complete', fixedOrder: false, warnings: [],
+        excludedOrders: [], legs: [{ distanceMeters: 200, travelDurationSeconds: 50 }], totalDistanceMeters: 200, travelDurationSeconds: 50,
+        geometry: { type: 'LineString', coordinates: [[-96.93, 19.54], [-96.92, 19.54]] },
+        stops: [{ sequence: 1, orderId: 'order-active', incidentId: 'incident-order-active', orderStatus: 'Assigned', position: point }],
+      } })
+    }
+    if (!id || id === 'history') return json({ items: id ? [] : [...fixtureOrders.values()], nextOffset: null })
+    const order = fixtureOrders.get(id)
+    if (!order) return json({}, 404)
+    if (req.method === 'GET' && action) return json({ items: [], nextOffset: null })
+    if (req.method === 'GET') return json({ order, incident: { id: order.incidentId, municipalityId: municipality, categoryCode: 'pothole',
+      status: order.status, latitude: 19.54, longitude: -96.92, createdAt: time, updatedAt: time, revision: 1 },
+      problem: { description: 'Bache con indicaciones para atención', address: { street: 'Calle de prueba' } },
+      latestObservation: 'Revisar acceso de peatones' })
+    const input = JSON.parse(await body())
+    const operation = req.headers['idempotency-key']
+    workRequests.push({ operation, id, action, input })
+    if (receipts.has(operation)) return json(order)
+    if (order.revision !== input.revision || order.status === 'Cancelled') return json({ title: 'Revisión distinta' }, 409)
+    order.status = action === 'complete' ? 'Completed' : 'InProgress'
+    order.progress = action === 'complete' ? 100 : action === 'progress' ? input.progress : order.progress
+    order.revision++
+    receipts.set(operation, input)
+    if (receipts.size === 1) {
+      res.writeHead(200, { 'content-type': 'application/json', 'content-length': 1000 })
+      res.write('{"id":')
+      await delay(80)
+      return res.destroy()
+    }
+    return json(order)
+  }
   if (path.endsWith('/location')) return json({ municipalityId: 'xalapa-test', addressStatus: 'not_configured', address: null })
   if (path.endsWith('/duplicate-candidates')) return json({ candidates: [] })
   if (path.endsWith('/suggestions')) return json({ suggestions: [] })
@@ -52,7 +115,7 @@ const server = createServer(async (req, res) => {
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
 const url = 'http://127.0.0.1:' + server.address().port
 const chromePath = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe'
-const chrome = spawn(chromePath, ['--headless=new', '--no-first-run', '--disable-background-networking', '--enable-unsafe-swiftshader',
+const chrome = spawn(chromePath, ['--headless=new', '--no-first-run', '--disable-background-networking', '--disable-popup-blocking', '--enable-unsafe-swiftshader',
   '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore', windowsHide: true })
 chrome.on('error', (error) => console.error(error.message))
 
@@ -111,6 +174,10 @@ try {
   await command('Page.enable')
   await command('Network.enable')
   await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+  if (workerMode) await runWorker()
+  else await runCitizen()
+
+  async function runCitizen() {
   await command('Page.navigate', { url: url + '/ciudadano/reportar' })
   await until(() => run('!!navigator.serviceWorker.controller && !!document.querySelector("[name=title]")'), 'Worker y formulario')
   await network(true)
@@ -223,6 +290,130 @@ try {
   await command('Page.navigate', { url: url + '/ciudadano/borradores' })
   await until(() => run('location.pathname === "/iniciar-sesion"'), 'Sesión expirada requiere autenticación')
   console.log('OK Chrome móvil, trabajador de servicio, red realmente deshabilitada, fotos y videos en IndexedDB, reconexión, idempotencia, carga parcial y aislamiento de cuentas.')
+  }
+
+  async function runWorker() {
+    const navigate = async (path) => { await command('Page.navigate', { url: url + path }); await delay(350) }
+    await navigate('/offline.html')
+    await run(`new Promise((resolve, reject) => {
+      localStorage.setItem('urbango-theme', 'dark')
+      const db = indexedDB.open('urbango-reports', 1)
+      db.onupgradeneeded = () => {
+        const drafts = db.result.createObjectStore('drafts', { keyPath: ['owner', 'id'] })
+        drafts.createIndex('owner', 'owner')
+        drafts.add({ owner: 'test-citizen', id: 'prior-draft', title: 'Borrador anterior' })
+        db.result.createObjectStore('files', { keyPath: ['owner', 'draftId', 'id'] })
+      }
+      db.onsuccess = () => { db.result.close(); resolve() }
+      db.onerror = reject
+    })`)
+    await navigate('/cuadrilla')
+    await until(() => run('!!navigator.serviceWorker.controller'), 'Service Worker instalado')
+    await click('Guardar mis trabajos para usar sin conexión')
+    await until(() => has('quedaron guardados'), 'Descarga confirmada por IndexedDB')
+    assert.ok(await run('!!document.querySelector(".app.dark")'))
+    await run(`(() => {
+      const put = IDBObjectStore.prototype.put
+      window.restoreWorkerPut = () => { IDBObjectStore.prototype.put = put }
+      IDBObjectStore.prototype.put = function (...args) {
+        if (this.name === 'workerOrders') throw new DOMException('Cuota agotada en la prueba', 'QuotaExceededError')
+        return put.apply(this, args)
+      }
+    })()`)
+    await click('Guardar mis trabajos para usar sin conexión')
+    await until(() => has('No hay espacio suficiente'), 'Una descarga sin espacio conserva la copia anterior')
+    await run('window.restoreWorkerPut()')
+    assert.equal(await run(`new Promise((resolve, reject) => {
+      const db = indexedDB.open('urbango-reports', 2)
+      db.onerror = reject
+      db.onsuccess = () => {
+        const read = db.result.transaction('drafts').objectStore('drafts').get(['test-citizen', 'prior-draft'])
+        read.onerror = reject
+        read.onsuccess = () => { db.result.close(); resolve(read.result.title) }
+      }
+    })`), 'Borrador anterior')
+    await network(true)
+    await until(() => run('!navigator.onLine'), 'Chrome sin conexión')
+    await navigate('/cuadrilla/ruta')
+    await until(() => has('Próxima parada según la copia: 1'), 'Itinerario y próxima parada sin conexión')
+    assert.ok(await has('El mapa necesita conexión'))
+    assert.equal(await run('!!document.querySelector("canvas")'), false)
+    await navigate('/cuadrilla/ordenes/desconocida')
+    await until(() => has('Esta orden no está disponible'), 'Orden sin descarga')
+    await navigate('/cuadrilla/ordenes/order-active')
+    await until(() => has('Calle de prueba'), 'Detalle offline')
+    await fill('textarea', 'Inicio guardado fuera de línea', 'HTMLTextAreaElement')
+    await click('Preparar inicio')
+    await until(() => has('Cambio guardado en este dispositivo'), 'Inicio persistido')
+    await fill('input[type=number]', '50')
+    await fill('textarea', 'Avance guardado fuera de línea', 'HTMLTextAreaElement')
+    await click('Guardar avance local')
+    await until(() => has('50 %'), 'Progreso proyectado')
+    await run('window.confirm = () => true')
+    await click('Preparar finalización')
+    await until(() => has('100 %'), 'Finalización proyectada')
+    await navigate('/cuadrilla/ordenes/order-cancelled')
+    await click('Preparar inicio')
+    await until(() => has('Cambio guardado en este dispositivo'), 'Otra orden en cola')
+    await navigate('/cuadrilla/ordenes/order-reassigned')
+    await click('Preparar inicio')
+    await until(() => has('Cambio guardado en este dispositivo'), 'Orden que se reasignará en cola')
+    await navigate('/cuadrilla/cambios')
+    await until(() => has('Avance guardado fuera de línea'), 'Cola persistida tras cambios de documento')
+    assert.equal(workRequests.length, 0)
+
+    fixtureOrders.get('order-cancelled').revision = 2
+    fixtureOrders.get('order-cancelled').status = 'Cancelled'
+    fixtureOrders.delete('order-reassigned')
+    visiblePlan = false
+    await network(false)
+    await click('Comprobar sesión y conexión')
+    await until(() => has('Sincronizar cambios'), 'Portal en línea')
+    await run(`new Promise(resolve => {
+      const secondTab = window.open('about:blank', 'worker-second-tab')
+      secondTab.navigator.locks.request('urbango-worker/test-worker/xalapa-test', () => new Promise(release => {
+        window.endWorkerLock = () => { release(); secondTab.close() }
+        resolve()
+      }))
+    })`)
+    await click('Sincronizar cambios')
+    await until(() => has('Otra pestaña está procesando'), 'Bloqueo real entre pestañas')
+    assert.equal(workRequests.length, 0)
+    await run('window.endWorkerLock()')
+    await click('Sincronizar cambios')
+    await until(() => has('Error recuperable') && has('Conflicto'), 'Respuesta perdida y cancelación detectadas')
+    assert.equal(workRequests.length, 1)
+    await click('Sincronizar cambios')
+    await until(() => has('3 actividades sincronizadas'), 'Tres actividades secuenciales recibidas')
+    assert.equal(receipts.size, 3)
+    assert.equal(workRequests.length, 4)
+    assert.deepEqual(workRequests[0], workRequests[1])
+    assert.deepEqual(workRequests.filter(({ id }) => id === 'order-active').map(({ action, input }) => [action, input.revision]),
+      [['start', 1], ['start', 1], ['progress', 2], ['complete', 3]])
+    assert.equal(fixtureOrders.get('order-active').status, 'Completed')
+    assert.equal(fixtureOrders.get('order-cancelled').status, 'Cancelled')
+    assert.ok(await has('La orden ya no está disponible'))
+    await network(true)
+    await navigate('/cuadrilla/ruta')
+    await until(() => has('No hay itinerarios disponibles en esta copia'), 'Se retiró el itinerario sustituido')
+    await navigate('/cuadrilla/ordenes/order-reassigned')
+    await until(() => has('Esta orden no está disponible'), 'Se retiró la copia de la orden reasignada')
+    await navigate('/cuadrilla/cambios')
+    await run('window.confirm = () => true')
+    await click('Eliminar copia local')
+    await until(() => has('Se eliminó la copia'), 'Eliminación local confirmada')
+    await network(false)
+    allowWorker = false
+    await navigate('/cuadrilla')
+    await until(() => has('Acceso no autorizado'), 'Permiso retirado')
+    owner = 'other-worker'
+    await navigate('/cuadrilla')
+    await until(() => has('Acceso no autorizado'), 'Otra cuenta sin acceso a la copia')
+    owner = ''
+    await navigate('/cuadrilla/cambios')
+    await until(() => run('location.pathname === "/iniciar-sesion"'), 'Sesión caducada requiere autenticación')
+    console.log('OK Cuadrillas en Chrome móvil: descarga, desconexión real, itinerarios, cola persistente, reintento idempotente, cancelación y retirada de acceso.')
+  }
 } catch (error) {
   if (run) console.error(await run('document.body?.innerText').catch(() => undefined))
   throw error

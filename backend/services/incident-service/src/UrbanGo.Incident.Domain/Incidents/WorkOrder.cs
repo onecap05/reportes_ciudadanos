@@ -42,26 +42,26 @@ public sealed class WorkOrder
     public long Revision { get; private set; }
     public IReadOnlyList<WorkOrderActivity> Activity => _activity.AsReadOnly();
 
-    public void Start(Guid actor, DateTimeOffset at, string? observation)
+    public void Start(Guid actor, DateTimeOffset at, string? observation, Guid? activityId = null)
     {
         EnsureWorker(actor, WorkOrderStatus.Assigned);
-        Record(WorkOrderAction.Started, actor, at, 0, observation);
+        Record(WorkOrderAction.Started, actor, at, 0, observation, activityId);
         StartedAt = UpdatedAt;
         Status = WorkOrderStatus.InProgress;
     }
 
-    public void UpdateProgress(Guid actor, DateTimeOffset at, int progress, string? observation)
+    public void UpdateProgress(Guid actor, DateTimeOffset at, int progress, string? observation, Guid? activityId = null)
     {
         EnsureWorker(actor, WorkOrderStatus.InProgress);
         if (progress < Progress) throw new WorkflowConflict("El avance no puede retroceder.");
         if (progress is < 0 or > 99) throw new ArgumentOutOfRangeException(nameof(progress));
-        Record(WorkOrderAction.Progress, actor, at, progress, observation);
+        Record(WorkOrderAction.Progress, actor, at, progress, observation, activityId);
     }
 
-    public void Complete(Guid actor, DateTimeOffset at, string? observation)
+    public void Complete(Guid actor, DateTimeOffset at, string? observation, Guid? activityId = null)
     {
         EnsureWorker(actor, WorkOrderStatus.InProgress);
-        Record(WorkOrderAction.Completed, actor, at, 100, observation);
+        Record(WorkOrderAction.Completed, actor, at, 100, observation, activityId);
         FinishedAt = UpdatedAt;
         Status = WorkOrderStatus.Completed;
     }
@@ -80,12 +80,12 @@ public sealed class WorkOrder
         if (Status != status) throw WorkflowConflict.InvalidTransition();
     }
 
-    private void Record(WorkOrderAction action, Guid actor, DateTimeOffset at, int progress, string? observation)
+    private void Record(WorkOrderAction action, Guid actor, DateTimeOffset at, int progress, string? observation, Guid? activityId = null)
     {
         var timestamp = IncidentData.RequiredUtc(at, nameof(at));
         if (timestamp < UpdatedAt) timestamp = UpdatedAt;
         var revision = checked(Revision + 1);
-        var entry = new WorkOrderActivity(Guid.NewGuid(), Id, revision, action, IncidentData.RequiredId(actor, nameof(actor)),
+        var entry = new WorkOrderActivity(activityId ?? Guid.NewGuid(), Id, revision, action, IncidentData.RequiredId(actor, nameof(actor)),
             timestamp, progress, ValidateObservation(observation));
         _activity.Add(entry);
         Revision = revision;

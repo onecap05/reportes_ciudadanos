@@ -24,6 +24,8 @@ import { Crews, Staff } from './features/municipal/Staff'
 import { MunicipalNotifications, Notifications, WorkerNotifications } from './features/notifications/Notifications'
 import { Landing } from './features/public/Landing'
 import { WorkerHome, WorkerOrder } from './features/worker/Worker'
+import { WorkerAccess, useLocalWorker } from './features/worker/WorkerOfflineAccess'
+import { WorkerChanges } from './features/worker/WorkerChanges'
 import { MunicipalRoutePlanner } from './features/routing/MunicipalRoutePlanner'
 import { WorkerRoutes } from './features/routing/WorkerRoutes'
 
@@ -36,6 +38,30 @@ function RouteScroll() {
   return null
 }
 
+function WorkerShell() {
+  const local = Boolean(useLocalWorker())
+  const { pathname } = useLocation()
+  if (local && (pathname === paths.workerNotes || pathname === paths.workerProfile))
+    return <main className="page-shell"><Empty>Esta página requiere conexión.</Empty><Link to={paths.worker}>Volver a mis trabajos</Link></main>
+  return <WorkerLayout local={local} />
+}
+
+function workerRoutes(offline = false) {
+  return <Route element={<WorkerAccess offline={offline} />}>
+    <Route element={<WorkerShell />}>
+      <Route path={paths.worker} element={<WorkerHome />} />
+      <Route path={paths.workerRoutes} element={<WorkerRoutes />} />
+      <Route path={paths.workerChanges} element={<WorkerChanges />} />
+      <Route path={paths.history} element={<WorkerHome history />} />
+      <Route path="/cuadrilla/ordenes/:id" element={<WorkerOrder />} />
+      {!offline && <>
+        <Route path={paths.workerNotes} element={<WorkerNotifications />} />
+        <Route path={paths.workerProfile} element={<Profile />} />
+      </>}
+    </Route>
+  </Route>
+}
+
 export default function App() {
   const status = useSessionStatus()
   const account = useAccount()
@@ -44,7 +70,9 @@ export default function App() {
     if (status === 'ready' && account?.emailVerified) return startReportRetries(account.id)
   }, [status, account?.id, account?.emailVerified])
   if (status === 'loading') return <main className="page-shell" aria-busy="true"><Empty>Comprobando sesión…</Empty></main>
-  if (status === 'error') return <CivicProvider><OfflineCitizenSpace /></CivicProvider>
+  if (status === 'error') return <CivicProvider>
+    <Routes>{workerRoutes(true)}<Route path="*" element={<OfflineCitizenSpace />} /></Routes>
+  </CivicProvider>
   return (
     <CivicProvider>
       <RouteScroll />
@@ -97,16 +125,7 @@ export default function App() {
             <Route path={paths.settings} element={<Settings />} />
           </Route>
         </Route>
-        <Route element={<RequireRole role="worker" />}>
-          <Route element={<WorkerLayout />}>
-            <Route path={paths.worker} element={<WorkerHome />} />
-            <Route path={paths.workerRoutes} element={<WorkerRoutes />} />
-            <Route path={paths.history} element={<WorkerHome history />} />
-            <Route path="/cuadrilla/ordenes/:id" element={<WorkerOrder />} />
-            <Route path={paths.workerNotes} element={<WorkerNotifications />} />
-            <Route path={paths.workerProfile} element={<Profile />} />
-          </Route>
-        </Route>
+        {workerRoutes()}
       </Routes>
     </CivicProvider>
   )

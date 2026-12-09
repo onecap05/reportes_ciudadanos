@@ -139,10 +139,17 @@ internal static class WorkflowEndpoints
         var errors = WorkflowParameters.MutationErrors(revision, observation);
         if (action == WorkOrderAction.Progress && (progress is null or < 0 or > 99))
             errors["progress"] = ["Envía un avance entero entre 0 y 99."];
+        Guid? operationId = null;
+        if (http.Request.Headers.TryGetValue("Idempotency-Key", out var keys))
+        {
+            if (keys.Count != 1 || !Guid.TryParse(keys[0], out var key) || key == Guid.Empty)
+                errors["idempotencyKey"] = ["Envía un UUID válido en Idempotency-Key."];
+            else operationId = key;
+        }
         if (errors.Count != 0) return Results.ValidationProblem(errors);
 
         var actor = Actor(http);
-        return Resource(await workflow.ChangeOrderAsync(actor.WorkScope, id, actor.Id, revision, action, progress, observation, ct));
+        return Resource(await workflow.ChangeOrderAsync(actor.WorkScope, id, actor.Id, revision, action, progress, observation, ct, operationId));
     }
 
     private static Task<IResult> ListEvidenceAsync(EvidenceTarget target, HttpContext http, IOperationalEvidence evidence,

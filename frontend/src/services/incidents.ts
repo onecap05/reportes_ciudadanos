@@ -68,7 +68,8 @@ export type WorkOrder = {
   status: OrderStatus; progress: number; assignedAt: string; startedAt: string | null; finishedAt: string | null
   updatedAt: string; revision: number
 }
-export type OrderDetails = { order: WorkOrder; incident: IncidentSummary }
+export type OrderDetails = { order: WorkOrder; incident: IncidentSummary
+  problem?: { description: string; address?: ReportAddress | null } | null; latestObservation?: string | null }
 export type OrderActivity = {
   id: string; orderId: string; revision: number; action: 'Assigned' | 'Started' | 'Progress' | 'Completed' | 'Cancelled'
   actorId: string; occurredAt: string; progress: number; observation: string | null
@@ -82,7 +83,7 @@ export type WorkUpdate = RevisionInput & (
 const segment = encodeURIComponent
 const reports = '/incidents/reports'
 const report = (id: string) => reports + '/' + segment(id)
-const read = <T>(path: string, signal: AbortSignal) => authed<T>(path, 'GET', undefined, signal)
+const read = <T>(path: string, signal: AbortSignal, owner?: string) => authed<T>(path, 'GET', undefined, signal, { owner })
 const binary = (path: string, signal: AbortSignal) => authed<Blob>(path, 'GET', undefined, signal, { response: 'blob' })
 const post = <T>(path: string, input: unknown) => authed<T>(path, 'POST', input)
 const municipal = (municipality: string) => '/incidents/municipalities/' + segment(municipality)
@@ -168,16 +169,17 @@ export const municipalIncidents = {
 
 export const workerIncidents = {
   list: (municipality: string, history: boolean, offset: number, signal: AbortSignal,
-    status?: OrderStatus, limit = 20) =>
-    read<Page<WorkOrder>>(`${worker(municipality)}/orders${history ? '/history' : ''}?${orderPage(offset, status, limit)}`, signal),
-  order: (municipality: string, id: string, signal: AbortSignal) =>
-    read<OrderDetails>(order(worker(municipality), id), signal),
+    status?: OrderStatus, limit = 20, owner?: string) =>
+    read<Page<WorkOrder>>(`${worker(municipality)}/orders${history ? '/history' : ''}?${orderPage(offset, status, limit)}`, signal, owner),
+  order: (municipality: string, id: string, signal: AbortSignal, owner?: string) =>
+    read<OrderDetails>(order(worker(municipality), id), signal, owner),
   activity: (municipality: string, id: string, offset: number, signal: AbortSignal) =>
     read<Page<OrderActivity>>(`${order(worker(municipality), id)}/activity?offset=${offset}`, signal),
   evidence: (municipality: string, id: string, offset: number, signal: AbortSignal) =>
     read<Page<Evidence>>(`${order(worker(municipality), id)}/evidence?offset=${offset}`, signal),
   photo: (municipality: string, id: string, evidenceId: string, signal: AbortSignal) =>
     binary(`${order(worker(municipality), id)}/evidence/${segment(evidenceId)}`, signal),
-  update: (municipality: string, id: string, { action, ...input }: WorkUpdate) =>
-    post<WorkOrder>(`${order(worker(municipality), id)}/${action}`, input),
+  update: (municipality: string, id: string, { action, ...input }: WorkUpdate, signal?: AbortSignal,
+    idempotencyKey?: string, owner?: string) =>
+    authed<WorkOrder>(`${order(worker(municipality), id)}/${action}`, 'POST', input, signal, { idempotencyKey, owner }),
 }

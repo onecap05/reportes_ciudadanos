@@ -70,7 +70,17 @@ internal sealed class WorkflowStore(IncidentDbContext db) : IWorkflowStore
         var order = await Orders(scope).AsNoTracking().Where(row => row.Id == id).Select(OrderView).SingleOrDefaultAsync(ct);
         if (order is null) return null;
         var incident = await FindIncidentAsync(scope.MunicipalityId, order.IncidentId, ct);
-        return incident is null ? null : new(order, incident);
+        if (incident is null) return null;
+        var problem = scope.WorkerId.HasValue
+            ? await db.Reports.AsNoTracking().Where(row => row.IncidentId == order.IncidentId)
+                .OrderBy(row => row.CreatedAt).ThenBy(row => row.Id)
+                .Select(row => new WorkProblem(row.Description, row.Address)).FirstOrDefaultAsync(ct)
+            : null;
+        var observation = scope.WorkerId.HasValue
+            ? await db.WorkOrderActivity.AsNoTracking().Where(row => row.OrderId == id && row.Revision <= order.Revision
+                && row.Observation != null).OrderByDescending(row => row.Revision).Select(row => row.Observation).FirstOrDefaultAsync(ct)
+            : null;
+        return new(order, incident, problem, observation);
     }
 
     public async Task<Page<WorkOrderActivity>?> ListActivityAsync(WorkScope scope, Guid id, PageRequest page, CancellationToken ct)
@@ -85,6 +95,9 @@ internal sealed class WorkflowStore(IncidentDbContext db) : IWorkflowStore
 
     public Task<WorkOrder?> LoadOrderAsync(WorkScope scope, Guid id, CancellationToken ct) =>
         Orders(scope).SingleOrDefaultAsync(row => row.Id == id, ct);
+
+    public Task<WorkOrderActivity?> FindActivityAsync(Guid orderId, Guid activityId, CancellationToken ct) =>
+        db.WorkOrderActivity.AsNoTracking().SingleOrDefaultAsync(row => row.OrderId == orderId && row.Id == activityId, ct);
 
     public Task<WorkOrder?> LoadOrderForIncidentAsync(Guid municipality, Guid incidentId, CancellationToken ct) =>
         db.WorkOrders.SingleOrDefaultAsync(row => row.MunicipalityId == municipality && row.IncidentId == incidentId, ct);
@@ -104,7 +117,8 @@ internal sealed class WorkflowStore(IncidentDbContext db) : IWorkflowStore
         }
         catch (DbUpdateException error) when (error.InnerException is PostgresException
             { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: WorkOrderConfiguration.UniqueIncidentOrder
-                or "IX_work_order_activity_OrderId_Revision" or "IX_incident_status_history_IncidentId_IncidentRevision" })
+                or "PK_work_order_activity" or "IX_work_order_activity_OrderId_Revision"
+                or "IX_incident_status_history_IncidentId_IncidentRevision" })
         {
             throw new WorkflowConflict("El recurso cambió. Consulta la revisión vigente.");
         }

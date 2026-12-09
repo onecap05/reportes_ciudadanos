@@ -1,8 +1,9 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Link, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { Button, Empty, ErrorMessage, errorText } from '../components/ui'
 import { ApiError, authed, useAccount, useSessionExit, type MunicipalRole, type RoleAssignment } from '../services/connectedAccount'
 import { geospatial } from '../services/geospatial'
+import { restrictWorkerCopy } from '../services/workerOfflineStore'
 import { paths } from './routes'
 import { useApiQuery } from './useApiQuery'
 
@@ -13,6 +14,9 @@ type Scope = {
   select: (id: string) => void
 }
 const ScopeContext = createContext<Scope | null>(null)
+export function LocalMunicipalScope({ value, children }: { value: Scope; children: ReactNode }) {
+  return <ScopeContext.Provider value={value}>{children}</ScopeContext.Provider>
+}
 export function useMunicipalScope() {
   const scope = useContext(ScopeContext)
   if (!scope) throw new Error('El portal requiere un municipio autorizado.')
@@ -41,27 +45,34 @@ function MunicipalAccess({ role, ids, accountId }: { role: MunicipalRole; ids: s
     ),
   }))
   const scope = { id, label: options.find((option) => option.id === id)?.label ?? 'Municipio asignado', options, select }
-  return <MunicipalAuthorization key={`${accountId}/${id}/${role}/${pathname}`} role={role} scope={scope} />
+  return <MunicipalAuthorization key={`${accountId}/${id}/${role}/${pathname}`} role={role} scope={scope} accountId={accountId} />
 }
 
-function MunicipalAuthorization({ role, scope }: { role: MunicipalRole; scope: Scope }) {
+function MunicipalAuthorization({ role, scope, accountId }: { role: MunicipalRole; scope: Scope; accountId: string }) {
   const { id } = scope
+  const { pathname } = useLocation()
   const access = useApiQuery(id, (signal) =>
     authed<{ municipalityId: string; roles: RoleAssignment[] }>(
       `/identity/municipalities/${id}/access`, 'GET', undefined, signal,
     ))
+  const forbidden = access.state.status === 'error' && access.state.error instanceof ApiError && access.state.error.status === 403
+  const mismatch = access.state.status === 'success' && (access.state.data.municipalityId !== id ||
+    !access.state.data.roles.some((item) => item.role === role && item.municipalityId === id))
+  useEffect(() => {
+    if (role === 'worker' && (forbidden || mismatch))
+      void restrictWorkerCopy({ owner: accountId, municipality: id }).catch(() => {})
+  }, [role, forbidden, mismatch, accountId, id])
   if (access.state.status === 'loading') return <main className="page-shell"><Empty>Comprobando acceso…</Empty></main>
   if (access.state.status === 'error') {
-    if (access.state.error instanceof ApiError && access.state.error.status === 403) return <RestrictedAccess />
+    if (forbidden) return <RestrictedAccess />
     return <main className="page-shell">
       <h1>No se pudo comprobar el acceso</h1>
       <ErrorMessage error={errorText(access.state.error)} />
       <Button variant="secondary" onClick={access.retry}>Reintentar</Button>
+      {role === 'worker' && <Link className="btn secondary" to={pathname + '?copia=1'}>Consultar copia guardada</Link>}
     </main>
   }
-  if (access.state.data.municipalityId !== id || !access.state.data.roles.some((item) => item.role === role && item.municipalityId === id)) {
-    return <RestrictedAccess />
-  }
+  if (mismatch) return <RestrictedAccess />
   return <ScopeContext.Provider value={scope}>
     <Outlet />
   </ScopeContext.Provider>

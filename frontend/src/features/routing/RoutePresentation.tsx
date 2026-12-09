@@ -55,14 +55,17 @@ export function WorkRouteMap({ municipality, preview, start, end, selected, poin
   </>
 }
 
-export function VisitDetails({ stop, order, worker }: { stop: RouteStop; order?: CurrentOrder; worker: boolean }) {
+export function VisitDetails({ stop, order, worker, orderPath }: {
+  stop: RouteStop; order?: CurrentOrder; worker: boolean; orderPath?: string
+}) {
   const directions = worker && order && openOrder(order.status) ? navigationUrl(stop.position) : undefined
   return <div className="routing-selected" aria-live="polite">
     <h3>Parada {stop.sequence}{order ? ` · ${categories[order.categoryCode]}` : ''}</h3>
     <p><OrderBadge status={order?.status ?? stop.orderStatus} /> · Ubicación {positionLabel(stop.position)}</p>
     <p className="routing-id">Incidente {stop.incidentId}</p>
     <div className="button-row">
-      {(!worker || order) && <Link className="btn secondary" to={worker ? paths.job(stop.orderId) : paths.order(stop.orderId)}>Ver orden</Link>}
+      {(!worker || order) && <Link className="btn secondary"
+        to={orderPath ?? (worker ? paths.job(stop.orderId) : paths.order(stop.orderId))}>Ver orden</Link>}
       {directions && <a className="btn primary" href={directions} target="_blank" rel="noreferrer noopener">Abrir navegación</a>}
     </div>
   </div>

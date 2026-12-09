@@ -27,6 +27,7 @@ export const paths = {
   settings: '/municipio/configuracion',
   worker: '/cuadrilla',
   workerRoutes: '/cuadrilla/ruta',
+  workerChanges: '/cuadrilla/cambios',
   history: '/cuadrilla/historial',
   workerNotes: '/cuadrilla/notificaciones',
   workerProfile: '/cuadrilla/perfil',

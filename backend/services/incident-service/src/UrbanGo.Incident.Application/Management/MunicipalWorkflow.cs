@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using UrbanGo.Incident.Application.Messaging;
 using UrbanGo.Incident.Domain.Incidents;
 using IncidentAggregate = UrbanGo.Incident.Domain.Incidents.Incident;
@@ -25,7 +26,9 @@ public sealed record OrderSummary(Guid Id, Guid IncidentId, Guid MunicipalityId,
         order.UpdatedAt, order.Revision);
 }
 
-public sealed record OrderDetails(OrderSummary Order, IncidentSummary Incident);
+public sealed record OrderDetails(OrderSummary Order, IncidentSummary Incident, WorkProblem? Problem = null,
+    string? LatestObservation = null);
+public sealed record WorkProblem(string Description, ReportAddress? Address);
 
 public interface IWorkflowStore
 {
@@ -38,6 +41,7 @@ public interface IWorkflowStore
     Task<Page<WorkOrderActivity>?> ListActivityAsync(WorkScope scope, Guid id, PageRequest page, CancellationToken ct);
     Task<IncidentAggregate?> LoadIncidentAsync(Guid municipality, Guid id, CancellationToken ct);
     Task<WorkOrder?> LoadOrderAsync(WorkScope scope, Guid id, CancellationToken ct);
+    Task<WorkOrderActivity?> FindActivityAsync(Guid orderId, Guid activityId, CancellationToken ct);
     Task<WorkOrder?> LoadOrderForIncidentAsync(Guid municipality, Guid incidentId, CancellationToken ct);
     Task<Guid[]> FindAuthorsAsync(Guid incidentId, CancellationToken ct);
     void Add(WorkOrder order);
@@ -91,11 +95,23 @@ public sealed class MunicipalWorkflow(IWorkflowStore store, TimeProvider clock, 
     }
 
     public async Task<OrderSummary?> ChangeOrderAsync(WorkScope scope, Guid id, Guid actor, long revision,
-        WorkOrderAction action, int? progress, string? observation, CancellationToken ct)
+        WorkOrderAction action, int? progress, string? observation, CancellationToken ct, Guid? operationId = null)
     {
         if (scope.WorkerId != actor) throw new ArgumentException("La operación requiere al trabajador asignado.", nameof(actor));
         var order = await store.LoadOrderAsync(scope, id, ct);
         if (order is null) return null;
+        Guid? activityId = operationId is { } key ? ActivityId(id, key) : null;
+        async Task<OrderSummary?> ReplayAsync()
+        {
+            if (activityId is not { } eventId || await store.FindActivityAsync(id, eventId, ct) is not { } activity)
+                return null;
+            if (activity.ActorId != actor || activity.Revision - 1 != revision || activity.Action != action ||
+                (action == WorkOrderAction.Progress && activity.Progress != progress) ||
+                activity.Observation != (string.IsNullOrWhiteSpace(observation) ? null : observation.Trim()))
+                throw new WorkflowConflict("La clave de operación ya se usó con otros datos.");
+            return (await store.FindOrderAsync(scope, id, ct))?.Order;
+        }
+        if (await ReplayAsync() is { } replay) return replay;
         ExpectRevision(revision, order.Revision);
         var now = Now();
         switch (action)
@@ -104,22 +120,35 @@ public sealed class MunicipalWorkflow(IWorkflowStore store, TimeProvider clock, 
                 var incident = await store.LoadIncidentAsync(scope.MunicipalityId, order.IncidentId, ct);
                 if (incident is null) return null;
                 if (now < incident.UpdatedAt) now = incident.UpdatedAt;
-                order.Start(actor, now, observation);
+                order.Start(actor, now, observation, activityId);
                 var change = incident.Start(order, observation);
                 store.Add(change);
                 events.StatusChanged(incident, change, await store.FindAuthorsAsync(incident.Id, ct));
                 break;
             case WorkOrderAction.Progress:
-                order.UpdateProgress(actor, now, progress ?? throw new ArgumentNullException(nameof(progress)), observation);
+                order.UpdateProgress(actor, now, progress ?? throw new ArgumentNullException(nameof(progress)), observation, activityId);
                 break;
             case WorkOrderAction.Completed:
-                order.Complete(actor, now, observation);
+                order.Complete(actor, now, observation, activityId);
                 break;
             default:
                 throw new WorkflowConflict("Operación de orden no disponible.");
         }
-        await store.SaveAsync(ct);
+        try { await store.SaveAsync(ct); }
+        catch (WorkflowConflict) when (activityId.HasValue)
+        {
+            if (await ReplayAsync() is { } concurrentReplay) return concurrentReplay;
+            throw;
+        }
         return OrderSummary.From(order);
+    }
+
+    private static Guid ActivityId(Guid orderId, Guid operationId)
+    {
+        Span<byte> source = stackalloc byte[32];
+        orderId.TryWriteBytes(source[..16]);
+        operationId.TryWriteBytes(source[16..]);
+        return new Guid(SHA256.HashData(source).AsSpan(0, 16));
     }
 
     private DateTimeOffset Now()

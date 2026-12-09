@@ -28,7 +28,7 @@ export type AddressSearch = { status: 'available' | 'not_configured' | 'busy' | 
 
 const municipalityPath = (id: string) => '/incidents/municipalities/' + encodeURIComponent(id) + '/routes'
 const workerPath = (id: string) => '/incidents/worker/municipalities/' + encodeURIComponent(id) + '/routes'
-const read = <T>(path: string, signal: AbortSignal) => authed<T>(path, 'GET', undefined, signal)
+const read = <T>(path: string, signal: AbortSignal, owner?: string) => authed<T>(path, 'GET', undefined, signal, { owner })
 const post = <T>(path: string, body: unknown, signal?: AbortSignal) => authed<T>(path, 'POST', body, signal)
 const page = (offset: number) => `offset=${offset}&limit=20`
 
@@ -39,10 +39,10 @@ export const routing = {
     read<Page<PlannableOrder>>(municipalityPath(municipality) + `/orders?workerId=${encodeURIComponent(worker)}&${page(offset)}`, signal),
   address: (municipality: string, query: string | undefined, signal: AbortSignal) =>
     read<AddressSearch>(municipalityPath(municipality) + '/address' + (query ? '?query=' + encodeURIComponent(query) : ''), signal),
-  list: (municipality: string, offset: number, worker: boolean, signal: AbortSignal) =>
-    read<Page<Itinerary>>((worker ? workerPath(municipality) : municipalityPath(municipality)) + '?' + page(offset), signal),
-  detail: (municipality: string, id: string, worker: boolean, signal: AbortSignal) =>
-    read<ItineraryDetail>((worker ? workerPath(municipality) : municipalityPath(municipality)) + '/' + encodeURIComponent(id), signal),
+  list: (municipality: string, offset: number, worker: boolean, signal: AbortSignal, owner?: string) =>
+    read<Page<Itinerary>>((worker ? workerPath(municipality) : municipalityPath(municipality)) + '?' + page(offset), signal, owner),
+  detail: (municipality: string, id: string, worker: boolean, signal: AbortSignal, owner?: string) =>
+    read<ItineraryDetail>((worker ? workerPath(municipality) : municipalityPath(municipality)) + '/' + encodeURIComponent(id), signal, owner),
   save: (municipality: string, id: string, preview: Preview) =>
     post<Itinerary>(municipalityPath(municipality), { id, preview }),
   change: (municipality: string, id: string, action: 'publish' | 'cancel',

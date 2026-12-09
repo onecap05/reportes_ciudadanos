@@ -1,6 +1,7 @@
 const CACHE = 'urbango-shell-__BUILD_VERSION__'
 const assets = new Set(__SHELL_ASSETS__)
-const offlineRoutes = new Set(['/', '/ciudadano/reportar', '/ciudadano/borradores'])
+const offlineRoutes = new Set(['/', '/ciudadano/reportar', '/ciudadano/borradores',
+  '/cuadrilla', '/cuadrilla/ruta', '/cuadrilla/historial', '/cuadrilla/cambios'])
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) =>
@@ -26,7 +27,8 @@ self.addEventListener('fetch', (event) => {
       try { return await fetch(request) }
       catch {
         const cache = await caches.open(CACHE)
-        const fallback = offlineRoutes.has(url.pathname) ? '/index.html' : '/offline.html'
+        const canOpen = offlineRoutes.has(url.pathname) || /^\/cuadrilla\/ordenes\/[^/]+$/.test(url.pathname)
+        const fallback = canOpen ? '/index.html' : '/offline.html'
         return await cache.match(fallback) ?? Response.error()
       }
     })())
