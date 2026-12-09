@@ -97,8 +97,12 @@ const server = createServer(async (req, res) => {
     }
     return json(order)
   }
-  if (path.endsWith('/location')) return json({ municipalityId: 'xalapa-test', addressStatus: 'not_configured', address: null })
-  if (path.endsWith('/duplicate-candidates')) return json({ candidates: [] })
+  if (path.endsWith('/location')) return json({ municipalityId: municipality, addressStatus: 'suggested',
+    address: { street: 'Calle sugerida', neighborhood: 'Centro', municipality: 'Xalapa', state: 'Veracruz' } })
+  if (path.endsWith('/duplicate-candidates')) return json({ candidates: [{
+    incidentId: publicIncidentId, categoryCode: 'pothole', distanceMeters: 120, status: 'Pending',
+    title: 'Bache en una calle cercana', folio: 'RPT-COINCIDENCIA', address: { street: 'Calle cercana' },
+  }] })
   if (path.endsWith('/suggestions')) return json({ suggestions: [{ code: 'pothole', name: 'Bache en vialidad', matchedTerms: ['bache'] }] })
   if (path === '/api/geo/municipalities') return json([{ id: 'xalapa-test', name: 'Xalapa', isActive: true }])
   if (path === '/api/incidents/reports' && req.method === 'GET') return json({ items: [resolvedReport], nextOffset: null })
@@ -214,6 +218,21 @@ try {
   const navigate = (path) => command('Page.navigate', { url: url + path })
   const dimensions = (width, height) => command('Emulation.setDeviceMetricsOverride',
     { width, height, deviceScaleFactor: 1, mobile: width < 600 })
+  const checkWizardLayout = async () => {
+    for (const [width, height] of [[1366, 850], [768, 1024], [390, 844]]) {
+      await dimensions(width, height)
+      for (const theme of ['claro', 'oscuro']) {
+        const selector = JSON.stringify('.citizen-topbar [aria-label="Activar modo ' + theme + '"]')
+        await run('document.querySelector(' + selector + ')?.click()')
+        assert.equal(await run('!!document.querySelector(".app.dark")'), theme === 'oscuro')
+        assert.ok(await run('document.documentElement.scrollWidth <= innerWidth'), 'Formulario desbordado a ' + width)
+        assert.ok(await run(`[...document.querySelectorAll(".report-wizard :is(button, input, select, textarea):not([hidden])")]
+          .filter(element => element.getClientRects().length)
+          .every(element => { const box = element.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth + 1 })`),
+          'Controles del formulario fuera de pantalla a ' + width)
+      }
+    }
+  }
   const follow = async (selector) => {
     await until(() => run('!!document.querySelector(' + JSON.stringify(selector) + ')'), selector)
     await run(`(() => {
@@ -251,6 +270,8 @@ try {
   await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
   assert.ok(await run('document.activeElement.matches(".citizen-topbar .mobile-menu[aria-expanded=false]")'))
   await fill('textarea[name=description]', 'Un bache en la avenida', 'HTMLTextAreaElement')
+  await click('Continuar')
+  await until(() => has('Escribe un título para el reporte.'), 'Validación de campos obligatorios')
   await click('Usar categoría')
   assert.equal(await run('document.querySelector("[name=category]").value'), 'pothole')
   await until(() => has('Borrador guardado'), 'Guardado de borrador en el formulario')
@@ -303,6 +324,8 @@ try {
   await until(() => has('Ya confirmaste este problema'), 'Confirmación comunitaria registrada')
   await navigate('/ciudadano/reportar')
   await until(() => run('!!document.querySelector("[name=title]")'), 'Formulario nuevo')
+  await command('Browser.grantPermissions', { origin: url, permissions: ['geolocation'] })
+  await command('Emulation.setGeolocationOverride', { latitude: 19.54, longitude: -96.92, accuracy: 10 })
   await network(true)
   await until(() => run('!navigator.onLine'), 'Red deshabilitada en Chrome')
   await command('Page.reload')
@@ -372,9 +395,28 @@ try {
   await click('Comprobar sesión y conexión')
   await until(() => run('document.querySelector("[name=title]")?.value === "Bache guardado sin conexión"'), 'Cuenta restaurada')
   await click('Continuar')
+  await until(() => run('!!document.querySelector(".report-location-map .maplibregl-canvas")'), 'Mapa interactivo visible')
+  await click('Usar mi ubicación actual')
+  await until(() => has('Precisión aproximada de 10 m'), 'Ubicación actual aplicada al mapa')
+  await until(() => run('document.querySelector(".report-location-address label:nth-child(3) input")?.value === "Centro"'),
+    'Dirección sugerida incorporada al formulario')
+  assert.equal(await run('document.querySelector(".report-location-address input").value'), 'Calle guardada')
+  await checkWizardLayout()
   await click('Continuar')
+  await until(() => run('document.querySelector(".media-card-preview img")?.naturalWidth > 0'), 'Vista previa fotográfica recuperada')
+  await checkWizardLayout()
   await click('Continuar')
-  await until(() => has('No hay coincidencias'), 'Validación territorial y búsqueda tras volver la conexión')
+  await until(() => has('RPT-COINCIDENCIA'), 'Validación territorial y búsqueda tras volver la conexión')
+  await checkWizardLayout()
+  assert.ok(await has('Xalapa'))
+  await run('document.querySelector(".incident-candidate-card input").click()')
+  assert.ok(await run('document.querySelector(".incident-candidate-card input").checked'))
+  await run('document.querySelector(".incident-candidate-options > label input").click()')
+  assert.ok(await run('document.querySelector(".incident-candidate-options > label input").checked'))
+  await follow('button[aria-label="Editar ubicación"]')
+  await until(() => has('Volver a revisión'), 'Edición desde el resumen')
+  await click('Volver a revisión')
+  await until(() => has('RPT-COINCIDENCIA'), 'Retorno al resumen')
   await click('Enviar reporte')
   await until(() => has('Reintentar envío'), 'Pérdida de respuesta antes de confirmar folio')
   await run(`new Promise(resolve => {
@@ -393,10 +435,12 @@ try {
   assert.ok(await has('FOLIO-PRUEBA-PWA'))
   await click('Reintentar evidencias pendientes')
   await until(() => has('todas sus evidencias quedaron registrados'), 'Reintento de multimedia')
+  await checkWizardLayout()
   assert.equal(submissions.length, 2)
   assert.ok(submissions[0].key)
   assert.deepEqual(submissions[0], submissions[1])
   assert.equal(submissions[1].input.address.street, 'Calle guardada')
+  assert.equal(submissions[1].input.existingIncidentId, undefined)
   assert.deepEqual(uploads, ['foto-offline.png', 'video-offline.webm', 'video-offline.webm'])
   assert.ok(await run(`(async () => {
     const cache = await caches.open((await caches.keys()).find(key => key.startsWith('urbango-shell-')))

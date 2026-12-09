@@ -69,25 +69,27 @@ export function ReportLocationStep({ selection, select, loading, result, failure
   }
 
   return <section className="report-location">
-    <p>Marca dónde está el problema. Puedes usar tu ubicación, tocar el mapa o arrastrar el marcador.</p>
-    <Button icon={LocateFixed} disabled={gpsPending} onClick={() => void useCurrentPosition()}>
-      {gpsPending ? 'Obteniendo tu ubicación…' : 'Usar mi ubicación actual'}
-    </Button>
-    <ErrorMessage error={gpsError} />
-    {offline ? <p role="status">El mapa necesita conexión. Puedes usar la ubicación del dispositivo o indicar las coordenadas.</p>
-      : <CivicMap interactive draggableSelection showGeolocate={false} selected={selected} focus={focus}
-        onPointSelect={([longitude, latitude]) => choose({ point: { latitude, longitude } }, false)} />}
-    <p className="report-location-selection" role="status"><MapPin size={18} aria-hidden="true" />
-      {point ? 'Punto seleccionado para el reporte.' : offline ? 'Agrega un punto para el reporte.' : 'Selecciona un punto en el mapa.'}
-      {selection?.accuracy !== undefined && <span>Precisión aproximada de {Math.ceil(selection.accuracy)} m.
-        {selection.accuracy > 100 && ' Ajusta el marcador si el punto no coincide con el problema.'}</span>}
-    </p>
-    <ErrorMessage error={failure !== undefined
-      ? citizenError(failure, 'No se pudo validar la cobertura de la ubicación. Reintenta la consulta.') : fieldError} />
-    {loading && <p role="status">Validando la ubicación y consultando la dirección…</p>}
-    {result && <p role="status">{statusMessage[result.addressStatus]}</p>}
-    {((failure !== undefined && !territoryMessage(failure)) || result?.addressStatus === 'unavailable' || result?.addressStatus === 'busy') &&
-      <Button variant="secondary" onClick={retry}>Reintentar consulta</Button>}
+    <div className="report-location-map">
+      <p>Marca dónde está el problema. Puedes usar tu ubicación, tocar el mapa o arrastrar el marcador.</p>
+      <Button icon={LocateFixed} disabled={gpsPending} onClick={() => void useCurrentPosition()}>
+        {gpsPending ? 'Obteniendo tu ubicación…' : 'Usar mi ubicación actual'}
+      </Button>
+      <ErrorMessage error={gpsError} />
+      {offline ? <p role="status">El mapa necesita conexión. Puedes usar la ubicación del dispositivo o indicar las coordenadas.</p>
+        : <CivicMap interactive draggableSelection showGeolocate={false} selected={selected} focus={focus}
+          onPointSelect={([longitude, latitude]) => choose({ point: { latitude, longitude } }, false)} />}
+      <p className="report-location-selection" role="status"><MapPin size={18} aria-hidden="true" />
+        {point ? 'Punto seleccionado para el reporte.' : offline ? 'Agrega un punto para el reporte.' : 'Selecciona un punto en el mapa.'}
+        {selection?.accuracy !== undefined && <span>Precisión aproximada de {Math.ceil(selection.accuracy)} m.
+          {selection.accuracy > 100 && ' Ajusta el marcador si el punto no coincide con el problema.'}</span>}
+      </p>
+      <ErrorMessage error={failure !== undefined
+        ? citizenError(failure, 'No se pudo validar la cobertura de la ubicación. Reintenta la consulta.') : fieldError} />
+      {loading && <p role="status">Validando la ubicación y consultando la dirección…</p>}
+      {result && <p role="status">{statusMessage[result.addressStatus]}</p>}
+      {((failure !== undefined && !territoryMessage(failure)) || result?.addressStatus === 'unavailable' || result?.addressStatus === 'busy') &&
+        <Button variant="secondary" onClick={retry}>Reintentar consulta</Button>}
+    </div>
     <fieldset className="report-location-address">
       <legend>Dirección del problema</legend>
       <p>Los datos son opcionales. El municipio que recibe el reporte se determina con el punto del mapa.</p>
