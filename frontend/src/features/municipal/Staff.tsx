@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react'
 import { useMunicipalScope } from '../../app/access'
 import { useApiQuery } from '../../app/useApiQuery'
-import { Button, Empty, ErrorMessage, errorText } from '../../components/ui'
-import { authed, updateAccount, useAccount, type MunicipalRole, type Profile, type Staff as StaffMember } from '../../services/connectedAccount'
+import { Badge, Button, Empty } from '../../components/ui'
+import { authed, type Staff as StaffMember } from '../../services/connectedAccount'
+import { PersonnelInvitations, useAdministrativeAction } from '../administration/PersonnelInvitations'
+import { QueryContent } from '../incidents/IncidentUi'
 
 export function Crews() {
   return <main className="admin-content">
@@ -17,65 +18,39 @@ export function Staff() {
 }
 
 function MunicipalStaff({ id }: { id: string }) {
-  const user = useAccount()
-  const [email, setEmail] = useState('')
-  const [role, setRole] = useState<MunicipalRole>('worker')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
-  const url = `/identity/municipalities/${id}/staff`
-  const staff = useApiQuery(id, (signal) => authed<StaffMember[]>(url, 'GET', undefined, signal))
+  const scope = '/identity/municipalities/' + encodeURIComponent(id)
+  const staff = useApiQuery(scope, (signal) => authed<StaffMember[]>(scope + '/staff', 'GET', undefined, signal))
+  const action = useAdministrativeAction(staff.retry)
 
-  async function change(action: () => Promise<unknown>, success: string) {
-    setBusy(true)
-    setError('')
-    setMessage('')
-    try { await action(); setMessage(success); staff.retry() }
-    catch (failure) { setError(errorText(failure)) }
-    finally { setBusy(false) }
+  function change(member: StaffMember, value: string, label: string) {
+    if (!window.confirm(`¿${label} el acceso de ${member.name} ${member.surname} en este municipio?`)) return
+    void action.perform(async () => {
+      await authed(scope + '/workers/' + member.userId, 'POST', { action: value })
+      return 'Permiso de trabajador actualizado.'
+    })
   }
 
-  function grant(event: FormEvent) {
-    event.preventDefault()
-    void change(async () => {
-      await authed(url, 'POST', { email: email.trim(), role })
-      if (email.trim().toLowerCase() === user?.email.toLowerCase()) updateAccount(await authed<Profile>('/identity/me'))
-      setEmail('')
-    }, 'Permiso asignado.')
-  }
-
-  return <main className="admin-content">
-    <div className="admin-toolbar"><div><h2>Personal municipal</h2><p>Permisos de cuentas verificadas en este municipio.</p></div></div>
-    <ErrorMessage error={error} />
-    {message && <p role="status">{message}</p>}
-    <section className="card incident-list-panel">
-      {staff.state.status === 'loading' && <Empty>Cargando personal…</Empty>}
-      {staff.state.status === 'error' && <>
-        <ErrorMessage error={errorText(staff.state.error)} /><Button variant="secondary" onClick={staff.retry}>Reintentar</Button>
-      </>}
-      {staff.state.status === 'success' && (
-        staff.state.data.length ? <div className="table-wrap"><table>
-          <thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Acciones</th></tr></thead>
-          <tbody>{staff.state.data.map((member) => <tr key={member.userId + member.role}>
-            <td>{member.name} {member.surname}</td><td>{member.email}</td><td>{member.role === 'municipal' ? 'Administrador municipal' : 'Trabajador'}</td>
-            <td><Button variant="secondary" disabled={busy} onClick={() => {
-              if (!window.confirm('¿Revocar este permiso municipal?')) return
-              void change(async () => {
-                await authed(`${url}/${member.userId}/roles/${member.role}`, 'DELETE')
-                if (member.userId === user?.id) updateAccount(await authed<Profile>('/identity/me'))
-              }, 'Permiso revocado.')
-            }}>Revocar</Button></td>
+  return <main className="admin-content system-admin-main">
+    <h1>Personal municipal</h1>
+    <section className="card system-admin-section">
+      <h2>Trabajadores</h2>
+      {action.feedback}
+      <QueryContent query={staff} loading="Cargando trabajadores…">{(members) => members.length
+        ? <div className="table-wrap"><table>
+          <thead><tr><th scope="col">Nombre</th><th scope="col">Correo</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead>
+          <tbody>{members.map((member) => <tr key={member.userId}>
+            <td>{member.name} {member.surname}</td><td>{member.email}</td>
+            <td><Badge tone={member.isSuspended ? 'gray' : 'green'}>{member.isSuspended ? 'Suspendido' : 'Activo'}</Badge></td>
+            <td><div className="button-row">
+              <Button variant="secondary" disabled={action.busy} onClick={() =>
+                change(member, member.isSuspended ? 'resume' : 'suspend', member.isSuspended ? 'Reactivar' : 'Suspender')}>
+                {member.isSuspended ? 'Reactivar' : 'Suspender'}
+              </Button>
+              <Button variant="secondary" disabled={action.busy} onClick={() => change(member, 'revoke', 'Revocar')}>Revocar</Button>
+            </div></td>
           </tr>)}</tbody>
-        </table></div> : <Empty>No hay permisos municipales que mostrar.</Empty>
-      )}
+        </table></div> : <Empty>No hay trabajadores incorporados en este municipio.</Empty>}</QueryContent>
     </section>
-    <form className="card profile-form" onSubmit={grant}>
-      <h2>Asignar permiso</h2>
-      <label>Correo de cuenta existente<input type="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-      <label>Rol<select value={role} onChange={(event) => setRole(event.target.value as MunicipalRole)}>
-        <option value="worker">Trabajador</option><option value="municipal">Administrador municipal</option>
-      </select></label>
-      <Button type="submit" disabled={busy || staff.state.status !== 'success'}>Asignar rol</Button>
-    </form>
+    <PersonnelInvitations municipalities={[]} workerScope={id} />
   </main>
 }
