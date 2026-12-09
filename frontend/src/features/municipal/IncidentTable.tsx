@@ -8,6 +8,8 @@ import { ApiError } from '../../services/connectedAccount'
 import { addressLine, incidentStatuses, municipalIncidents, type IncidentSummary, type MunicipalDecision } from '../../services/incidents'
 import { categories } from '../../types/civic'
 import { IncidentDate, PageControls, EvidenceList, QueryContent, StatusBadge } from '../incidents/IncidentUi'
+import { communityPriorityLabel } from '../../services/community'
+import { PriorityLabel } from './PriorityRanking'
 
 const decisions: Record<MunicipalDecision, string> = {
   InReview: 'Iniciar revisión', Rejected: 'Rechazar', Cancelled: 'Cancelar atención', Resolved: 'Resolver',
@@ -111,12 +113,30 @@ function ReviewContent({ incident, refresh }: { incident: IncidentSummary; refre
   const { municipalityId: municipality, id } = incident
   const reports = useApiQuery(id + ':' + reportOffset, (signal) => municipalIncidents.reports(municipality, id, reportOffset, signal))
   const history = useApiQuery(id + ':' + statusOffset, (signal) => municipalIncidents.history(municipality, id, statusOffset, signal))
+  const priority = useApiQuery(id, (signal) => municipalIncidents.priority(municipality, id, signal))
   return <>
     <h3>{incident.report?.title ?? categories[incident.categoryCode]}</h3>
     <p>{incident.report?.folio} ? {categories[incident.categoryCode]}</p>
     <p><StatusBadge status={incident.status} /> · {incident.latitude}, {incident.longitude}</p>
     <p>{addressLine(incident.report?.address) || "Ubicación registrada en el mapa"}</p>
     <p>Creado el <IncidentDate value={incident.createdAt} /></p>
+    <section className="municipal-community-priority" aria-labelledby="municipal-priority-heading">
+      <h3 id="municipal-priority-heading">Prioridad operativa sugerida</h3>
+      <QueryContent query={priority} loading="Consultando prioridad actualizada…">{(page) => {
+        const recommendation = page.items[0]
+        if (!recommendation) return <Empty>No hay una prioridad operativa activa para este estado.</Empty>
+        const community = recommendation.factors.find((factor) => factor.key === 'community')
+        return <>
+          <p><PriorityLabel level={recommendation.level} /> <strong>{recommendation.score} puntos operativos</strong></p>
+          <p><strong>{recommendation.confirmations ?? 'Sin datos'} confirmaciones</strong>
+            {recommendation.communityPriority && <> · Nivel comunitario {communityPriorityLabel(recommendation.communityPriority).toLowerCase()}</>}</p>
+          <p>La participación comunitaria aporta <strong>{community?.available ? community.points : '—'} puntos</strong>.</p>
+          <p>{recommendation.explanation}</p>
+          {recommendation.communityUpdatedAt && <p>Última actualización comunitaria: <IncidentDate value={recommendation.communityUpdatedAt} /></p>}
+        </>
+      }}</QueryContent>
+      <Button variant="secondary" onClick={priority.retry}>Actualizar prioridad</Button>
+    </section>
     <IncidentActions incident={incident} refresh={refresh} />
     <section>
       <h3>Reportes asociados</h3>

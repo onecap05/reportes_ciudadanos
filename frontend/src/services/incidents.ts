@@ -23,7 +23,8 @@ export type CitizenReport = ReportLocation & {
   address?: ReportAddress | null
 }
 export type DuplicateCandidate = {
-  incidentId: string; categoryCode: Category; distanceMeters: number; score: number; confidence: string
+  incidentId: string; categoryCode: Category; distanceMeters: number; status: 'Pending' | 'InReview'
+  score: number; confidence: string
 }
 export type Evidence = {
   id: string; reportId: string; originalName: string; mimeType: string; size: number; createdAt: string
@@ -137,6 +138,13 @@ export const municipalIncidents = {
     if (filters.categoryCode) query.set('categoryCode', filters.categoryCode)
     if (filters.status) query.set('status', filters.status)
     if (filters.level) query.set('level', filters.level)
+    const page = await read<PriorityPage>(`${municipal(municipality)}/incidents/priorities?${query}`, signal)
+    if (!page || page.municipalityId !== municipality)
+      throw new Error('Incident devolvió una consulta que no corresponde al municipio seleccionado.')
+    return page
+  },
+  async priority(municipality: string, incidentId: string, signal: AbortSignal) {
+    const query = new URLSearchParams({ incidentId, limit: '1' })
     const page = await read<PriorityPage>(`${municipal(municipality)}/incidents/priorities?${query}`, signal)
     if (!page || page.municipalityId !== municipality)
       throw new Error('Incident devolvió una consulta que no corresponde al municipio seleccionado.')

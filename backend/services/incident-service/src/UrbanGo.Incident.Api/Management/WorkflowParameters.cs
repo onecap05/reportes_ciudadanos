@@ -45,11 +45,21 @@ internal sealed class WorkflowParameters(IQueryCollection query)
     {
         var category = Text("categoryCode");
         if (category is not null && !IncidentCategory.Contains(category)) Error("categoryCode", "Selecciona una categoría del catálogo.");
+        Guid? incidentId = null;
+        var rawIncidentId = Text("incidentId");
+        if (rawIncidentId is not null)
+        {
+            if (Guid.TryParse(rawIncidentId, out var parsed) && parsed != Guid.Empty) incidentId = parsed;
+            else Error("incidentId", "Envía un UUID de incidente válido.");
+        }
         var level = Text("level");
         if (level is not (null or "low" or "medium" or "high")) Error("level", "Envía low, medium o high.");
         var order = Text("order");
         if (order is not (null or "asc" or "desc")) Error("order", "Envía asc o desc.");
-        return new(Status<IncidentStatus>("status"), category, level, order == "asc", Page());
+        return new(Status<IncidentStatus>("status"), category, level, order == "asc", Page())
+        {
+            IncidentIds = incidentId is { } id ? [id] : null
+        };
     }
 
     public static bool ReadStatus<T>(string? value, out T status) where T : struct, Enum

@@ -51,6 +51,22 @@ try {
   console.log('Incidente temporal:', incidentId, root.folio)
   assert.equal(root.municipalityId, municipality)
   await settleIncidentEvents([incidentId])
+  const workflow = `/api/incidents/municipalities/${municipality}/incidents/${incidentId}`
+  const pendingIncident = (await call(workflow, 200, author)).body
+  await call(workflow + '/status', 200, author, { revision: pendingIncident.revision, status: 'InReview' })
+  await settleIncidentEvents([incidentId])
+  const query = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude),
+    radiusMeters: '1000', municipalityId: municipality })
+  const visible = (await call(`/api/geo/incidents/nearby?${query}`, 200)).body.items
+  const publicIncident = visible.find(item => item.incidentId === incidentId)
+  assert.ok(publicIncident && publicIncident.status === 'InReview', 'El ciudadano no encontró el incidente en revisión.')
+  assert.ok(!('title' in publicIncident) && !('description' in publicIncident) &&
+    !('authorId' in publicIncident) && !('evidence' in publicIncident), 'La búsqueda pública expuso datos privados.')
+  const priorityUrl = `/api/incidents/municipalities/${municipality}/incidents/priorities?incidentId=${incidentId}&limit=1`
+  const baselinePriorities = (await call(priorityUrl, 200, author)).body
+  const baselinePriority = baselinePriorities.items.find(item => item.incidentId === incidentId)
+  assert.ok(baselinePriority, 'El municipio no obtuvo la prioridad operativa inicial.')
+  console.log('OK descubrimiento público acotado: En revisión, sin datos personales ni evidencias')
   const base = `/api/community/incidents/${incidentId}`
   const summary = async token => (await call(base + '/summary', 200, token)).body
   const vote = (token, expected) => call(base + '/confirmations', expected, token, {})
@@ -77,6 +93,15 @@ try {
   await check(1, 'low', 1)
   await Promise.all(voters.slice(1, 3).map(token => vote(token, 200)))
   await check(3, 'medium', 3)
+  const priorities = (await call(priorityUrl, 200, author)).body
+  const operational = priorities.items.find(item => item.incidentId === incidentId)
+  assert.equal(priorities.methodologyVersion, 'municipal-v1')
+  assert.equal(operational.confirmations, 3)
+  assert.equal(operational.communityPriority, 'medium')
+  const communityPoints = Math.min(20, 3 * priorities.policy.confirmationPoints)
+  assert.equal(operational.factors.find(factor => factor.key === 'community').points, communityPoints)
+  assert.ok(operational.score >= baselinePriority.score + communityPoints)
+  console.log('OK detalle municipal: participación y prioridad operativa municipal-v1')
   await Promise.all(voters.slice(3).map(token => vote(token, 200)))
   await check(8, 'high', 8)
   await call(rank, 401)
@@ -87,7 +112,8 @@ try {
   assert.ok(ranking.every((r, i) => !i || ranking[i-1].confirmations >= r.confirmations))
   console.log('OK ranking municipal y permisos')
   // Link an actual report by a voter, not a fabricated broker event.
-  await eventually(async () => (await call(reports + '/duplicate-candidates', 200, voters[0], location)).body.candidates.some(r => r.incidentId === incidentId), 'candidato real para vincular')
+  await eventually(async () => (await call(reports + '/duplicate-candidates', 200, voters[0], location)).body.candidates.some(r =>
+    r.incidentId === incidentId && r.status === 'InReview'), 'candidato real y elegible para vincular')
   const linked = { ...report, existingIncidentId: incidentId }
   const key = randomUUID()
   const first = (await call(reports, 201, voters[0], linked, key)).body
@@ -102,10 +128,8 @@ try {
   await vote(voters[0], 403)
   await check(7, 'medium', 9)
   console.log('OK autor vinculado, voto retirado e idempotencia')
-  const workflow = `/api/incidents/municipalities/${municipality}/incidents/${incidentId}`
   const detail = (await call(workflow, 200, author)).body
-  const review = (await call(workflow + '/status', 200, author, { revision: detail.revision, status: 'InReview' })).body
-  await call(workflow + '/status', 200, author, { revision: review.revision, status: 'Rejected', observation: 'Cierre de prueba local' })
+  await call(workflow + '/status', 200, author, { revision: detail.revision, status: 'Rejected', observation: 'Cierre de prueba local' })
   await settleIncidentEvents([incidentId])
   assert.equal((await summary(voters[1])).isOpen, false)
   await vote(voters[1], 409)

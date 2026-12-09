@@ -28,7 +28,8 @@ internal sealed class GeospatialDuplicateClient(HttpClient http, IConfiguration 
                 var result = await response.Content.ReadFromJsonAsync<DuplicateResponse>(cancellationToken);
                 return result?.Candidates is { } candidates
                     ? new(candidates.Where(row => row.IncidentId != Guid.Empty && double.IsFinite(row.DistanceMeters)
-                        && row.DistanceMeters >= 0 && row.Confidence is not null).ToArray())
+                        && row.DistanceMeters >= 0 && row.Confidence is not null
+                        && row.Status is "Pending" or "InReview").ToArray())
                     : new([], Unavailable: true);
             }
 

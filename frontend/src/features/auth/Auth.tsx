@@ -55,8 +55,9 @@ export function Auth({ mode }: { mode: AuthMode }) {
         const user = await login(email, password)
         const returnTo = initial?.returnTo
         const localPortal = returnTo && /^\/(admin|ciudadano|municipio|cuadrilla|cuenta|incidentes|aceptar-invitacion)(\/|\?|#|$)/.test(returnTo)
+        const incidentReturn = returnTo && /^\/incidentes\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(returnTo)
         const portals = staffPortals(user)
-        navigate(localPortal && (returnTo.split(/[/?#]/)[1] === "aceptar-invitacion" ||
+        navigate(incidentReturn || localPortal && (returnTo.split(/[/?#]/)[1] === "aceptar-invitacion" ||
           (portals.length ? portals.some((role) => returnTo.split(/[/?#]/)[1] === roleHome[role].slice(1))
             : returnTo.split(/[/?#]/)[1] === "ciudadano")) ? returnTo : portals.length > 1 ? paths.portals : roleHome[portals[0] ?? 'citizen'], { replace: true })
         return

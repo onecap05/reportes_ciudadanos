@@ -170,7 +170,7 @@ export default function GeoMap(props: Props) {
         paint: { 'line-color': analysisColor, 'line-width': 2 } })
       view.addLayer({ id: 'incident-points', type: 'circle', source: 'incidents',
         paint: {
-          'circle-color': ['match', ['get', 'status'], 'Assigned', '#526cca', 'InProgress', '#e5a33d', 'Resolved', '#178c77', '#758196'],
+          'circle-color': ['match', ['get', 'status'], 'InReview', '#e5a33d', 'Assigned', '#526cca', 'InProgress', '#e5a33d', 'Resolved', '#178c77', '#758196'],
           'circle-radius': 10, 'circle-stroke-width': 2.5, 'circle-stroke-color': '#ffffff',
         } })
       view.addLayer({ id: 'selected-point', type: 'circle', source: 'selection',

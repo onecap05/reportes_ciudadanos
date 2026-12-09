@@ -57,7 +57,7 @@ public sealed class GeoIncident
         Enum.TryParse(value, ignoreCase: true, out status) && Enum.IsDefined(status) &&
         string.Equals(value, status.ToString(), StringComparison.OrdinalIgnoreCase);
 
-    // V1 has no public-visibility flag. Expose only statuses that indicate municipal action or closure.
+    // InReview means municipal staff has begun reviewing the report; Pending remains private.
     public static readonly IReadOnlyList<GeoIncidentStatus> PublicStatuses = Array.AsReadOnly(
-        new[] { GeoIncidentStatus.Assigned, GeoIncidentStatus.InProgress, GeoIncidentStatus.Resolved });
+        new[] { GeoIncidentStatus.InReview, GeoIncidentStatus.Assigned, GeoIncidentStatus.InProgress, GeoIncidentStatus.Resolved });
 }

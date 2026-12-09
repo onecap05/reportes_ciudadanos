@@ -14,7 +14,7 @@ export type GeoBoundary = Feature<MultiPolygon, GeoMunicipality> & { id: string 
 export type GeoPosition = [longitude: number, latitude: number]
 export type GeoBounds = { south: number; west: number; north: number; east: number }
 export type GeoViewport = { bounds: GeoBounds; center: GeoPosition }
-export type GeoStatus = 'Assigned' | 'InProgress' | 'Resolved'
+export type GeoStatus = 'InReview' | 'Assigned' | 'InProgress' | 'Resolved'
 
 export type GeoIncidentProperties = {
   incidentId: string

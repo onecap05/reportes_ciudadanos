@@ -27,20 +27,27 @@ export function IncidentDetail() {
       </section>
       {id && <section className="card profile-form">
         <h2>Participación comunitaria</h2>
-        {user ? <CommunityPanel key={user.id + id} id={id} /> : (
-          <Link to={paths.login} state={{ returnTo: pathname }}>Inicia sesión para consultar las confirmaciones</Link>
-        )}
+        <CommunityPanel key={(user?.id ?? 'guest') + id} id={id} returnTo={pathname} />
       </section>}
     </main>
   )
 }
 
-export function CommunityPanel({ id, reportAuthor = false }: { id: string; reportAuthor?: boolean }) {
-  const query = useApiQuery(id, (signal) => community.summary(id, signal))
+export function CommunityPanel({ id, reportAuthor = false, returnTo }: {
+  id: string; reportAuthor?: boolean; returnTo?: string
+}) {
+  const user = useAccount()
+  const query = useApiQuery(user ? id : '', (signal) => community.summary(id, signal))
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
   const [error, setError] = useState('')
   const [confirmed, setConfirmed] = useState(false)
+  if (!user) return <div className="community-participation">
+    <p>Inicia sesión para consultar las confirmaciones y participar en este problema.</p>
+    <Link className="btn primary" to={paths.login} state={{ returnTo: returnTo ?? paths.incident(id) }}>
+      Inicia sesión para confirmar
+    </Link>
+  </div>
   if (query.state.status === 'loading') return <Empty>Cargando confirmaciones…</Empty>
   if (query.state.status === 'error') {
     if (query.state.error instanceof ApiError && query.state.error.status === 404) {
@@ -51,23 +58,36 @@ export function CommunityPanel({ id, reportAuthor = false }: { id: string; repor
   const value = query.state.data
   const isAuthor = reportAuthor || value.isAuthor
   return <>
-    <p><strong>{value.confirmations}</strong> {value.confirmations === 1 ? 'confirmación' : 'confirmaciones'}</p>
-    <p>Prioridad comunitaria: <strong>{communityPriorityLabel(value.priority)}</strong></p>
-    {isAuthor && <p>No puedes confirmar un incidente al que aportaste un reporte.</p>}
-    {!value.isOpen && <p>Este incidente ya no admite confirmaciones.</p>}
-    <Button variant="secondary" disabled={busy} onClick={query.retry}>Actualizar confirmaciones</Button>
-    <ErrorMessage error={error} />
-    {confirmed && <p className="account-success" role="status">Confirmación registrada.</p>}
-    {!reportAuthor && <Button disabled={busy || value.confirmedByMe || isAuthor || !value.isOpen} onClick={async () => {
-      if (pending.current) return
-      pending.current = true
-      setBusy(true)
-      setError('')
-      try { await community.confirm(id); setConfirmed(true); query.retry() }
-      catch (failure) { setError(citizenError(failure, 'No pudimos guardar tu confirmación. Intenta nuevamente.')) }
-      finally { pending.current = false; setBusy(false) }
-    }}>
-      {busy ? 'Guardando confirmación…' : !value.isOpen ? 'Incidente cerrado' : isAuthor ? 'Tu reporte' : value.confirmedByMe ? 'Confirmado' : 'Confirmar incidente'}
-    </Button>}
+    <div className="community-participation">
+      <p className="community-confirmation-count"><strong>{value.confirmations}</strong> {value.confirmations === 1 ? 'confirmación' : 'confirmaciones'}</p>
+      <p>Prioridad comunitaria: <strong>{communityPriorityLabel(value.priority)}</strong></p>
+      {isAuthor && <p role="status">Este problema fue reportado por ti.</p>}
+      {!value.isOpen && <p role="status">Este incidente ya no admite confirmaciones.</p>}
+      <div className="button-row">
+        <Button variant="secondary" disabled={busy} onClick={query.retry}>Actualizar confirmaciones</Button>
+        <ErrorMessage error={error} />
+        {confirmed && <p className="account-success" role="status">Confirmación registrada.</p>}
+        <Button disabled={busy || value.confirmedByMe || isAuthor || !value.isOpen} onClick={async () => {
+          if (pending.current) return
+          pending.current = true
+          setBusy(true)
+          setError('')
+          try {
+            await community.confirm(id)
+            setConfirmed(true)
+          } catch (failure) {
+            setError(citizenError(failure, 'No pudimos guardar tu confirmación. Intenta nuevamente.'))
+          } finally {
+            query.retry()
+            pending.current = false
+            setBusy(false)
+          }
+        }}>
+          {busy ? 'Guardando confirmación…' : isAuthor ? 'Este problema fue reportado por ti'
+            : !value.isOpen ? 'Este incidente ya no admite confirmaciones'
+              : value.confirmedByMe ? 'Ya confirmaste este problema' : 'Yo también tengo este problema'}
+        </Button>
+      </div>
+    </div>
   </>
 }

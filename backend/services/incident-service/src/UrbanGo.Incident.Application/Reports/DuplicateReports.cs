@@ -12,7 +12,10 @@ public sealed record DuplicateReportInput(string? CategoryCode,
     public Dictionary<string, string[]> Validate() => ReportInput.ValidateLocation(CategoryCode, Latitude, Longitude);
 }
 
-public sealed record DuplicateCandidate(Guid IncidentId, double DistanceMeters, string CategoryCode, int Score, string Confidence);
+public sealed record DuplicateCandidate(Guid IncidentId, double DistanceMeters, string CategoryCode, int Score, string Confidence)
+{
+    public string? Status { get; init; }
+}
 public sealed record DuplicateLookup(double Latitude, double Longitude, Guid MunicipalityId, string CategoryCode,
     DateTimeOffset ReferenceTime, Guid? ExcludeIncidentId, int Limit);
 public sealed record DuplicateSearch(IReadOnlyList<DuplicateCandidate> Candidates, bool Unavailable = false,
@@ -53,6 +56,6 @@ public sealed class DuplicateReports(ITerritoryValidator territory, IDuplicateLo
         var compatible = await submissions.EligibleTargetsAsync(municipalityId, input.CategoryCode!,
             result.Candidates.Select(row => row.IncidentId).Distinct().ToArray(), cancellationToken);
         return new(result.Candidates.Where(candidate => compatible.Contains(candidate.IncidentId)
-            && candidate.CategoryCode == input.CategoryCode).ToArray());
+            && candidate.CategoryCode == input.CategoryCode && candidate.Status is "Pending" or "InReview").ToArray());
     }
 }

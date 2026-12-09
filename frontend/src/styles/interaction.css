@@ -231,6 +231,86 @@ button:disabled {
   font-size: 13px;
   line-height: 1.45;
 }
+.selected-incident-panel {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  padding: 14px;
+  margin: 10px 0;
+  color: var(--text);
+  background: var(--surface);
+}
+.selected-incident-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.selected-incident-heading > svg {
+  flex: none;
+  color: var(--accent);
+}
+.selected-incident-heading h2 {
+  margin-bottom: 6px;
+  font-size: 18px;
+}
+.selected-incident-panel > p,
+.community-participation > p {
+  line-height: 1.5;
+}
+.community-participation {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.community-confirmation-count {
+  font-size: 16px;
+}
+.community-participation .button-row {
+  justify-content: flex-start;
+}
+.municipal-community-priority {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  margin: 14px 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--soft);
+}
+.municipal-community-priority p {
+  line-height: 1.5;
+}
+.municipal-community-priority .priority-label {
+  margin-right: 6px;
+}
+.community-participation .btn,
+.selected-incident-panel > .btn {
+  white-space: normal;
+  text-align: center;
+}
+.incident-candidate-card {
+  display: grid;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.incident-candidate-card label {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.incident-candidate-card label > span {
+  flex: 1 1 200px;
+}
+.incident-candidate-participation {
+  display: grid;
+  gap: 8px;
+  margin-inline-start: 24px;
+}
+.incident-candidate-participation .community-participation {
+  flex: 1 1 100%;
+  padding: 10px;
+  border-inline-start: 2px solid var(--accent-border);
+}
 .connected-map-results .map-result h3,
 .connected-map-results .map-result small,
 .connected-map-results .map-result p {

@@ -187,7 +187,7 @@ Ambas rutas admiten `municipalityId`, `categoryCode`, `status`, `limit` (1 a 100
 
 JSON devuelve `items` y `nextCursor`. GeoJSON usa `application/geo+json` y devuelve un `FeatureCollection` con geometrías `Point` en orden longitud, latitud. El cursor se incluye como miembro adicional de la colección. La proximidad incluye `distanceMeters`. El área usa intersección geométrica y la proximidad usa `ST_DWithin` sobre `geography`.
 
-Por defecto el mapa público solo muestra `Assigned`, `InProgress` y `Resolved` de municipios activos. `Pending`, `InReview`, `Rejected` y `Cancelled` quedan ocultos incluso si se solicitan con `status`. Las proyecciones resueltas se conservan. La respuesta publica UUID, categoría, estado y ubicación, junto con la distancia cuando se consulta por proximidad. El filtro de estados es provisional hasta que Incident determine explícitamente qué puede publicarse.
+El mapa público muestra `InReview`, `Assigned`, `InProgress` y `Resolved` de municipios activos. `InReview` solo se alcanza cuando el personal municipal inicia la revisión: así se descubre un reporte reciente después de la primera intervención municipal, sin exponer los reportes todavía `Pending`. `Rejected` y `Cancelled` permanecen ocultos incluso si se solicitan con `status`. La respuesta contiene únicamente UUID de incidente, categoría, estado y ubicación; nunca devuelve descripción, autor ni evidencias. La visibilidad municipal completa se conserva en las herramientas autorizadas de Incident.
 
 ~~~powershell
 $geoApi = 'http://localhost:8080/api/geo'

@@ -3,6 +3,7 @@ import { MapPin } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { paths } from '../../app/routes'
 import { Badge, Empty, ErrorMessage } from '../../components/ui'
+import { CommunityPanel } from '../incidents/IncidentDetail'
 import {
   geospatial,
   splitViewport,
@@ -13,6 +14,7 @@ import {
   type GeoStatus,
   type GeoViewport,
 } from '../../services/geospatial'
+import { categories, type Category } from '../../types/civic'
 import { CivicMap } from './Map'
 
 type RequestState<T> =
@@ -68,12 +70,16 @@ function GeoFeedback<T>({
 }
 
 const statuses: Record<GeoStatus, string> = {
+  InReview: 'En revisión',
   Assigned: 'Asignado',
   InProgress: 'En proceso',
   Resolved: 'Resuelto',
 }
 const levels = { low: 'Bajo', medium: 'Medio', high: 'Alto' }
 const noResults: GeoIncidentPage = { type: 'FeatureCollection', features: [], nextCursor: null }
+const categoryLabel = (code: string) => Object.hasOwn(categories, code)
+  ? categories[code as Category]
+  : 'Problema reportado'
 
 export function ConnectedExploreMap({ municipalityId: scopedId, initialMode = 'bounds' }: {
   municipalityId?: string
@@ -192,7 +198,7 @@ function MunicipalGeoExplorer({ municipality, selector, initialMode, municipal }
                 return next
               })
               setPage(undefined)
-            }}>Quitar filtro de categoría ({categoryCode})</button>
+            }}>Quitar filtro de categoría ({categoryLabel(categoryCode)})</button>
           )}
         </div>
         {mode === 'nearby' && (
@@ -226,14 +232,27 @@ function MunicipalGeoExplorer({ municipality, selector, initialMode, municipal }
                         <span className="tiny-placeholder"><MapPin /></span>
                         <div>
                           <Badge>{statuses[properties.status]}</Badge>
-                          <h3>{properties.categoryCode}</h3>
-                          <small>{properties.incidentId}</small>
+                          <h3>{categoryLabel(properties.categoryCode)}</h3>
                           {properties.distanceMeters != null && <p>{Math.round(properties.distanceMeters)} m</p>}
                         </div>
                       </button>
                     </article>
                   ))}
-                  {selected && !municipal && <Link className="btn secondary" to={paths.incident(selected.properties.incidentId)}>Consultar detalles</Link>}
+                  {selected && !municipal && <section className="selected-incident-panel card" aria-labelledby="selected-incident-title">
+                    <div className="selected-incident-heading">
+                      <MapPin aria-hidden="true" />
+                      <div>
+                        <h2 id="selected-incident-title">{categoryLabel(selected.properties.categoryCode)}</h2>
+                        <Badge>{statuses[selected.properties.status]}</Badge>
+                      </div>
+                    </div>
+                    <p><strong>Ubicación:</strong> municipio de {municipality.name}</p>
+                    <p>La descripción no está disponible públicamente.</p>
+                    <CommunityPanel id={selected.properties.incidentId} />
+                    <Link className="btn secondary" to={paths.incident(selected.properties.incidentId)}>
+                      Ver detalles
+                    </Link>
+                  </section>}
                   {next.some(Boolean) && (
                     <button className="btn secondary" onClick={() => {
                       setPage({ scope: boundsScope, cursors: next })
@@ -298,6 +317,7 @@ function MunicipalGeoExplorer({ municipality, selector, initialMode, municipal }
             <span><i style={{ backgroundColor: '#dc4c64' }} /> Nivel alto</span>
           </>}
           {(mode === 'nearby' || mode === 'bounds') && <>
+            <span><i className="orange" /> En revisión</span>
             <span><i className="blue" /> Asignado</span>
             <span><i className="orange" /> En proceso</span>
             <span><i className="green" /> Resuelto</span>

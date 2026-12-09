@@ -144,6 +144,7 @@ SELECT json_agg(json_build_object('id', id, 'code', code, 'lat', ST_Y(point), 'l
     Publish @(
         $created; $created; $resolved; (Changed $a $xalapa.id 10 'Rejected')
         (Created $b $offset $other); (Changed $b $xalapa.id 10 'Assigned')
+        (Changed $b $xalapa.id 11 'InReview')
         (Created $c $coatepec $cat); (Changed $c $coatepec.id 10 'InProgress')
         (Created $hidden $xalapa $cat); (Changed $hidden $xalapa.id 10 'Rejected')
         (Created $conflict $xalapa $cat); (Changed $conflict $xalapa.id 10 'Assigned')
@@ -161,7 +162,8 @@ SELECT json_agg(json_build_object('id', id, 'code', code, 'lat', ST_Y(point), 'l
     $near = "$api/nearby?latitude=$lat&longitude=$lon"
     $hits = (Invoke-RestMethod "$near&radiusMeters=140&municipalityId=$($xalapa.id)").items |
         Where-Object { $_.incidentId -in @("$a", "$b") }
-    Assert (@($hits).Count -eq 2 -and $hits[0].incidentId -eq "$a" -and $hits[0].status -eq 'Resolved') 'Orden o estado incorrecto.'
+    Assert (@($hits).Count -eq 2 -and $hits[0].incidentId -eq "$a" -and $hits[0].status -eq 'Resolved' -and
+        $hits[1].incidentId -eq "$b" -and $hits[1].status -eq 'InReview') 'Orden, estado o publicación de revisión municipal incorrectos.'
     Assert ($hits[0].distanceMeters -lt 1 -and [Math]::Abs($hits[1].distanceMeters - 120) -lt 2) 'Distancias incorrectas.'
     Assert (@((Invoke-RestMethod "$near&radiusMeters=100&categoryCode=$other").items).Count -eq 0) 'El filtro de distancia devolvió un punto lejano.'
     $area = "$api/in-bounds?south=19.2&west=-97.2&north=19.8&east=-96.6&categoryCode=$cat"

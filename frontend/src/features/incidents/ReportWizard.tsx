@@ -7,6 +7,7 @@ import { Button, Empty, ErrorMessage, ThemeButton } from '../../components/ui'
 import { geospatial } from '../../services/geospatial'
 import { citizenIncidents, type ReportAddress, type ReportInput } from '../../services/incidents'
 import { useAccount } from '../../services/connectedAccount'
+import { incidentStatuses } from '../../services/incidents'
 import { newDraft, readDraft, type ReportDraft } from '../../services/reportDrafts'
 import { syncReportDraft } from '../../services/syncReportDraft'
 import { useNetworkHint } from '../../app/pwa'
@@ -19,6 +20,7 @@ import { ReportLocationStep } from './ReportLocationStep'
 import { addressFields, reportAddress, waitForPoint, type ReportPosition } from './reportLocation'
 import { ReportReview, type EditableReportStep } from './ReportReview'
 import { ReportConfirmation } from './ReportConfirmation'
+import { CommunityPanel } from './IncidentDetail'
 import { descriptionErrors, evidenceError, reportLimits } from './reportWizardValidation'
 import { useReportDictation, VoiceDictationField, VoiceDictationNotice } from './VoiceDictation'
 import { citizenError, territoryMessage } from './citizenFeedback'
@@ -329,10 +331,17 @@ function CitizenWizard({ initial, initialEvidence, offline }: { initial: ReportD
               ? <Empty>No hay coincidencias en esta ubicación.</Empty> : <fieldset className="incident-candidate-options" disabled={busy}>
                 <legend>¿Qué problema quieres reportar?</legend>
                 <label><input type="radio" name="candidate" checked={!choice} onChange={() => setChoice('')} /> Un incidente nuevo</label>
-                {duplicates.state.data.candidates.map((candidate) => <label key={candidate.incidentId}>
-                  <input type="radio" name="candidate" checked={choice === candidate.incidentId} onChange={() => setChoice(candidate.incidentId)} />
-                  {categories[candidate.categoryCode]} · {Math.round(candidate.distanceMeters)} m · {candidate.score} puntos ({candidate.confidence})
-                </label>)}
+                {duplicates.state.data.candidates.map((candidate) => <div className="incident-candidate-card" key={candidate.incidentId}>
+                  <label>
+                    <input type="radio" name="candidate" checked={choice === candidate.incidentId} onChange={() => setChoice(candidate.incidentId)} />
+                    <span><strong>{categories[candidate.categoryCode]}</strong> · {Math.round(candidate.distanceMeters)} m ·
+                      {incidentStatuses[candidate.status]} · {candidate.score} puntos ({candidate.confidence})</span>
+                  </label>
+                  <div className="incident-candidate-participation">
+                    <Link className="btn secondary" to={paths.incident(candidate.incidentId)}>Ver detalles</Link>
+                    <CommunityPanel id={candidate.incidentId} />
+                  </div>
+                </div>)}
               </fieldset>)}
           </section>
         </ReportReview>}
