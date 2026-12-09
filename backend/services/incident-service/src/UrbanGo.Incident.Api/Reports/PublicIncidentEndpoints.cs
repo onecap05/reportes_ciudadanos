@@ -1,5 +1,6 @@
 using UrbanGo.Incident.Application.Reports;
 using Microsoft.Net.Http.Headers;
+using Microsoft.AspNetCore.Mvc;
 
 namespace UrbanGo.Incident.Api.Reports;
 
@@ -54,7 +55,7 @@ internal static class PublicIncidentEndpoints
 
     private static async Task<IResult> PublicImageAsync(Guid id, Guid evidenceId, HttpContext context,
         IReportEvidenceAccess evidence, EvidenceImageReader images, EvidenceLimits limits,
-        ILogger logger, CancellationToken cancellationToken)
+        [FromServices] ILogger<Program> logger, CancellationToken cancellationToken)
     {
         var response = context.Response;
         response.Headers.CacheControl = "no-store";
