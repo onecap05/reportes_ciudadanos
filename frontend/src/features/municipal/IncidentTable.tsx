@@ -11,6 +11,7 @@ import { categories } from '../../types/civic'
 import { IncidentDate, PageControls, EvidenceList, QueryContent, StatusBadge } from '../incidents/IncidentUi'
 import { communityPriorityLabel } from '../../services/community'
 import { PriorityLabel } from './PriorityRanking'
+import { IncidentReportActions } from './IncidentReportActions'
 
 import { ResolutionPhoto } from '../incidents/OrderUi'
 import { CivicMap } from '../geospatial/Map'
@@ -26,7 +27,7 @@ function nextDate(day: string) {
 }
 
 export function IncidentsAdmin() {
-  const { id: municipality } = useMunicipalScope()
+  const { id: municipality, label: municipalityLabel } = useMunicipalScope()
   const [search, update] = useSearchParams()
   const review = useMatch(paths.incidents + '/:folio')
   const serialized = search.toString()
@@ -76,6 +77,7 @@ export function IncidentsAdmin() {
         </select></label>
         <Button type="submit">Aplicar filtros</Button>
         {serialized && <Button variant="secondary" onClick={() => update({})}>Limpiar filtros</Button>}
+        <IncidentReportActions key={municipality} municipality={municipality} municipalityLabel={municipalityLabel} />
       </form>
     <section className="card incident-list-panel muni-table-card">
       <QueryContent query={query} loading="Cargando incidentes…">{(page) => <>
