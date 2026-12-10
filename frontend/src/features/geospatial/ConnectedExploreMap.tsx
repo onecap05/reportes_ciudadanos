@@ -454,7 +454,6 @@ function MunicipalGeoExplorer({ municipality, selector, initialMode, municipal }
         </div>
       {selectedId && !municipal && <aside className="incident-map-details map-floating-incident" aria-label="Detalles del problema">
         <header className="incident-map-details-header">
-          <h2>Detalles del problema</h2>
           <button type="button" className="icon-btn" aria-label="Cerrar detalles" onClick={closeDetails}>
             <X aria-hidden="true" />
           </button>
