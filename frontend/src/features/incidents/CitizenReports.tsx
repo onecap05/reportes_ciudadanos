@@ -32,7 +32,7 @@ export function CitizenHome() {
   const user = useAccount()
   const recent = useApiQuery(user?.id ?? '', (signal) => citizenIncidents.list(0, signal, 3))
   return (
-    <main className="page-shell">
+    <main className="page-shell citizen-home">
       <div className="welcome">
         <div><span>PORTAL CIUDADANO</span><h1>Hola, {user?.name}</h1><p>¿Qué está pasando en tu comunidad?</p></div>
       </div>
