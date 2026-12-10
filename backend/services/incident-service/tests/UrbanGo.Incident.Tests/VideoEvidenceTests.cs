@@ -93,6 +93,7 @@ public sealed class VideoEvidenceTests
             var saved = await db.ReportEvidence.SingleAsync(row => row.Id == id);
             Assert.Equal(EvidenceKind.Image, saved.Kind);
             Assert.True(saved.Ready);
+            Assert.False(saved.PubliclyVisible);
             Assert.Equal(key, saved.ObjectKey);
             Assert.Equal(120, saved.Size);
             Assert.Equal(hash, saved.ContentHash);

@@ -9,11 +9,40 @@ internal sealed class ReportSubmissionStore(IncidentDbContext db, IReportReposit
 {
     internal const string UniqueSubmission = "IX_reports_CitizenId_SubmissionId";
 
-    public async Task<HashSet<Guid>> EligibleTargetsAsync(Guid municipalityId, string categoryCode, Guid[] ids,
-        CancellationToken cancellationToken) =>
-        (await db.Incidents.Where(row => ids.Contains(row.Id) && row.MunicipalityId == municipalityId &&
-            row.CategoryCode == categoryCode && (row.Status == IncidentStatus.Pending || row.Status == IncidentStatus.InReview))
-            .Select(row => row.Id).ToListAsync(cancellationToken)).ToHashSet();
+    public async Task<Dictionary<Guid, PublicCandidateDetails>> EligibleTargetsAsync(Guid municipalityId,
+        string categoryCode, Guid[] ids, CancellationToken cancellationToken)
+    {
+        var rows = await db.Incidents.AsNoTracking()
+            .Where(incident => ids.Contains(incident.Id) && incident.MunicipalityId == municipalityId &&
+                incident.CategoryCode == categoryCode &&
+                (incident.Status == IncidentStatus.Pending || incident.Status == IncidentStatus.InReview))
+            .Select(incident => new
+            {
+                incident.Id,
+                Report = db.Reports.AsNoTracking().Where(report => report.IncidentId == incident.Id)
+                    .OrderBy(report => report.CreatedAt).ThenBy(report => report.Id)
+                    .Select(report => new
+                    {
+                        report.Title,
+                        report.Folio,
+                        report.Address
+                    }).FirstOrDefault()
+            })
+            .Where(row => row.Report != null)
+            .ToListAsync(cancellationToken);
+
+        return rows.ToDictionary(row => row.Id, row =>
+        {
+            var report = row.Report!;
+            var address = report.Address is null ? null : new PublicIncidentAddress(
+                PublicReportText.Sanitize(report.Address.Street),
+                PublicReportText.Sanitize(report.Address.ExteriorNumber),
+                PublicReportText.Sanitize(report.Address.Neighborhood),
+                PublicReportText.Sanitize(report.Address.Municipality),
+                PublicReportText.Sanitize(report.Address.State));
+            return new PublicCandidateDetails(PublicReportText.SanitizeRequired(report.Title), report.Folio, address);
+        });
+    }
 
     public async Task<ReportSubmission?> FindAsync(Guid citizenId, Guid submissionId, CancellationToken cancellationToken)
     {

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using UrbanGo.Incident.Api.Reports;
 using UrbanGo.Incident.Application.Management;
@@ -13,7 +14,8 @@ namespace UrbanGo.Incident.Api.Management;
 internal static class RepairPhotoEndpoints
 {
     public static async Task<IResult> UploadAsync(Guid id, long revision, HttpContext http, IWorkflowStore workflow,
-        IncidentDbContext db, IEvidenceObjectStore objects, MultipartEvidence multipart, TimeProvider clock, CancellationToken ct)
+        IncidentDbContext db, [FromServices] IEvidenceObjectStore objects, [FromServices] MultipartEvidence multipart,
+        TimeProvider clock, CancellationToken ct)
     {
         var actor = Actor(http);
         if (await workflow.FindOrderAsync(actor.WorkScope, id, ct) is not { } detail) return Results.NotFound();
@@ -58,7 +60,7 @@ internal static class RepairPhotoEndpoints
     }
 
     public static async Task<IResult> DownloadAsync(Guid id, HttpContext http, IWorkflowStore workflow,
-        IEvidenceObjectStore objects, CancellationToken ct)
+        [FromServices] IEvidenceObjectStore objects, CancellationToken ct)
     {
         var order = await workflow.LoadOrderAsync(Actor(http).WorkScope, id, ct);
         if (order?.ResolutionPhotoId is not { } photoId || order.ResolutionPhotoKey is not { } key ||

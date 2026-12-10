@@ -28,7 +28,8 @@ export function ReportThumbnail({ id }: { id: string }) {
     return () => observer.disconnect()
   }, [])
   const query = useApiQuery(visible ? id : '', (signal) => citizenIncidents.evidence(id, signal))
-  const item = query.state.status === 'success' ? query.state.data.items[0] : undefined
+  const items = query.state.status === 'success' ? query.state.data.items : []
+  const item = items.find((evidence) => !isVideo(evidence)) ?? items[0]
   return <div ref={element} className="citizen-report-thumbnail">
     {item ? isVideo(item) ? <VideoIndicator /> : <Photo id={id} item={item} thumbnail /> : <Images aria-hidden="true" />}
   </div>
@@ -39,24 +40,44 @@ export function ReportGallery({ id }: { id: string }) {
   return <section className="citizen-report-gallery" aria-label="Evidencias">
     <QueryContent query={query} loading="Cargando evidencias…"
       failureMessage={(error) => citizenError(error, 'No pudimos cargar las evidencias de este reporte.')}>
-      {({ items }) => items.length ? <GalleryContents id={id} items={items} /> : <div className="citizen-evidence-empty">
+      {({ items }) => items.length ? <GalleryContents id={id} items={items} refresh={query.retry} /> : <div className="citizen-evidence-empty">
         <Images size={35} aria-hidden="true" /><p>Este reporte no tiene evidencias adjuntas.</p>
       </div>}
     </QueryContent>
   </section>
 }
 
-function GalleryContents({ id, items }: { id: string; items: Evidence[] }) {
+function GalleryContents({ id, items, refresh }: { id: string; items: Evidence[]; refresh: () => void }) {
   const [selected, setSelected] = useState('')
+  const [saving, setSaving] = useState('')
+  const [publicationError, setPublicationError] = useState('')
   const current = items.find((item) => item.id === selected) ?? items[0]
+  async function setPublication(item: Evidence, publiclyVisible: boolean) {
+    setSaving(item.id)
+    setPublicationError('')
+    try {
+      await citizenIncidents.setPhotoPublication(id, item.id, publiclyVisible)
+      refresh()
+    } catch (error) {
+      setPublicationError(citizenError(error, 'No pudimos actualizar el permiso de publicación.'))
+    } finally {
+      setSaving('')
+    }
+  }
+
   return <>
+    <p className="citizen-photo-consent-note" id="photo-consent-note">
+      Al autorizar una fotografía, cualquiera podrá verla en el mapa y el detalle público. Comprueba que no muestre
+      rostros, placas u otros datos privados. La copia pública elimina metadatos de la imagen; el original sigue privado.
+    </p>
     <figure className="citizen-evidence-hero">
       <div className="citizen-evidence-stage" key={current.id}>
         {isVideo(current) ? <PrivateVideo id={id} item={current} /> : <Photo id={id} item={current} />}
       </div>
       <figcaption>{current.originalName}</figcaption>
     </figure>
-    {items.length > 1 && <ul className="citizen-evidence-strip" aria-label="Seleccionar evidencia">
+    {publicationError && <ErrorMessage error={publicationError} />}
+    <ul className="citizen-evidence-strip" aria-label="Evidencias y permisos de publicación">
       {items.map((item, index) => <li key={item.id}>
         <button type="button" aria-pressed={current.id === item.id} aria-label={`Ver ${item.originalName}`}
           onClick={() => setSelected(item.id)}>
@@ -65,8 +86,14 @@ function GalleryContents({ id, items }: { id: string; items: Evidence[] }) {
           </span>
           <span>{index + 1}. {item.originalName}</span>
         </button>
+        {!isVideo(item) && <label className="citizen-photo-consent">
+          <input type="checkbox" checked={item.publiclyVisible} disabled={saving === item.id}
+            aria-describedby="photo-consent-note"
+            onChange={(event) => void setPublication(item, event.currentTarget.checked)} />
+          <span>{saving === item.id ? 'Guardando permiso…' : 'Autorizar publicación de esta foto'}</span>
+        </label>}
       </li>)}
-    </ul>}
+    </ul>
   </>
 }
 

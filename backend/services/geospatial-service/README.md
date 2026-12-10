@@ -187,7 +187,7 @@ Ambas rutas admiten `municipalityId`, `categoryCode`, `status`, `limit` (1 a 100
 
 JSON devuelve `items` y `nextCursor`. GeoJSON usa `application/geo+json` y devuelve un `FeatureCollection` con geometrías `Point` en orden longitud, latitud. El cursor se incluye como miembro adicional de la colección. La proximidad incluye `distanceMeters`. El área usa intersección geométrica y la proximidad usa `ST_DWithin` sobre `geography`.
 
-Por defecto el mapa público solo muestra `Assigned`, `InProgress` y `Resolved` de municipios activos. `Pending`, `InReview`, `Rejected` y `Cancelled` quedan ocultos incluso si se solicitan con `status`. Las proyecciones resueltas se conservan. La respuesta publica UUID, categoría, estado y ubicación, junto con la distancia cuando se consulta por proximidad. El filtro de estados es provisional hasta que Incident determine explícitamente qué puede publicarse.
+El mapa público muestra `Pending`, `InReview`, `Assigned` e `InProgress` de municipios activos cuando la proyección procede de un evento de creación validado territorialmente y no tiene conflicto de estado. La visibilidad comunitaria de `Pending` no representa aprobación municipal. `Resolved`, `Rejected` y `Cancelled` quedan fuera de las consultas públicas del mapa y de sus filtros; se conservan en Incident para seguimiento e historial. Geospatial entrega únicamente UUID de incidente, categoría, estado y ubicación; Incident sirve los metadatos de reporte mediante su consulta pública con campos personales omitidos y textos que ocultan datos de contacto evidentes. Las fotos y videos originales de MinIO continúan privados; Incident sirve públicamente solo copias de fotografías que el autor autorizó expresamente, recodificadas para retirar metadatos. Los análisis históricos mantienen sus estados actuales, incluidos los resueltos, pero no incorporan `Pending`.
 
 ~~~powershell
 $geoApi = 'http://localhost:8080/api/geo'
@@ -319,7 +319,7 @@ Cada solicitud analiza un municipio activo. PostGIS obtiene un punto dentro de s
 | --- | --- |
 | `municipalityId` | UUID de un municipio activo. Obligatorio. |
 | `categoryCode` | Código exacto opcional. Sin filtro se analizan todas las categorías juntas. |
-| `status` | Estado opcional. El universo público siempre se limita a `Assigned`, `InProgress` y `Resolved`, sin conflictos de estado. Pedir explícitamente un estado privado devuelve cero incidentes. |
+| `status` | Estado opcional. El universo público siempre se limita a `Pending`, `InReview`, `Assigned` e `InProgress`, sin conflictos de estado. Pedir explícitamente un estado cerrado devuelve cero incidentes. |
 | `from`, `to` | Fechas ISO 8601 con zona explícita. `to` toma la hora UTC actual por defecto y `from` queda 30 días antes de `to`. Ventana ascendente de hasta 90 días, desde 1970 UTC. Usa `CreatedAt` con `from` inclusivo y `to` exclusivo. |
 | `epsMeters` | Número finito de 5 a 1 000 metros. Predeterminado 150. |
 | `minPoints` | Entero de 2 a 30. Predeterminado 3. |
@@ -379,7 +379,7 @@ La prueba acepta `-Gateway` para usar otro puerto de YARP. `-OfflineBase` permit
 
 ## Fase 6 · Verificación final
 
-Geospatial conserva municipios y geometrías del INEGI, valida coordenadas en PostGIS, mantiene una proyección mediante RabbitMQ y expone consultas de incidentes, duplicados internos, DBSCAN y hotspots. Los mapas de UrbanGo consumen las consultas públicas. La publicación desde Incident sigue pendiente. Consulta el [contrato de integración](INCIDENT-INTEGRATION.md).
+Geospatial conserva municipios y geometrías del INEGI, valida coordenadas en PostGIS, mantiene una proyección mediante RabbitMQ y expone consultas de incidentes, duplicados internos, DBSCAN y hotspots. Los mapas de UrbanGo consumen las consultas públicas. Incident publica la proyección mediante su outbox. Consulta el [contrato de integración](INCIDENT-INTEGRATION.md).
 
 La revisión cubrió validación territorial, visibilidad pública, configuración de YARP, credencial interna, límites de consulta, errores y procesamiento del inbox. La deduplicación de eventos de creación compara los datos inmutables de la proyección antes de confirmar un reenvío. Si se reutiliza el ID con otra categoría o ubicación, el mensaje llega a la cola de descarte. La corrección reutiliza el esquema existente.
 
@@ -406,4 +406,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/smoke.ps1
 docker compose ps
 ~~~
 
-Ejecuta las pruebas en secuencia en Compose local. La integración completa crea cuatro incidentes sintéticos por RabbitMQ en un exchange aislado. Comprueba su aparición en PostGIS, el acceso interno a duplicados, la visibilidad privada de `Pending`, GeoJSON, la clasificación como hotspot, las transiciones, el reenvío y un reinicio de Geospatial. La prueba limpia únicamente sus UUID y la topología aislada. También compara la huella de los municipios y verifica que la credencial no aparezca en las respuestas verificadas ni en los logs examinados.
+Ejecuta las pruebas en secuencia en Compose local. La integración completa crea cuatro incidentes sintéticos por RabbitMQ en un exchange aislado. Comprueba que `Pending` aparezca solo en el mapa, no en los análisis agregados, el acceso interno a duplicados, GeoJSON, la clasificación como hotspot, las transiciones, el reenvío y un reinicio de Geospatial. La prueba limpia únicamente sus UUID y la topología aislada. También compara la huella de los municipios y verifica que la credencial no aparezca en las respuestas verificadas ni en los logs examinados.

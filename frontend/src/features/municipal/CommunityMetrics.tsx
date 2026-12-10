@@ -38,9 +38,7 @@ export function CommunityMetrics({ municipalityId }: { municipalityId: string })
       ] as const
       return <>
         <p className="community-range">{displayDate(m.from)} al {displayDate(m.through)}</p>
-        <div className="community-summary">
-          {cards.map(([value, label]) => <div className="community-metric" key={label}><strong>{value.toLocaleString('es-MX')}</strong><span>{label}</span></div>)}
-        </div>
+        <div className="community-metric community-metric-primary"><strong>{m.confirmations.toLocaleString('es-MX')}</strong><span>Confirmaciones del periodo</span></div>
         <div className="community-chart">
           <h4>Confirmaciones por día</h4>
           {m.confirmations === 0 ? <Empty>No hay confirmaciones válidas en este periodo.</Empty> : <>
@@ -55,6 +53,12 @@ export function CommunityMetrics({ municipalityId }: { municipalityId: string })
             <div className="community-chart-dates" aria-hidden="true"><span>{shortDate(m.from)}</span><span>{shortDate(m.through)}</span></div>
           </>}
         </div>
+        <details className="community-daily">
+          <summary>Otros indicadores</summary>
+          <div className="community-summary">
+            {cards.slice(1).map(([value, label]) => <div className="community-metric" key={label}><strong>{value.toLocaleString('es-MX')}</strong><span>{label}</span></div>)}
+          </div>
+        </details>
         <details className="community-daily" key={`${municipalityId}:${days}`}>
           <summary>Ver datos diarios <span>{m.daily.length} días</span></summary>
           <div className="community-daily-scroll" tabIndex={0} role="region" aria-label="Tabla de confirmaciones diarias">

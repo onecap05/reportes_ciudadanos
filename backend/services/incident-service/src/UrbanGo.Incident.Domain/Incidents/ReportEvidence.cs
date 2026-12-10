@@ -36,8 +36,16 @@ public sealed class ReportEvidence
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset TouchedAt { get; private set; }
     public bool Ready { get; private set; }
+    public bool PubliclyVisible { get; private set; }
 
     public void Touch(DateTimeOffset now) => TouchedAt = now.ToUniversalTime();
+    public void SetPubliclyVisible(bool value)
+    {
+        if (value && Kind != EvidenceKind.Image)
+            throw new InvalidOperationException("Solo las fotografías se pueden publicar.");
+        PubliclyVisible = value;
+    }
+
     public void Complete(int size)
     {
         if (size <= 0) throw new ArgumentOutOfRangeException(nameof(size));

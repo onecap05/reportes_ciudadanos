@@ -1,8 +1,13 @@
-import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
-import { MapPin } from 'lucide-react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { MapPin, Search, X } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { paths } from '../../app/routes'
-import { Badge, Empty, ErrorMessage } from '../../components/ui'
+import { useApiQuery } from '../../app/useApiQuery'
+import { Badge, Empty, ErrorMessage, errorText } from '../../components/ui'
+import { CommunityPanel } from '../incidents/IncidentDetail'
+import { IncidentInformation } from '../incidents/IncidentInformation'
+import { useMediaUrl } from '../incidents/EvidenceCapture'
+import { community } from '../../services/community'
 import {
   geospatial,
   splitViewport,
@@ -13,12 +18,36 @@ import {
   type GeoStatus,
   type GeoViewport,
 } from '../../services/geospatial'
+import { publicIncidents } from '../../services/incidents'
+import { categories, type Category } from '../../types/civic'
 import { CivicMap } from './Map'
 
 type RequestState<T> =
   | { status: 'loading' }
   | { status: 'success'; data: T }
   | { status: 'error'; message: string }
+
+function PublicMapThumbnail({ incidentId }: { incidentId: string }) {
+  const tile = useRef<HTMLSpanElement>(null)
+  const [visible, setVisible] = useState(false)
+  useEffect(() => {
+    const target = tile.current
+    if (!target || visible || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        setVisible(true)
+        observer.disconnect()
+      }
+    })
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [visible])
+  const evidence = useApiQuery(visible ? incidentId : '', signal => publicIncidents.evidence(incidentId, signal))
+  const cover = evidence.state.status === 'success' ? evidence.state.data[0] : undefined
+  const photo = useApiQuery(cover ? incidentId + '/' + cover.id : '', signal => publicIncidents.photo(incidentId, cover!.id, signal))
+  const url = useMediaUrl(photo.state.status === 'success' ? photo.state.data : undefined)
+  return <span className="tiny-placeholder" ref={tile}>{url ? <img src={url} alt="" /> : <MapPin aria-hidden="true" />}</span>
+}
 
 function useGeoRequest<T>(key: string, load: (signal: AbortSignal) => Promise<T>) {
   const [attempt, setAttempt] = useState(0)
@@ -68,19 +97,24 @@ function GeoFeedback<T>({
 }
 
 const statuses: Record<GeoStatus, string> = {
+  Pending: 'Pendiente de revisión',
+  InReview: 'En revisión',
   Assigned: 'Asignado',
   InProgress: 'En proceso',
-  Resolved: 'Resuelto',
 }
 const levels = { low: 'Bajo', medium: 'Medio', high: 'Alto' }
 const noResults: GeoIncidentPage = { type: 'FeatureCollection', features: [], nextCursor: null }
+const categoryLabel = (code: string) => Object.hasOwn(categories, code)
+  ? categories[code as Category]
+  : 'Problema reportado'
 
 export function ConnectedExploreMap({ municipalityId: scopedId, initialMode = 'bounds' }: {
   municipalityId?: string
   initialMode?: QueryMode
 } = {}) {
+  const [queryParams] = useSearchParams()
   const municipalities = useGeoRequest('municipalities', geospatial.municipalities)
-  const [municipalityId, setMunicipalityId] = useState('')
+  const [municipalityId, setMunicipalityId] = useState(() => queryParams.get('municipio') ?? '')
   const cities = municipalities.state.status === 'success' ? municipalities.state.data : []
   const municipality = scopedId ? cities.find(({ id }) => id === scopedId) : cities.find(({ id }) => id === municipalityId)
     ?? cities.find(({ stateCode, municipalityCode }) => stateCode === '30' && municipalityCode === '087')
@@ -120,8 +154,20 @@ function MunicipalGeoExplorer({ municipality, selector, initialMode, municipal }
   const [viewport, setViewport] = useState<GeoViewport>()
   const [radius, setRadius] = useState('1000')
   const [nearby, setNearby] = useState<{ center: GeoPosition; radius: number }>()
-  const [selectedId, setSelectedId] = useState('')
-  const [focus, setFocus] = useState<{ center: GeoPosition; zoom: number }>()
+  const requestedIncident = params.get('incidente') ?? ''
+  const longitudeParam = params.get('lon')
+  const latitudeParam = params.get('lat')
+  const initialLongitude = longitudeParam === null ? Number.NaN : Number(longitudeParam)
+  const initialLatitude = latitudeParam === null ? Number.NaN : Number(latitudeParam)
+  const initialCenter = Number.isFinite(initialLongitude) && Number.isFinite(initialLatitude)
+    && initialLongitude >= -180 && initialLongitude <= 180 && initialLatitude >= -90 && initialLatitude <= 90
+    ? [initialLongitude, initialLatitude] as GeoPosition : undefined
+  const [selectedId, setSelectedId] = useState(requestedIncident)
+  const [resultSearch, setResultSearch] = useState('')
+  const mapContainer = useRef<HTMLDivElement>(null)
+  const [focus, setFocus] = useState<{ center: GeoPosition; zoom: number } | undefined>(
+    () => initialCenter ? { center: initialCenter, zoom: 16 } : undefined,
+  )
   const [page, setPage] = useState<{ scope: string; cursors: (string | null)[] }>()
   const boundary = useGeoRequest(municipality.id, (signal) => geospatial.boundary(municipality.id, signal))
   const boundaryData = boundary.state.status === 'success' ? boundary.state.data : undefined
@@ -157,11 +203,78 @@ function MunicipalGeoExplorer({ municipality, selector, initialMode, municipal }
   const polygons = analysisMode && analysis.state.status === 'success' ? analysis.state.data : undefined
   const selected = points?.features.find(({ properties }) => properties.incidentId === selectedId)
   const selectedPosition = selected?.geometry.coordinates as GeoPosition | undefined
+  const visibleIds = points?.features.map(({ properties }) => properties.incidentId) ?? []
+  const detailsKey = visibleIds.join(',')
+  const mapDetails = useApiQuery(detailsKey, (signal) => publicIncidents.mapDetails(visibleIds, signal))
+  const publicSummaries = useApiQuery(detailsKey, (signal) => community.publicSummaries(visibleIds, signal))
+  const selectedDetails = useApiQuery(selectedId, (signal) => publicIncidents.details(selectedId, signal))
+  const retryIncidents = useEffectEvent(incidents.retry)
+  const retrySelectedDetails = useEffectEvent(selectedDetails.retry)
+  const selectedIsProjected = Boolean(selected && selectedPosition)
+  useEffect(() => {
+    if (!incidentKey) return
+    const refresh = () => {
+      if (document.visibilityState === 'visible') retryIncidents()
+    }
+    const timer = window.setInterval(refresh, 30000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [incidentKey])
+  useEffect(() => {
+    if (!selectedId || municipal) return
+    const timer = window.setInterval(retrySelectedDetails, 30000)
+    return () => window.clearInterval(timer)
+  }, [selectedId, municipal])
+  useEffect(() => {
+    const detail = selectedDetails.state.status === 'success' ? selectedDetails.state.data : undefined
+    if (municipal || !detail || !['Resolved', 'Rejected', 'Cancelled'].includes(detail.status)) return
+    setSelectedId('')
+    if (params.has('incidente')) {
+      const next = new URLSearchParams(params)
+      for (const key of ['incidente', 'lat', 'lon']) next.delete(key)
+      setParams(next, { replace: true })
+    }
+  }, [municipal, params, selectedDetails.state, setParams])
+  useEffect(() => {
+    if (!selectedId || selectedIsProjected || incidents.state.status !== 'success') return
+    let attempts = 0
+    const timer = window.setInterval(() => {
+      if (attempts >= 5) {
+        window.clearInterval(timer)
+        return
+      }
+      attempts++
+      retryIncidents()
+    }, 1200)
+    return () => window.clearInterval(timer)
+  }, [selectedId, selectedIsProjected, incidents.state.status, incidentKey])
+  useEffect(() => {
+    const incident = selectedDetails.state.status === 'success' ? selectedDetails.state.data : undefined
+    if (incident && requestedIncident === incident.incidentId && !initialCenter)
+      setFocus((current) => current?.center[0] === incident.longitude && current.center[1] === incident.latitude
+        ? current : { center: [incident.longitude, incident.latitude], zoom: 16 })
+  }, [selectedDetails.state, requestedIncident, initialCenter])
   const radiusMeters = Number(radius)
   const validRadius = radiusMeters >= 1 && radiusMeters <= 50000
+  const mapDetailsById = new Map((mapDetails.state.status === 'success' ? mapDetails.state.data : [])
+    .map((incident) => [incident.incidentId, incident]))
+  const summariesById = new Map((publicSummaries.state.status === 'success' ? publicSummaries.state.data : [])
+    .map((summary) => [summary.incidentId, summary]))
+
+  function closeDetails() {
+    setSelectedId('')
+    if (params.has('incidente')) {
+      const next = new URLSearchParams(params)
+      for (const key of ['incidente', 'lat', 'lon']) next.delete(key)
+      setParams(next, { replace: true })
+    }
+  }
 
   return (
-    <div className={`map-page ${municipal ? 'municipal-map-view' : ''}`}>
+    <div className={`map-page ${municipal ? 'municipal-map-view' : 'public-map-view'}`}>
       <div className="map-sidebar">
         <div className="map-title"><div><h1>{municipal ? municipality.name : 'Explorar incidentes'}</h1>{!municipal && <p>Selecciona un problema que reconozcas para confirmar que lo has visto. Los reportes recién creados pueden compartirse desde Mis reportes antes de aparecer aquí.</p>}</div></div>
         <div className="filters civic-filters">
@@ -192,7 +305,7 @@ function MunicipalGeoExplorer({ municipality, selector, initialMode, municipal }
                 return next
               })
               setPage(undefined)
-            }}>Quitar filtro de categoría ({categoryCode})</button>
+            }}>Quitar filtro de categoría ({categoryLabel(categoryCode)})</button>
           )}
         </div>
         {mode === 'nearby' && (
@@ -210,29 +323,63 @@ function MunicipalGeoExplorer({ municipality, selector, initialMode, municipal }
           </form>
         )}
         <GeoFeedback request={boundary} loading="Cargando límite municipal…">{() => null}</GeoFeedback>
+        {!municipal && <label className="map-results-search">
+          <Search size={17} aria-hidden="true" />
+          <input type="search" aria-label="Buscar en los resultados del mapa" placeholder="Buscar por título, folio o colonia"
+            value={resultSearch} onChange={event => setResultSearch(event.target.value)} />
+        </label>}
         <div className="result-list connected-map-results">
+          {mapDetails.state.status === 'error' && <>
+            <ErrorMessage error={errorText(mapDetails.state.error)} />
+            <button type="button" className="btn secondary" onClick={mapDetails.retry}>Actualizar información de reportes</button>
+          </>}
+          {publicSummaries.state.status === 'error' && <>
+            <ErrorMessage error={errorText(publicSummaries.state.error)} />
+            <button type="button" className="btn secondary" onClick={publicSummaries.retry}>Actualizar confirmaciones</button>
+          </>}
           {mode === 'bounds' && viewport && !areas.length && <Empty>Acerca el mapa para buscar en el área visible.</Empty>}
           {mode === 'nearby' && !nearby && <Empty>Mueve el mapa al punto de interés y busca desde el centro.</Empty>}
           {incidentKey && (
             <GeoFeedback request={incidents} loading="Buscando incidentes…">
-              {({ data, cursors: next }) => (
+              {({ data, cursors: next }) => {
+                const search = resultSearch.trim().toLocaleLowerCase('es-MX')
+                const results = search ? data.features.filter(({ properties }) => {
+                  const report = mapDetailsById.get(properties.incidentId)?.report
+                  return [report?.title, report?.folio, report?.address?.street, report?.address?.neighborhood,
+                    categoryLabel(properties.categoryCode)].some(value => value?.toLocaleLowerCase('es-MX').includes(search))
+                }) : data.features
+                return (
                 <>
-                  {data.features.length ? (
-                    <p role="status">{data.features.length} {data.features.length === 1 ? 'incidente' : 'incidentes'} en esta página</p>
+                  {results.length ? (
+                    <p role="status">{results.length} {results.length === 1 ? 'incidente' : 'incidentes'} en esta página</p>
                   ) : <Empty>No hay incidentes en esta búsqueda.</Empty>}
-                  {data.features.map(({ properties }) => (
-                    <article key={properties.incidentId} className={selectedId === properties.incidentId ? 'active' : ''}>
-                      <button className="map-result" onClick={() => setSelectedId(properties.incidentId)}>
-                        <span className="tiny-placeholder"><MapPin /></span>
+                  {results.map(({ properties }) => {
+                    const detail = mapDetailsById.get(properties.incidentId)
+                    const summary = summariesById.get(properties.incidentId)
+                    const address = detail?.report?.address
+                    const addressText = [[address?.street, address?.exteriorNumber].filter(Boolean).join(' '),
+                      address?.neighborhood, address?.municipality].filter(Boolean).join(', ')
+                    return <article key={properties.incidentId} className={selectedId === properties.incidentId ? 'active' : ''}>
+                      <button className="map-result" onClick={() => {
+                        setSelectedId(properties.incidentId)
+                        if (!municipal && window.matchMedia('(max-width: 760px)').matches)
+                          mapContainer.current?.scrollIntoView({ block: 'center' })
+                      }}>
+                        {municipal ? <span className="tiny-placeholder"><MapPin /></span>
+                          : <PublicMapThumbnail incidentId={properties.incidentId} />}
                         <div>
                           <Badge>{statuses[properties.status]}</Badge>
-                          <h3>{properties.categoryCode}</h3>
-                          <small>{properties.incidentId}</small>
+                          <h3>{detail?.report?.title ?? (mapDetails.state.status === 'loading'
+                            ? 'Cargando título del reporte…' : 'Título no disponible')}</h3>
+                          <p>{categoryLabel(properties.categoryCode)} · {statuses[properties.status]}</p>
+                          {addressText && <p>{addressText}</p>}
+                          {detail?.report?.folio && <small>Folio {detail.report.folio}</small>}
+                          {summary && <small>{summary.confirmations} {summary.confirmations === 1 ? 'confirmación' : 'confirmaciones'}</small>}
                           {properties.distanceMeters != null && <p>{Math.round(properties.distanceMeters)} m</p>}
                         </div>
                       </button>
                     </article>
-                  ))}
+                  })}
                   {selected && !municipal && <Link className="btn primary" to={paths.incident(selected.properties.incidentId)}>Ver problema y confirmar</Link>}
                   {next.some(Boolean) && (
                     <button className="btn secondary" onClick={() => {
@@ -241,7 +388,7 @@ function MunicipalGeoExplorer({ municipality, selector, initialMode, municipal }
                     }}>Página siguiente</button>
                   )}
                 </>
-              )}
+              )}}
             </GeoFeedback>
           )}
           {analysisMode && (
@@ -277,11 +424,12 @@ function MunicipalGeoExplorer({ municipality, selector, initialMode, municipal }
           )}
         </div>
       </div>
-      <div className="full-map connected-full-map">
+      <div className="full-map connected-full-map" ref={mapContainer}>
         <CivicMap
           interactive
           boundary={boundaryData}
           incidents={points}
+          clusterIncidents={!municipal}
           analysis={polygons}
           onViewportChange={setViewport}
           selected={selectedPosition}
@@ -298,11 +446,32 @@ function MunicipalGeoExplorer({ municipality, selector, initialMode, municipal }
             <span><i style={{ backgroundColor: '#dc4c64' }} /> Nivel alto</span>
           </>}
           {(mode === 'nearby' || mode === 'bounds') && <>
+            <span><i className="gray" /> Pendiente de revisión</span>
+            <span><i className="orange" /> En revisión</span>
             <span><i className="blue" /> Asignado</span>
             <span><i className="orange" /> En proceso</span>
-            <span><i className="green" /> Resuelto</span>
           </>}
         </div>
+      {selectedId && !municipal && <aside className="incident-map-details map-floating-incident" aria-label="Detalles del problema">
+        <header className="incident-map-details-header">
+          <button type="button" className="icon-btn" aria-label="Cerrar detalles" onClick={closeDetails}>
+            <X aria-hidden="true" />
+          </button>
+        </header>
+        {selectedDetails.state.status === 'loading' ? <Empty>Cargando información del incidente…</Empty>
+          : selectedDetails.state.status === 'error' ? <>
+            <ErrorMessage error={errorText(selectedDetails.state.error)} />
+            <button type="button" className="btn secondary" onClick={selectedDetails.retry}>Reintentar</button>
+          </> : <>
+            <IncidentInformation key={selectedId} incident={selectedDetails.state.data} mapActions={<>
+              {!selectedIsProjected && <p className="incident-map-sync" role="status">
+                El marcador aparecerá en el mapa cuando termine la sincronización geográfica.
+              </p>}
+              <CommunityPanel id={selectedId} mapCard />
+              <Link className="btn secondary map-incident-detail-link" to={paths.incident(selectedId)}>Consultar detalles</Link>
+            </>} />
+          </>}
+      </aside>}
       </div>
     </div>
   )

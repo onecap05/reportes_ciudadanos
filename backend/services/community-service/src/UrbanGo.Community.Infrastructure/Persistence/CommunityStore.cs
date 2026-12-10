@@ -162,6 +162,23 @@ public sealed class CommunityStore(NpgsqlDataSource data) : ICommunityStore
         await using var r = await cmd.ExecuteReaderAsync(ct);
         return await r.ReadAsync(ct) ? Read(r) : null;
     }
+    public async Task<PublicCommunitySummary[]> PublicSummariesAsync(Guid[] incidents, CancellationToken ct)
+    {
+        await using var c = await data.OpenConnectionAsync(ct);
+        await using var cmd = Cmd(c,null,"""
+            SELECT i.incident_id,
+              (SELECT count(*)::int FROM community_confirmations v WHERE v.incident_id=i.incident_id) AS score
+            FROM community_incidents i WHERE i.incident_id=ANY(@ids)
+            """,("ids",incidents));
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        var result = new List<PublicCommunitySummary>();
+        while (await r.ReadAsync(ct))
+        {
+            var score = r.GetInt32(1);
+            result.Add(new(r.GetGuid(0),score,CommunityPriority.Level(score)));
+        }
+        return result.ToArray();
+    }
     public async Task<CommunitySummary[]> RankAsync(Guid municipality, Guid actor, CancellationToken ct)
     {
         await using var c = await data.OpenConnectionAsync(ct);

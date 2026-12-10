@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { MapPin, RefreshCw, Search, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useMunicipalScope } from '../../app/access'
 import { paths } from '../../app/routes'
@@ -8,10 +8,11 @@ import { Button, Empty, ErrorMessage, errorText } from '../../components/ui'
 import { ScopeSelect } from '../../layouts/PortalLayouts'
 import { ApiError } from '../../services/connectedAccount'
 import { geospatial, type GeoAnalysis, type GeoPosition } from '../../services/geospatial'
-import { addressLine, incidentStatuses, municipalIncidents, type ActiveIncidentStatus, type IncidentPriority, type IncidentStatus,
+import { addressLine, incidentStatuses, municipalIncidents, publicIncidents, type ActiveIncidentStatus, type IncidentPriority, type IncidentStatus,
   type PriorityFilters, type PriorityLevel } from '../../services/incidents'
 import { categories, type Category } from '../../types/civic'
 import { CivicMap } from '../geospatial/Map'
+import { useMediaUrl } from '../incidents/EvidenceCapture'
 import { priorityMarkers, priorityPoints } from '../geospatial/priorityMarkers'
 import { IncidentDate, PageControls, QueryContent, StatusBadge } from '../incidents/IncidentUi'
 import { PriorityLabel, PriorityRanking, PriorityRecommendation } from './PriorityRanking'
@@ -37,17 +38,22 @@ export function MunicipalMap() {
 
 function OperationalMap({ municipality }: { municipality: string }) {
   const [status, setStatus] = useState('')
+  const [category, setCategory] = useState('')
+  const [folio, setFolio] = useState('')
   const [offset, setOffset] = useState(0)
   const [selected, select] = useState('')
   const [focus, setFocus] = useState<{ center: GeoPosition; zoom: number }>()
-  const query = useApiQuery([municipality, status, offset].join('/'), (signal) => {
+  const query = useApiQuery(JSON.stringify([municipality, status, category, folio, offset]), (signal) => {
     const params = new URLSearchParams({ limit: '30', offset: String(offset) })
     if (status) params.set('status', status)
+    if (category) params.set('categoryCode', category)
+    if (folio) params.set('folio', folio)
     return municipalIncidents.list(municipality, params, signal)
   })
   const boundary = useApiQuery(municipality, (signal) => geospatial.boundary(municipality, signal))
   const items = query.state.status === 'success' ? query.state.data.items : []
   const item = items.find((entry) => entry.id === selected)
+  const photo = useMunicipalMapPhoto(item?.id)
   const locations = new Map<string, typeof items>()
   for (const entry of items) { const key = `${entry.longitude.toFixed(5)},${entry.latitude.toFixed(5)}`; locations.set(key, [...(locations.get(key) ?? []), entry]) }
   const pins = [...locations.values()].map(group => { const entry = group.find(row => row.id === selected) ?? group[0]; const marker = operationalMarkers[entry.status]; return { id: entry.id, point: [entry.longitude, entry.latitude] as GeoPosition, text: group.length > 1 ? String(group.length) : marker.text, color: group.length > 1 ? '#334155' : marker.color, label: group.length > 1 ? `${group.length} incidentes en este punto; consulta la lista` : `${incidentStatuses[entry.status]}: ${entry.report?.title ?? categories[entry.categoryCode]}`, kind: 'stop' as const, active: group.some(row => row.id === selected) } })
@@ -62,20 +68,52 @@ function OperationalMap({ municipality }: { municipality: string }) {
     if (!entry) return
     select(id); setFocus({center:[entry.longitude,entry.latitude],zoom:16})
   }
-  return <main className="admin-content guided-home">
-    <div className="guided-intro"><h2>¿Dónde están los problemas?</h2><p>Elige un problema de la lista o toca un marcador para ver su ubicación y abrir el reporte.</p><Link className="btn secondary" to={paths.zones}>Ver qué atender primero</Link></div>
-    <div className="guided-map-workspace">
-      <section className="card system-admin-section guided-map-list"><h3>Problemas del municipio</h3><label>Mostrar por estado<select value={status} onChange={event => {setStatus(event.target.value);changePage(0)}}><option value="">Todos los problemas</option>{Object.entries(incidentStatuses).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-        <QueryContent query={query} loading="Buscando problemas…">{page => <><p className="guided-hint">{page.items.length} problemas en esta página. El mapa muestra estos mismos resultados.</p>{page.items.length ? <div className="guided-map-items">{page.items.map(entry => <button key={entry.id} type="button" className="guided-choice" aria-pressed={selected === entry.id} onClick={() => locate(entry.id)}><span><strong>{entry.report?.title ?? categories[entry.categoryCode]}</strong><small>{addressLine(entry.report?.address) || 'Ubicación registrada en el mapa'}</small><StatusBadge status={entry.status}/></span></button>)}</div> : <Empty>No hay problemas con este filtro.</Empty>}<PageControls offset={offset} next={page.nextOffset} limit={30} move={changePage}/></>}</QueryContent>
+  return <main className="muni-map-page">
+      <section className="muni-map-list"><h2>Problemas del municipio</h2>
+        <form className="muni-map-search" onSubmit={event => {
+          event.preventDefault()
+          setFolio(String(new FormData(event.currentTarget).get('folio') ?? '').trim())
+          changePage(0)
+        }}><input name="folio" aria-label="Folio" placeholder="Buscar por folio" maxLength={64} /><Button type="submit" variant="secondary" icon={Search} aria-label="Buscar por folio" /></form>
+        <div className="muni-map-filters">
+          <label>Estado<select value={status} onChange={event => {setStatus(event.target.value);changePage(0)}}><option value="">Todos</option>{Object.entries(incidentStatuses).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+          <label>Categoría<select value={category} onChange={event => { setCategory(event.target.value); changePage(0) }}><option value="">Todas</option>{Object.entries(categories).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+        </div>
+        <Link className="muni-action-link" to={paths.zones}>Ver qué atender primero</Link>
+        <QueryContent query={query} loading="Buscando problemas…">{page => <>
+          <p className="guided-hint">{page.items.length} {page.items.length === 1 ? 'problema' : 'problemas'} en esta página</p>
+          {page.items.length ? <div className="guided-map-items">{page.items.map(entry => <button key={entry.id} type="button"
+            className="guided-choice" aria-pressed={selected === entry.id} onClick={() => locate(entry.id)}>
+            <div className="muni-map-thumb">{selected === entry.id && photo ? <img src={photo} alt="" /> : <MapPin aria-hidden="true" size={19} />}</div>
+            <span><StatusBadge status={entry.status} /><strong>{entry.report?.title ?? categories[entry.categoryCode]}</strong>
+              <small>{addressLine(entry.report?.address) || 'Ubicación registrada en el mapa'}</small></span>
+          </button>)}</div> : <Empty>No hay problemas con este filtro.</Empty>}
+          <PageControls offset={offset} next={page.nextOffset} limit={30} move={changePage}/>
+        </>}</QueryContent>
       </section>
-      <section className="card system-admin-section guided-map-detail"><div className="admin-toolbar"><h3>Ubicación</h3><Button variant="secondary" onClick={() => {select('');setFocus(undefined);boundary.retry()}}>Ver todo el municipio</Button></div>
+      <section className="muni-map-workspace"><div className="muni-map-tools"><Button variant="secondary" onClick={() => {select('');setFocus(undefined);boundary.retry()}}>Ver todo el municipio</Button></div>
       {boundary.state.status === 'error' && <><ErrorMessage error="No se pudo cargar el límite del municipio. Los puntos disponibles se muestran sin ese límite."/><Button variant="secondary" onClick={boundary.retry}>Reintentar límite</Button></>}
       <div className="priority-map-frame"><CivicMap interactive showGeolocate={false} label="Mapa de problemas del municipio" focus={focus} boundary={boundary.state.status === 'success' ? boundary.state.data : undefined} onRouteStop={locate} routePins={pins}/></div>
       <div className="operational-legend" aria-label="Significado de los marcadores">{Object.entries(operationalMarkers).map(([key,marker]) => <span key={key}><b style={{background:marker.color}}>{marker.text}</b>{incidentStatuses[key as IncidentStatus]}</span>)}<span><b style={{background:'#334155'}}>2+</b> Varios problemas juntos</span></div>
-      {item ? <div className="guided-next"><div><h3>{item.report?.title ?? categories[item.categoryCode]}</h3><p>{addressLine(item.report?.address) || 'Ubicación registrada en el mapa'}</p><StatusBadge status={item.status}/><p className="folio-secondary">{item.report?.folio}</p><Link className="btn primary" to={paths.review(item.id)}>Abrir reporte y atender</Link>{selectedGroup.length > 1 && <><h4>Otros problemas en este punto</h4>{selectedGroup.filter(row => row.id !== item.id).map(row => <Button key={row.id} variant="secondary" onClick={() => locate(row.id)}>{row.report?.title ?? categories[row.categoryCode]}</Button>)}</>}</div></div> : <div className="guided-next"><p>Selecciona un problema para ver aquí sus datos y el botón para atenderlo. Los números de los marcadores indican cuántos problemas coinciden, no su urgencia.</p></div>}
+      {item && <aside className="card muni-map-popup" aria-label="Problema seleccionado">
+        <Button className="muni-map-close" variant="secondary" icon={X} aria-label="Cerrar ficha" onClick={() => select('')} />
+        {photo && <img src={photo} alt="Fotografía pública del incidente" />}
+        <div><StatusBadge status={item.status} /><p className="folio-secondary">{item.report?.folio}</p>
+          <h3>{item.report?.title ?? categories[item.categoryCode]}</h3>
+          <p><MapPin size={15} /> {addressLine(item.report?.address) || 'Ubicación registrada en el mapa'}</p>
+          <Link className="btn primary" to={paths.review(item.id)}>Abrir reporte y atender</Link>
+          {selectedGroup.length > 1 && <><h4>Otros problemas en este punto</h4>{selectedGroup.filter(row => row.id !== item.id).map(row => <Button key={row.id} variant="secondary" onClick={() => locate(row.id)}>{row.report?.title ?? categories[row.categoryCode]}</Button>)}</>}
+        </div>
+      </aside>}
       </section>
-    </div>
   </main>
+}
+
+function useMunicipalMapPhoto(incident?: string) {
+  const evidence = useApiQuery(incident ?? '', signal => publicIncidents.evidence(incident!, signal))
+  const first = evidence.state.status === 'success' ? evidence.state.data[0] : undefined
+  const photo = useApiQuery(first ? incident + '/' + first.id : '', signal => publicIncidents.photo(incident!, first!.id, signal))
+  return useMediaUrl(photo.state.status === 'success' ? photo.state.data : undefined)
 }
 
 export function Zones() {

@@ -1,6 +1,47 @@
-.report-wizard-progress > [role="listitem"] { flex: 1 1 0; min-width: 0; }
-.report-wizard-progress::before { left: 12.5%; right: 12.5%; }
-.report-wizard-progress small { display: block; font-size: .75rem; }
+.report-journey { max-width: 56rem; margin: 0 auto 1.5rem; padding: .9rem 0 0; }
+.report-step-count { text-align: center; font-weight: 750; color: var(--accent-hover); }
+.report-step-count span { color: var(--muted); font-weight: 500; }
+.report-wizard-progress {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 0;
+  margin: .85rem 0 0;
+  list-style: none;
+}
+.report-wizard-progress::before {
+  content: '';
+  position: absolute;
+  inset: 1.15rem 12.5% auto;
+  height: 2px;
+  background: var(--border);
+}
+.report-wizard-progress li {
+  position: relative;
+  display: grid;
+  gap: .45rem;
+  justify-items: center;
+  color: var(--muted);
+}
+.report-wizard-progress li > span {
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  background: var(--surface);
+  font-weight: 750;
+  transition: background-color .18s ease, border-color .18s ease;
+}
+.report-wizard-progress small { font-size: .8rem; }
+.report-wizard-progress [aria-current] small { color: var(--accent-hover); font-weight: 750; }
+.report-wizard-progress [aria-current] > span {
+  border-color: var(--accent);
+  color: var(--white);
+  background: var(--brand-fill);
+  box-shadow: 0 0 0 4px var(--accent-subtle);
+}
 .report-wizard-progress .completed span {
   background: var(--success-soft);
   border-color: var(--success-soft);
@@ -13,6 +54,15 @@
 }
 .report-description-fields > :is(.category-select, .suggestion, .form-error, .field-status) { margin: 0; }
 .report-description-fields .suggestion button { background: var(--surface); }
+.report-description-fields .suggestion {
+  color: var(--text);
+  gap: .85rem;
+  overflow-wrap: anywhere;
+}
+.report-description-fields .suggestion small { color: var(--accent-hover); font-size: .75rem; }
+.report-description-fields .suggestion b { font-size: 1rem; }
+.report-description-fields .suggestion p { font-size: .825rem; }
+.report-description-fields .suggestion button { min-height: 44px; flex: none; }
 .report-required {
   margin-inline-start: .35rem;
   color: var(--muted);
@@ -20,9 +70,22 @@
   font-weight: 500;
 }
 .form-section .report-text-field, .report-description-fields .report-category-label { font-size: .875rem; }
-.report-description-fields .category-select { border: 0; padding: 0; justify-content: stretch; }
-.report-description-fields .category-select > svg { display: none; }
-.report-description-fields .category-select > span { display: grid; gap: 7px; }
+.report-description-fields .category-select {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: .8rem;
+  padding: .8rem;
+  background: var(--soft);
+}
+.report-description-fields .category-select > svg {
+  box-sizing: content-box;
+  padding: .6rem;
+  border-radius: 10px;
+  background: var(--warning-soft);
+  color: var(--text);
+}
+.report-description-fields .category-select > span { display: grid; gap: .35rem; min-width: 0; }
 .report-text-field :is(input, textarea), .report-description-fields .category-select select {
   box-sizing: border-box;
   width: 100%;
@@ -77,6 +140,7 @@
 }
 .report-review-card {
   display: grid;
+  align-content: start;
   gap: .75rem;
   justify-items: start;
   min-width: 0;
@@ -92,13 +156,76 @@
 .report-review-card h3 svg { color: var(--accent); }
 .report-review-card h4 { font-size: 1.125rem; }
 .report-original-description { white-space: pre-wrap; }
-.report-review-card .geographic-map { width: 100%; height: clamp(13rem, 36dvh, 19rem); margin: 0; }
+.report-review-card .geographic-map { width: 100%; height: clamp(13rem, 36dvh, 19rem); margin: 0; border-radius: 10px; overflow: hidden; }
 .report-review-card .incident-candidate-options { width: 100%; margin-bottom: 0; }
 .report-review-details { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; margin: 0; }
 .report-review-details dt { color: var(--muted); font-size: .8rem; line-height: 1.4; }
 .report-review-details dd { margin: .15rem 0 0; }
-.report-wizard-actions { margin-top: 1.5rem; }
+.report-wizard-actions { margin: 0; justify-content: flex-end; flex-wrap: wrap; }
 .report-wizard-actions .btn { min-height: 2.75rem; }
+.report-wizard-actions .btn > span { display: inline-flex; align-items: center; gap: .45rem; }
+.report-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .9rem 1.25rem;
+  padding: 1rem clamp(1rem, 4vw, 2.5rem);
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 16px 16px;
+  background: var(--soft);
+}
+.report-action-bar > :first-child { flex: 1 1 14rem; min-width: 0; }
+.report-save-status, .report-offline-note {
+  display: flex;
+  gap: .55rem;
+  align-items: flex-start;
+  color: var(--muted);
+  font-size: .875rem;
+}
+.report-save-status svg, .report-offline-note svg { flex: none; margin-top: .1rem; color: var(--accent-hover); }
+.report-step-heading {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+  margin-bottom: 1.35rem;
+}
+.report-step-heading h2 { font-size: clamp(1.25rem, 3vw, 1.65rem); }
+.report-step-heading p { margin-top: .3rem; color: var(--muted); line-height: 1.5; }
+.report-step-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 3rem;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  background: var(--accent-subtle);
+  color: var(--accent-hover);
+}
+.incident-report-form > .form-section { padding: clamp(1rem, 4vw, 2.5rem); }
+.incident-report-form .report-offline-note {
+  margin: 0 0 1rem;
+  padding: .75rem;
+  background: var(--soft);
+  border-radius: 10px;
+}
+.incident-report-form .report-storage-note { margin: .85rem 0 0; }
+.report-wizard .media-picker .media-dropzone { background: var(--accent-subtle); border-color: var(--accent-border); }
+.report-wizard .media-picker .media-dropzone:is(:hover, .is-dragging) { background: var(--soft); border-color: var(--accent); }
+.report-wizard :is(button, a, input, select, textarea, summary):focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+.report-review-matches { border-color: var(--accent-border); background: var(--accent-subtle); }
+.report-review-matches .incident-candidate-options { display: grid; gap: .65rem; }
+.report-review-matches .incident-candidate-card {
+  padding: .8rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.report-review-matches .incident-candidate-card:has(input:checked) { border-color: var(--accent-hover); }
+.report-review-matches .incident-candidate-choice > span { display: grid; gap: .25rem; color: var(--muted); }
+.report-review-matches .incident-candidate-choice strong { color: var(--text); }
+.report-review-matches .incident-candidate-participation { margin-inline-start: 0; }
+.report-review-matches .incident-candidate-participation > .btn { justify-self: start; }
 .report-confirmation { margin-block: clamp(1rem, 5vw, 2rem); }
 .report-confirmation .form-section { display: grid; gap: .9rem; }
 .report-confirmation-heading { display: grid; gap: .65rem; text-align: center; }
@@ -121,25 +248,44 @@
   background: var(--accent-subtle);
   border-color: var(--accent-border);
 }
+.report-confirmation .folio-box b { font-size: clamp(1.25rem, 3vw, 1.85rem); }
 .report-confirmation .folio-box small { font-size: .8rem; }
 .report-confirmation .folio-box b { overflow-wrap: anywhere; }
 .report-confirmation-summary { text-align: center; overflow-wrap: anywhere; }
 .report-confirmation .form-section > p { margin: 0; }
 .report-confirmation .button-row { flex-wrap: wrap; justify-content: center; }
 @media (max-width: 500px) {
-  .report-wizard-progress small { font-size: .68rem; }
+  .report-wizard-progress small { font-size: .73rem; }
+  .report-journey { margin-bottom: 1rem; padding-top: 0; }
+  .report-step-heading { gap: .75rem; }
+  .report-step-icon { width: 2.6rem; }
   .report-review-card { padding: .75rem; }
+  .report-wizard-actions { width: 100%; }
   .report-wizard-actions .btn { flex: 1 1 auto; justify-content: center; }
 }
-.report-drafts-list {
-  list-style: none;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-  gap: 1rem;
+.report-wizard > :is(.citizen-report-back, .citizen-reports-header) { margin: 0 auto .75rem; max-width: 66rem; }
+.page-shell.report-wizard { padding-top: clamp(1rem, 3vw, 2rem); }
+.report-wizard > .citizen-report-back { display: flex; width: min(100%, 66rem); }
+.report-wizard .wizard-body {
+  max-width: 56rem;
+  min-height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-soft);
 }
-
-.report-drafts-list li {
-  min-width: 0;
-  overflow-wrap: anywhere;
+.report-wizard .incident-report-form { max-width: 56rem; }
+.report-wizard > :is(.citizen-report-back, .citizen-reports-header) { max-width: 56rem; }
+.report-wizard .report-action-bar { background: var(--surface); }
+.report-wizard .report-step-heading { padding-bottom: 1rem; border-bottom: 1px solid var(--border); }
+.report-wizard .report-description-fields .category-select {
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+}
+.report-wizard .report-confirmation { max-width: 42rem; }
+@media (min-width: 780px) {
+  .report-review { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+  .report-review > :first-child, .report-review-matches { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .report-wizard-progress li > span { transition: none; }
 }

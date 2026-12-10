@@ -1,12 +1,14 @@
 ﻿import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, Check, FileText, X } from 'lucide-react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { ArrowLeft, ArrowRight, Camera, Check, ClipboardCheck, FileText, ListFilter, MapPin, Save, WifiOff } from 'lucide-react'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { paths } from '../../app/routes'
 import { useApiQuery } from '../../app/useApiQuery'
-import { Button, Empty, ErrorMessage, ThemeButton } from '../../components/ui'
+import { Button, Empty, ErrorMessage } from '../../components/ui'
 import { geospatial } from '../../services/geospatial'
+import { community, type PublicCommunitySummaryState } from '../../services/community'
 import { citizenIncidents, type ReportAddress, type ReportInput } from '../../services/incidents'
 import { useAccount } from '../../services/connectedAccount'
+import { incidentStatuses } from '../../services/incidents'
 import { newDraft, readDraft, type ReportDraft } from '../../services/reportDrafts'
 import { syncReportDraft } from '../../services/syncReportDraft'
 import { useNetworkHint } from '../../app/pwa'
@@ -19,29 +21,37 @@ import { ReportLocationStep } from './ReportLocationStep'
 import { addressFields, reportAddress, waitForPoint, type ReportPosition } from './reportLocation'
 import { ReportReview, type EditableReportStep } from './ReportReview'
 import { ReportConfirmation } from './ReportConfirmation'
+import { CommunityPanel } from './IncidentDetail'
 import { descriptionErrors, evidenceError, reportLimits } from './reportWizardValidation'
 import { useReportDictation, VoiceDictationField, VoiceDictationNotice } from './VoiceDictation'
 import { citizenError, territoryMessage } from './citizenFeedback'
 import { useReportDraft } from './useReportDraft'
 import './ReportWizard.css'
 
-const steps = { description: 'Descripción', location: 'Ubicación', evidence: 'Evidencias', review: 'Revisión' }
+const steps = {
+  description: { label: 'Descripción', title: '¿Qué está pasando?', hint: 'Describe el problema con tus propias palabras.', icon: FileText },
+  location: { label: 'Ubicación', title: 'Ubicación del problema', hint: 'Señala el punto donde ocurre el problema.', icon: MapPin },
+  evidence: { label: 'Evidencias', title: 'Agrega evidencia', hint: 'Una toma cercana y otra de la calle ayudan a entender el problema.', icon: Camera },
+  review: { label: 'Revisión', title: 'Revisa tu reporte', hint: 'Comprueba los datos y revisa si el problema ya fue reportado.', icon: ClipboardCheck },
+}
 type Step = keyof typeof steps
 const stepOrder: Step[] = ['description', 'location', 'evidence', 'review']
 
 export function ReportWizard({ preview = false, localOwner }: { preview?: boolean; localOwner?: string }) {
   const account = useAccount()
+  const { state } = useLocation()
   const online = useNetworkHint()
   const owner = localOwner ?? account?.id
   const [description, setDescription] = useState('')
   const [category, setCategory] = useState<Category | ''>('')
-  const back = preview ? paths.landing : paths.drafts
-  return <div className="wizard-page">
-    <div className="wizard-header">
-      <Link to={back} aria-label="Volver"><ArrowLeft /></Link>
-      <div><h1>{preview ? 'Sugerencias de categorías' : 'Crear reporte'}</h1><p>Descripción y ubicación del problema</p></div>
-      {preview ? <ThemeButton /> : <Link to={back} aria-label="Cerrar reporte"><X /></Link>}
-    </div>
+  const back = preview ? paths.landing : state?.from === paths.drafts || state?.from === paths.reportSync ? state.from : paths.reports
+  const backLabel = preview ? 'Inicio' : back === paths.drafts ? 'Mis borradores'
+    : back === paths.reportSync ? 'Pendientes de sincronización' : 'Mis reportes'
+  return <main className="page-shell citizen-reports report-wizard">
+    <Link className="text-action citizen-report-back" to={back}><ArrowLeft size={17} aria-hidden="true" /> Volver a {backLabel}</Link>
+    <header className="citizen-reports-header">
+      <h1>{preview ? 'Sugerencias de categorías' : 'Crear reporte'}</h1>
+    </header>
     {preview ? <div className="wizard-body">
       <div className="form-section">
         <div className="section-icon"><FileText /></div>
@@ -50,7 +60,7 @@ export function ReportWizard({ preview = false, localOwner }: { preview?: boolea
         <CategoryFields description={description} category={category} onDescription={setDescription} onCategory={setCategory} />
       </div>
     </div> : owner && <DraftWizard key={owner} owner={owner} offline={!online || Boolean(localOwner)} />}
-  </div>
+  </main>
 }
 
 function DraftWizard({ owner, offline }: { owner: string; offline: boolean }) {
@@ -124,7 +134,12 @@ function CitizenWizard({ initial, initialEvidence, offline }: { initial: ReportD
     ? 'Validado · consultando nombre…' : 'Validado · nombre no disponible') : 'Validación pendiente'
   const searchKey = location && municipalityId && !report ? JSON.stringify(location) : ''
   const duplicates = useApiQuery(searchKey, (signal) => citizenIncidents.duplicates(location!, signal))
+  const candidateIds = duplicates.state.status === 'success'
+    ? duplicates.state.data.candidates.map((candidate) => candidate.incidentId) : []
+  const candidateSummaries = useApiQuery(candidateIds.join(','),
+    (signal) => community.publicSummaries(candidateIds, signal))
   const stepIndex = stepOrder.indexOf(step)
+  const { title: stepTitle, hint, icon: StepIcon } = steps[step]
   const fieldErrors = descriptionErrors(title, description, category)
 
   useEffect(() => {
@@ -248,27 +263,27 @@ function CitizenWizard({ initial, initialEvidence, offline }: { initial: ReportD
 
   if (saved.input) return <section className="wizard-body form-section">
     <h2>Envío del reporte</h2>
-    <p role="status">{sending ? 'Sincronizando y comprobando el envío…' : 'Incident aún no ha confirmado el folio.'}</p>
+    <p role="status">{sending ? 'Sincronizando y comprobando el envío…' : 'UrbanGo aún está a la espera del folio.'}</p>
     <ErrorMessage error={error || saved.problem || ''} />
     <Button disabled={offline || sending} onClick={() => void sendReport(true)}>Reintentar envío</Button>
   </section>
 
   return <>
-    <div className="progress report-wizard-progress" role="list" aria-label="Pasos del reporte">{stepOrder.map((key, index) =>
-      <div role="listitem" className={step === key ? 'active' : index < stepIndex ? 'completed' : ''}
-        aria-current={step === key ? 'step' : undefined} key={key}>
-        <span aria-hidden="true">{index < stepIndex ? <Check /> : index + 1}</span><small>{steps[key]}</small>
-      </div>)}</div>
+    <div className="report-journey">
+      <p className="report-step-count">Paso {stepIndex + 1} de {stepOrder.length} <span>· {steps[step].label}</span></p>
+      <ol className="report-wizard-progress" aria-label="Pasos del reporte">{stepOrder.map((key, index) =>
+        <li className={index < stepIndex ? 'completed' : ''} aria-current={step === key ? 'step' : undefined} key={key}>
+          <span aria-hidden="true">{index < stepIndex ? <Check size={16} /> : index + 1}</span><small>{steps[key].label}</small>
+        </li>)}</ol>
+    </div>
     <form className="wizard-body incident-report-form" noValidate onSubmit={advance}>
       <div className="form-section">
-        <p role="status">{offline ? 'Estás sin conexión. Puedes seguir preparando tu reporte y enviarlo más tarde.'
-          : 'La conexión con UrbanGo se comprueba al enviar.'}</p>
-        <p role="status">{dirty ? 'Cambios pendientes de guardar en este dispositivo…' : saved.status === 'pending'
-          ? 'Pendiente de envío. Revisa el reporte con conexión para enviarlo al municipio.'
-          : saved.revision > 0 ? 'Borrador guardado en este dispositivo.' : 'El borrador se guardará en este dispositivo.'}</p>
-        {problem && <><ErrorMessage error={problem} />
-          <Button variant="secondary" onClick={() => void flush().catch(() => {})}>Reintentar guardado</Button></>}
-        <h2 ref={heading} tabIndex={-1}>{step === 'location' ? 'Ubicación del problema' : step === 'review' ? 'Revisa tu reporte' : steps[step]}</h2>
+        <header className="report-step-heading">
+          <span className="report-step-icon"><StepIcon size={23} aria-hidden="true" /></span>
+          <div><h2 ref={heading} tabIndex={-1}>{stepTitle}</h2><p>{hint}</p></div>
+        </header>
+        {offline && <p className="report-offline-note" role="status"><WifiOff size={17} aria-hidden="true" />
+          Estás sin conexión. Puedes seguir preparando tu reporte y enviarlo más tarde.</p>}
         {step === 'description' && <div className="report-description-fields">
           <VoiceDictationNotice supported={dictation.supported} />
           <VoiceDictationField field="title" value={title} dictation={dictation}>
@@ -307,17 +322,17 @@ function CitizenWizard({ initial, initialEvidence, offline }: { initial: ReportD
             return next
           })} />}
         {step === 'evidence' && <>
-          <p role="status">Los archivos del borrador se guardan en este dispositivo y ocupan espacio.
-            {evidence.length > 0 && ' Tamaño total: ' + mediaSize(evidence.reduce((bytes, item) => bytes + item.file.size, 0)) + '.'}</p>
           <EvidencePicker items={evidence} setItems={setEvidence}
             processing={checkingEvidence} setProcessing={setCheckingEvidence} />
+          {evidence.length > 0 && <p className="report-storage-note" role="status">Espacio usado en este dispositivo: {
+            mediaSize(evidence.reduce((bytes, item) => bytes + item.file.size, 0))}.</p>}
         </>}
         {step === 'review' && <ReportReview title={title} description={description} category={category} point={point}
           address={address} municipality={municipalityLabel} evidence={evidence} busy={busy} edit={edit} offline={offline}
           onVideoDuration={(id, duration) => setEvidence((current) => current.map((item) =>
             item.id === id ? { ...item, duration } : item))}>
-          <section className="report-review-card" aria-label="Posibles coincidencias">
-            <h3>Posibles coincidencias</h3>
+          <section className="report-review-card report-review-matches" aria-label="Posibles coincidencias">
+            <h3><ListFilter size={18} aria-hidden="true" /> Posibles coincidencias cerca de ti</h3>
             {!searchKey && <p>Confirma la ubicación para consultar las coincidencias.</p>}
             {searchKey && duplicates.state.status === 'loading' && <p role="status">Buscando posibles coincidencias…</p>}
             {searchKey && duplicates.state.status === 'error' && <>
@@ -328,17 +343,48 @@ function CitizenWizard({ initial, initialEvidence, offline }: { initial: ReportD
             {searchKey && duplicates.state.status === 'success' && (duplicates.state.data.candidates.length === 0
               ? <Empty>No hay coincidencias en esta ubicación.</Empty> : <fieldset className="incident-candidate-options" disabled={busy}>
                 <legend>¿Qué problema quieres reportar?</legend>
-                <label><input type="radio" name="candidate" checked={!choice} onChange={() => setChoice('')} /> Un incidente nuevo</label>
-                {duplicates.state.data.candidates.map((candidate) => <label key={candidate.incidentId}>
-                  <input type="radio" name="candidate" checked={choice === candidate.incidentId} onChange={() => setChoice(candidate.incidentId)} />
-                  {categories[candidate.categoryCode]} · {Math.round(candidate.distanceMeters)} m · {candidate.score} puntos ({candidate.confidence})
-                </label>)}
+                <label><input type="radio" name="candidate" checked={!choice} onChange={() => setChoice('')} />
+                  Crear un reporte diferente</label>
+                {duplicates.state.data.candidates.map((candidate) => {
+                  const summaryState: PublicCommunitySummaryState = candidateSummaries.state.status === 'success'
+                    ? { status: 'success', data: candidateSummaries.state.data.find((item) => item.incidentId === candidate.incidentId) ?? null }
+                    : candidateSummaries.state
+                  const address = candidate.address
+                  const addressText = [[address?.street, address?.exteriorNumber].filter(Boolean).join(' '),
+                    address?.neighborhood, address?.municipality].filter(Boolean).join(', ')
+                  return <div className="incident-candidate-card" key={candidate.incidentId}>
+                  <label className="incident-candidate-choice">
+                    <input type="radio" name="candidate" checked={choice === candidate.incidentId} onChange={() => setChoice(candidate.incidentId)} />
+                    <span>
+                      <strong>{candidate.title || 'Título no disponible'}</strong>
+                      {candidate.folio && <small>Folio {candidate.folio}</small>}
+                      <span>{categories[candidate.categoryCode]} · {candidate.status === 'Pending'
+                        ? 'Pendiente de revisión' : incidentStatuses[candidate.status]} · {Math.round(candidate.distanceMeters)} m</span>
+                      {addressText && <small>{addressText}</small>}
+                    </span>
+                  </label>
+                  <div className="incident-candidate-participation">
+                    <Link className="btn secondary" to={paths.incident(candidate.incidentId)}>Ver problema</Link>
+                    <CommunityPanel id={candidate.incidentId} publicSummaryState={summaryState} />
+                  </div>
+                </div>})}
               </fieldset>)}
           </section>
         </ReportReview>}
         {step !== 'location' && <ErrorMessage error={error} />}
+      </div>
+      <footer className="report-action-bar">
+        <div>
+          <p className="report-save-status" role="status"><Save size={17} aria-hidden="true" /> <span>{
+            dirty ? 'Cambios pendientes de guardar en este dispositivo…' : saved.status === 'pending'
+              ? 'Pendiente de envío. Revisa el reporte con conexión para enviarlo al municipio.'
+              : saved.revision > 0 ? 'Borrador guardado en este dispositivo.' : 'El borrador se guarda automáticamente.'
+          }</span></p>
+          {problem && <><ErrorMessage error={problem} />
+            <Button variant="secondary" onClick={() => void flush().catch(() => {})}>Reintentar guardado</Button></>}
+        </div>
         <div className="button-row report-wizard-actions">
-          {failureStep && <Button variant="secondary" onClick={() => edit(failureStep)}>Corregir {steps[failureStep].toLowerCase()}</Button>}
+          {failureStep && <Button variant="secondary" onClick={() => edit(failureStep)}>Corregir {steps[failureStep].label.toLowerCase()}</Button>}
           {stepIndex > 0 && !returnToReview && <Button variant="secondary" disabled={busy || checkingEvidence}
             onClick={() => move(stepOrder[stepIndex - 1])}>Anterior</Button>}
           {step === 'review' && !offline && <Button variant="secondary" disabled={busy || checkingEvidence}
@@ -346,9 +392,10 @@ function CitizenWizard({ initial, initialEvidence, offline }: { initial: ReportD
           <Button type="submit" disabled={busy || checkingEvidence
             || (step === 'review' && Boolean(searchKey) && duplicates.state.status === 'loading')}>
             {step === 'review' ? busy ? 'Comprobando envío…' : offline ? 'Dejar pendiente de envío' : 'Enviar reporte' : returnToReview ? 'Volver a revisión' : 'Continuar'}
+            {step !== 'review' && <ArrowRight size={17} aria-hidden="true" />}
           </Button>
         </div>
-      </div>
+      </footer>
     </form>
   </>
 }

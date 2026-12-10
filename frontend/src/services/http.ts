@@ -22,3 +22,22 @@ export async function getJson<T>(
   }
   return response.json() as Promise<T>
 }
+
+export async function getBlob(path: string, signal?: AbortSignal): Promise<Blob> {
+  let response: Response
+  try {
+    response = await fetch(`${apiBase}${path}`, {
+      signal,
+      headers: { Accept: 'image/jpeg, image/png, image/webp' },
+    })
+  } catch (error) {
+    if (signal?.aborted) throw error
+    throw new Error('No se pudo conectar con el Gateway.')
+  }
+  if (!response.ok)
+    throw new Error(`El Gateway respondió con un error (${response.status}).`)
+  const mediaType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+  if (!mediaType || !['image/jpeg', 'image/png', 'image/webp'].includes(mediaType))
+    throw new Error('El Gateway devolvió un formato de fotografía no admitido.')
+  return response.blob()
+}

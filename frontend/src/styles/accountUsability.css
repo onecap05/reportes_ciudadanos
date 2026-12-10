@@ -128,3 +128,13 @@
   .worker-app > header .logo > span { width: 32px; height: 32px; }
   .signed-in-topbar .avatar-button div { display: none; }
 }
+.citizen-notifications .section-row,
+.profile-page > header {
+  margin-block-start: 0;
+}
+
+.profile-page .profile-form,
+.citizen-notifications .notification-list {
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-soft);
+}

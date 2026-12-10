@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Npgsql;
 using UrbanGo.Incident.Application.Reports;
 using UrbanGo.Incident.Domain.Incidents;
 using UrbanGo.Incident.Infrastructure.Evidence;
@@ -76,7 +77,7 @@ public sealed class EvidencePersistenceTests
         var limits = new EvidenceLimits(MaxPerReport: 1, MaxVideosPerReport: 2);
         await WithReportAsync(async (db, report) =>
         {
-            var connection = Environment.GetEnvironmentVariable(PostgresFactAttribute.ConnectionVariable)!;
+            var connection = db.Database.GetConnectionString()!;
             var options = new DbContextOptionsBuilder<IncidentDbContext>().UseNpgsql(connection).Options;
             var uploads = await Task.WhenAll(Enumerable.Range(1, 3).Select(async index =>
             {
@@ -96,23 +97,74 @@ public sealed class EvidencePersistenceTests
         }, failPublication: false);
     }
 
+    [PostgresFact]
+    public async Task Public_photos_require_report_owner_consent_and_can_be_revoked()
+    {
+        var store = new ObjectStorage();
+        await WithReportAsync(async (db, report) =>
+        {
+            var access = new ReportEvidenceAccess(db, store, new(), TimeProvider.System);
+            await using var photo = new MemoryStream([0xff, 0xd8, 0xff]);
+            var image = await access.UploadAsync(report.CitizenId, report.Id,
+                new("private.jpg", "image/jpeg", EvidenceKind.Image, photo, 3), Ct);
+            await using var video = new MemoryStream([0, 0, 0]);
+            var clip = await access.UploadAsync(report.CitizenId, report.Id,
+                new("private.mp4", "video/mp4", EvidenceKind.Video, video, 3), Ct);
+            var imageId = image.Metadata!.Id;
+            var clipId = clip.Metadata!.Id;
+
+            Assert.Equal(EvidencePublicationOutcome.NotFound,
+                await access.SetPubliclyVisibleAsync(Guid.NewGuid(), report.Id, imageId, true, Ct));
+            Assert.Equal(EvidencePublicationOutcome.UnsupportedKind,
+                await access.SetPubliclyVisibleAsync(report.CitizenId, report.Id, clipId, true, Ct));
+            Assert.Empty(await access.ListPublicAsync(report.IncidentId, Ct));
+
+            Assert.Equal(EvidencePublicationOutcome.Updated,
+                await access.SetPubliclyVisibleAsync(report.CitizenId, report.Id, imageId, true, Ct));
+            db.ChangeTracker.Clear();
+            var publicPhotos = await access.ListPublicAsync(report.IncidentId, Ct);
+            Assert.Equal([imageId], publicPhotos.Select(item => item.Id));
+
+            var publicDownload = await access.DownloadPublicAsync(report.IncidentId, imageId, Ct);
+            Assert.NotNull(publicDownload);
+            using var content = await publicDownload!.OpenAsync(null, Ct);
+            using var copy = new MemoryStream();
+            await content.Stream.CopyToAsync(copy, Ct);
+            Assert.Equal([0xff, 0xd8, 0xff], copy.ToArray());
+
+            Assert.Equal(EvidencePublicationOutcome.Updated,
+                await access.SetPubliclyVisibleAsync(report.CitizenId, report.Id, imageId, false, Ct));
+            Assert.Empty(await access.ListPublicAsync(report.IncidentId, Ct));
+            Assert.NotNull(await access.DownloadAsync(report.CitizenId, report.Id, imageId, Ct));
+        }, failPublication: false);
+    }
+
     private static async Task WithReportAsync(Func<IncidentDbContext, Report, Task> test, bool failPublication = true)
     {
         var connection = Environment.GetEnvironmentVariable(PostgresFactAttribute.ConnectionVariable)!;
-        var options = new DbContextOptionsBuilder<IncidentDbContext>().UseNpgsql(connection);
-        if (failPublication) options.AddInterceptors(new FailPublicationOnce());
-        await using var db = new IncidentDbContext(options.Options);
-        var incident = IncidentDomainTests.CreateIncident();
-        var report = incident.AddReport(Guid.NewGuid(), $"TEST-{Guid.NewGuid():N}", Guid.NewGuid(),
-            "Bache", "Evidencia de prueba", IncidentDomainTests.CreatedAt);
-        db.Incidents.Add(incident);
-        await db.SaveChangesAsync(Ct);
-        try { await test(db, report); }
+        var schema = $"incident_evidence_test_{Guid.NewGuid():N}";
+        await using var admin = new NpgsqlConnection(connection);
+        await admin.OpenAsync(Ct);
+        await using (var create = new NpgsqlCommand($"CREATE SCHEMA {schema}", admin))
+            await create.ExecuteNonQueryAsync(Ct);
+        try
+        {
+            var scoped = new NpgsqlConnectionStringBuilder(connection) { SearchPath = schema }.ConnectionString;
+            var options = new DbContextOptionsBuilder<IncidentDbContext>().UseNpgsql(scoped);
+            if (failPublication) options.AddInterceptors(new FailPublicationOnce());
+            await using var db = new IncidentDbContext(options.Options);
+            await db.Database.MigrateAsync(Ct);
+            var incident = IncidentDomainTests.CreateIncident();
+            var report = incident.AddReport(Guid.NewGuid(), $"TEST-{Guid.NewGuid():N}", Guid.NewGuid(),
+                "Bache", "Evidencia de prueba", IncidentDomainTests.CreatedAt);
+            db.Incidents.Add(incident);
+            await db.SaveChangesAsync(Ct);
+            await test(db, report);
+        }
         finally
         {
-            await db.ReportEvidence.Where(row => row.ReportId == report.Id).ExecuteDeleteAsync(Ct);
-            await db.Reports.Where(row => row.Id == report.Id).ExecuteDeleteAsync(Ct);
-            await db.Incidents.Where(row => row.Id == incident.Id).ExecuteDeleteAsync(Ct);
+            await using var drop = new NpgsqlCommand($"DROP SCHEMA {schema} CASCADE", admin);
+            await drop.ExecuteNonQueryAsync(Ct);
         }
     }
 

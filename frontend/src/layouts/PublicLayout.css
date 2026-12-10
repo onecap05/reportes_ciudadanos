@@ -1,0 +1,46 @@
+.citizen-topbar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(.75rem, 2vw, 2rem);
+}
+.citizen-topbar .top-actions { grid-column: 3; grid-row: 1; }
+.citizen-topbar nav { grid-column: 2; grid-row: 1; justify-content: center; gap: .25rem; }
+.citizen-topbar nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  min-height: 44px;
+  padding: .5rem .65rem;
+  border-radius: 9px;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.citizen-topbar nav a svg { width: 1rem; height: 1rem; flex: none; }
+.citizen-topbar nav a[aria-current], .citizen-topbar .avatar-button.active {
+  color: var(--accent-hover);
+  background: var(--accent-subtle);
+}
+.citizen-topbar :is(a, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.citizen-topbar .avatar-button { padding: .25rem; }
+.citizen-topbar .mobile-menu { display: none; }
+@media (max-width: 1080px) {
+  .citizen-topbar { grid-template-columns: minmax(0, 1fr) auto; }
+  .citizen-topbar .top-actions { grid-column: 2; gap: .35rem; }
+  .citizen-topbar .mobile-menu { display: grid; }
+  .citizen-topbar nav { display: none; }
+  .citizen-topbar nav.open {
+    grid-area: auto;
+    position: absolute;
+    display: grid;
+    justify-content: stretch;
+    gap: .25rem;
+    inset: 100% 0 auto;
+    padding: .75rem clamp(.75rem, 4vw, 2rem);
+    max-height: 70dvh;
+    overflow-y: auto;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .citizen-topbar nav a { padding-inline: .85rem; }
+}

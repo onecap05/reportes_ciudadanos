@@ -50,6 +50,8 @@ export function EvidencePicker({ items, setItems, processing, setProcessing }: {
 
   return <section className="media-picker" aria-label="Evidencias opcionales">
     <p>Adjunta hasta 3 fotos de 10 MiB y 2 videos de 100 MiB, de hasta 5 minutos cada uno.</p>
+    {images > 0 && <p id="report-photo-visibility-help">Las fotos son privadas por defecto. Si autorizas una foto,
+      cualquiera podrá verla en el mapa y en el detalle público. Revisa que no muestre datos personales.</p>}
     <input ref={input} type="file" hidden multiple accept={Object.values(mediaAccept).join(',')}
       aria-label="Seleccionar evidencias" onChange={(event) => {
         void add(Array.from(event.currentTarget.files ?? [], (file) => ({ file })))
@@ -91,6 +93,8 @@ export function EvidencePicker({ items, setItems, processing, setProcessing }: {
     </div>}
     {items.length > 0 && <ul className="media-card-grid" aria-label="Evidencias seleccionadas">
       {items.map((item) => <MediaCard key={item.id} item={item} disabled={processing}
+        setPublic={(publiclyVisible) => setItems((current) => current.map((media) =>
+          media.id === item.id ? { ...media, publiclyVisible } : media))}
         remove={() => remove(item.id)} onTooLong={() => {
           remove(item.id)
           setErrors([`${item.file.name}: Los videos no pueden durar más de 5 minutos.`])
@@ -100,8 +104,8 @@ export function EvidencePicker({ items, setItems, processing, setProcessing }: {
   </section>
 }
 
-function MediaCard({ item, disabled, remove, onTooLong }: {
-  item: LocalEvidence; disabled: boolean; remove: () => void; onTooLong: () => void
+function MediaCard({ item, disabled, remove, onTooLong, setPublic }: {
+  item: LocalEvidence; disabled: boolean; remove: () => void; onTooLong: () => void; setPublic: (value: boolean) => void
 }) {
   const url = useMediaUrl(item.file)
   const [expanded, setExpanded] = useState(false)
@@ -121,6 +125,12 @@ function MediaCard({ item, disabled, remove, onTooLong }: {
     </div>
     <strong>{item.file.name}</strong>
     <span>{image ? 'Fotografía' : 'Video'} · {mediaSize(item.file.size)}{!image && duration !== undefined ? ' · ' + mediaTime(duration) : ''}</span>
+    {image && <label className="media-photo-visibility">
+      <input type="checkbox" checked={item.publiclyVisible === true} disabled={disabled}
+        aria-label={'Publicar foto: ' + item.file.name} aria-describedby="report-photo-visibility-help"
+        onChange={(event) => setPublic(event.currentTarget.checked)} />
+      <span>Publicar foto <small>{item.publiclyVisible ? 'Pública' : 'Privada'}</small></span>
+    </label>}
     <div className="media-actions">
       {image && url && !unavailable && <Button variant="secondary" icon={Maximize2}
         aria-label={'Ampliar ' + item.file.name} onClick={() => setExpanded(true)}>Ampliar</Button>}

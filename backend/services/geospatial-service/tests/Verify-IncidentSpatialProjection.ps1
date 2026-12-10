@@ -143,7 +143,8 @@ SELECT json_agg(json_build_object('id', id, 'code', code, 'lat', ST_Y(point), 'l
     $emptyId.payload.eventId = [guid]::Empty
     Publish @(
         $created; $created; $resolved; (Changed $a $xalapa.id 10 'Rejected')
-        (Created $b $offset $other); (Changed $b $xalapa.id 10 'Assigned')
+        (Created $b $offset $cat); (Changed $b $xalapa.id 10 'Assigned')
+        (Changed $b $xalapa.id 11 'InReview')
         (Created $c $coatepec $cat); (Changed $c $coatepec.id 10 'InProgress')
         (Created $hidden $xalapa $cat); (Changed $hidden $xalapa.id 10 'Rejected')
         (Created $conflict $xalapa $cat); (Changed $conflict $xalapa.id 10 'Assigned')
@@ -161,12 +162,13 @@ SELECT json_agg(json_build_object('id', id, 'code', code, 'lat', ST_Y(point), 'l
     $near = "$api/nearby?latitude=$lat&longitude=$lon"
     $hits = (Invoke-RestMethod "$near&radiusMeters=140&municipalityId=$($xalapa.id)").items |
         Where-Object { $_.incidentId -in @("$a", "$b") }
-    Assert (@($hits).Count -eq 2 -and $hits[0].incidentId -eq "$a" -and $hits[0].status -eq 'Resolved') 'Orden o estado incorrecto.'
-    Assert ($hits[0].distanceMeters -lt 1 -and [Math]::Abs($hits[1].distanceMeters - 120) -lt 2) 'Distancias incorrectas.'
+    Assert (@($hits).Count -eq 1 -and $hits[0].incidentId -eq "$b" -and $hits[0].status -eq 'InReview') `
+        'Los incidentes resueltos deben desaparecer de la consulta pública.'
+    Assert ([Math]::Abs($hits[0].distanceMeters - 120) -lt 2) 'Distancia incorrecta.'
     Assert (@((Invoke-RestMethod "$near&radiusMeters=100&categoryCode=$other").items).Count -eq 0) 'El filtro de distancia devolvió un punto lejano.'
     $area = "$api/in-bounds?south=19.2&west=-97.2&north=19.8&east=-96.6&categoryCode=$cat"
     $all = (Invoke-RestMethod $area).items
-    Assert (@($all).Count -eq 2 -and "$a" -in $all.incidentId -and "$c" -in $all.incidentId) 'Área o visibilidad incorrectas.'
+    Assert (@($all).Count -eq 2 -and "$b" -in $all.incidentId -and "$c" -in $all.incidentId) 'Área o visibilidad incorrectas.'
     $filtered = (Invoke-RestMethod "$area&municipalityId=$($coatepec.id)&status=InProgress").items
     Assert (@($filtered).Count -eq 1 -and $filtered[0].incidentId -eq "$c") 'Falló el filtro de municipio, categoría o estado.'
     Assert (@((Invoke-RestMethod "$area&status=Rejected").items).Count -eq 0) 'Se expuso un estado privado.'
@@ -178,14 +180,11 @@ SELECT json_agg(json_build_object('id', id, 'code', code, 'lat', ST_Y(point), 'l
     $content = $response.Content
     if ($content -is [byte[]]) { $content = [Text.Encoding]::UTF8.GetString($content) }
     $geo = $content | ConvertFrom-Json
-    Assert ($response.Headers['Content-Type'] -like 'application/geo+json*' -and $geo.type -eq 'FeatureCollection' -and $geo.features.Count -eq 1) 'GeoJSON inválido.'
-    $feature = $geo.features[0]
-    Assert ($feature.type -eq 'Feature' -and $feature.geometry.type -eq 'Point' -and
-        $feature.properties.incidentId -eq "$a" -and $feature.geometry.coordinates[0] -eq $xalapa.lon -and
-        $feature.geometry.coordinates[1] -eq $xalapa.lat) 'Point, orden o propiedades GeoJSON incorrectos.'
+    Assert ($response.Headers['Content-Type'] -like 'application/geo+json*' -and $geo.type -eq 'FeatureCollection' -and
+        $geo.features.Count -eq 0) 'GeoJSON no debe incluir incidentes resueltos.'
     $fresh = Invoke-RestMethod $analytics
-    Assert ($fresh.metrics.incidentCount -eq 1 -and $fresh.metrics.isolatedIncidentCount -eq 1 -and
-        $fresh.isolatedIncidentIds[0] -eq "$a") 'El análisis no reflejó los eventos recibidos o incluyó estados privados.'
+    Assert ($fresh.metrics.incidentCount -eq 2 -and $fresh.metrics.isolatedIncidentCount -eq 2 -and
+        "$a" -in $fresh.isolatedIncidentIds -and "$b" -in $fresh.isolatedIncidentIds) 'El análisis no conservó la historia de resueltos o incluyó estados privados.'
     Write-Host 'OK: el análisis se actualizó a partir de eventos de RabbitMQ.'
     foreach ($path in @('nearby?latitude=NaN&longitude=0&radiusMeters=10', 'nearby?latitude=0&longitude=181&radiusMeters=10',
         'nearby?latitude=0&longitude=0&radiusMeters=50001', 'nearby?latitude=0&longitude=0&radiusMeters=0',
@@ -217,7 +216,9 @@ SELECT json_agg(json_build_object('id', id, 'code', code, 'lat', ST_Y(point), 'l
     $logs = Get-WorkerLogs
     Assert ($logs -match "Evento $($retried.payload.eventId), intento") 'No se observó un reintento de PostgreSQL.'
     $pending = (Invoke-RestMethod "$near&radiusMeters=200&status=Pending&categoryCode=$other").items
-    Assert (@($pending).Count -eq 0) 'Se expuso un incidente pendiente.'
+    Assert (@($pending).Count -eq 1 -and $pending[0].incidentId -eq "$retry") 'No se publicó el incidente pendiente validado.'
+    $rejected = (Invoke-RestMethod "$near&radiusMeters=200&status=Rejected&categoryCode=$cat").items
+    Assert (@($rejected).Count -eq 0) 'Se expuso un incidente rechazado.'
     Assert ((Db $fingerprintSql) -eq $fingerprint) 'Cambió el estado o la geometría de los municipios.'
     Write-Host 'OK: reconexión de RabbitMQ, reintento de PostgreSQL y municipios sin cambios.'
 }

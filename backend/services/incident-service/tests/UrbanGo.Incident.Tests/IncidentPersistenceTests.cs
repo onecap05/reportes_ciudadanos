@@ -44,6 +44,14 @@ public sealed class IncidentPersistenceTests
         Assert.False(fixture.Db.Database.HasPendingModelChanges());
     }
 
+    [Fact]
+    public void Merged_migrations_match_the_model_without_connecting_to_Postgres()
+    {
+        using var db = new IncidentDbContext(new DbContextOptionsBuilder<IncidentDbContext>()
+            .UseNpgsql("Host=unused;Database=incident_db").Options);
+        Assert.False(db.Database.HasPendingModelChanges());
+    }
+
     [PostgresFact]
     public async Task Saves_and_recovers_aggregate_reports_and_history_with_their_ids()
     {
@@ -197,7 +205,7 @@ public sealed class IncidentPersistenceTests
         Assert.Equal(constraint, databaseError.ConstraintName);
     }
 
-    private sealed class DatabaseFixture(
+    private sealed class DatabaseFixture(NpgsqlConnection admin, string schema,
         ServiceProvider services, AsyncServiceScope scope, IncidentDbContext db, IDbContextTransaction transaction)
         : IAsyncDisposable
     {
@@ -209,18 +217,28 @@ public sealed class IncidentPersistenceTests
         {
             var connection = Environment.GetEnvironmentVariable(PostgresFactAttribute.ConnectionVariable)
                 ?? throw new InvalidOperationException("Falta la conexión de prueba de Incident.");
-            var services = new ServiceCollection().AddIncidentPersistence(connection).BuildServiceProvider();
+            var admin = new NpgsqlConnection(connection);
+            await admin.OpenAsync(Ct);
+            var schema = $"incident_persistence_test_{Guid.NewGuid():N}";
+            await using (var create = new NpgsqlCommand($"CREATE SCHEMA {schema}", admin))
+                await create.ExecuteNonQueryAsync(Ct);
+            var scopedConnection = new NpgsqlConnectionStringBuilder(connection) { SearchPath = schema }.ConnectionString;
+            var services = new ServiceCollection().AddIncidentPersistence(scopedConnection).BuildServiceProvider();
             var scope = services.CreateAsyncScope();
             try
             {
                 var db = scope.ServiceProvider.GetRequiredService<IncidentDbContext>();
+                await db.Database.MigrateAsync(Ct);
                 var transaction = await db.Database.BeginTransactionAsync(Ct);
-                return new DatabaseFixture(services, scope, db, transaction);
+                return new DatabaseFixture(admin, schema, services, scope, db, transaction);
             }
             catch
             {
                 await scope.DisposeAsync();
                 await services.DisposeAsync();
+                await using var drop = new NpgsqlCommand($"DROP SCHEMA {schema} CASCADE", admin);
+                await drop.ExecuteNonQueryAsync(Ct);
+                await admin.DisposeAsync();
                 throw;
             }
         }
@@ -230,6 +248,9 @@ public sealed class IncidentPersistenceTests
             await Transaction.DisposeAsync();
             await scope.DisposeAsync();
             await services.DisposeAsync();
+            await using (var drop = new NpgsqlCommand($"DROP SCHEMA {schema} CASCADE", admin))
+                await drop.ExecuteNonQueryAsync(Ct);
+            await admin.DisposeAsync();
         }
     }
 }

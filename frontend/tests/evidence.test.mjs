@@ -64,7 +64,7 @@ test('Conserva los archivos confirmados y reintenta solo el archivo fallido sin 
   const calls = []
   const update = (id, state) => { status[id] = state; changes.push([id, state]) }
   const signal = new AbortController().signal
-  await uploadPendingEvidence(accepted, status, async (selected, progress) => {
+  await uploadPendingEvidence(accepted, status, async ({ file: selected }, progress) => {
     calls.push(selected.name)
     if (selected.name === 'clip.webm') throw new Error('Fallo temporal')
     progress(10, 40)
@@ -73,7 +73,7 @@ test('Conserva los archivos confirmados y reintenta solo el archivo fallido sin 
     { state: 'uploading' }, { state: 'uploading', percent: 25 }, { state: 'saved' },
     { state: 'uploading' }, { state: 'error', error: 'No pudimos guardar este archivo. Puedes reintentar sin crear otro reporte.' },
   ])
-  await uploadPendingEvidence(accepted, status, async (selected) => { calls.push(selected.name) }, update, signal)
+  await uploadPendingEvidence(accepted, status, async ({ file }) => { calls.push(file.name) }, update, signal)
   assert.deepEqual(calls, ['foto.png', 'clip.webm', 'clip.webm'])
   assert.ok(Object.values(status).every(({ state }) => state === 'saved'))
 })
@@ -82,7 +82,7 @@ test('Cancelar una transferencia evita iniciar las restantes', async () => {
   const { accepted } = await selectEvidence([], [file('foto.png', 'image/png'), file('clip.webm', 'video/webm')], unknownDuration)
   const controller = new AbortController()
   const calls = []
-  await uploadPendingEvidence(accepted, {}, async (selected) => {
+  await uploadPendingEvidence(accepted, {}, async ({ file: selected }) => {
     calls.push(selected.name)
     controller.abort()
   }, () => {}, controller.signal)

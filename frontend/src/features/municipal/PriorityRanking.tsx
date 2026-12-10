@@ -8,7 +8,7 @@ import { IncidentDate, StatusBadge } from '../incidents/IncidentUi'
 
 const factorLabels: Record<string, string> = {
   age: 'Antigüedad',
-  community: 'Participación comunitaria',
+  community: 'Puntos por participación comunitaria',
   concentration: 'Concentración geográfica',
   category: 'Categoría',
   status: 'Estado',
@@ -46,10 +46,11 @@ export function PriorityRanking({ items, offset, selectedId, locate }: {
 }
 
 export function PriorityRecommendation({ item, page }: { item: IncidentPriority; page: PriorityPage }) {
+  const communityFactor = item.factors.find((factor) => factor.key === 'community')
   return <section className="card priority-card priority-recommendation" aria-labelledby="priority-explanation">
     <div className="priority-section-heading">
       <div>
-        <h2 id="priority-explanation">¿Por qué tiene esta prioridad?</h2>
+        <h2 id="priority-explanation">Prioridad operativa sugerida</h2>
         <p>{categories[item.categoryCode]}</p>
       </div>
       <Link className="btn secondary" to={paths.review(item.incidentId)}>Ver incidente</Link>
@@ -69,6 +70,7 @@ export function PriorityRecommendation({ item, page }: { item: IncidentPriority;
       {item.confirmations} {item.confirmations === 1 ? 'confirmación' : 'confirmaciones'}
       {item.communityPriority && ` · Prioridad comunitaria ${priorityMarkers[item.communityPriority].label.toLowerCase()}`}
       {item.communityUpdatedAt && <> · <IncidentDate value={item.communityUpdatedAt} /></>}
+      {communityFactor?.available && ` · ${communityFactor.points} ${communityFactor.points === 1 ? 'punto' : 'puntos'} por participación comunitaria`}
     </p>}
     <p className="priority-muted">Metodología <strong>{page.methodologyVersion}</strong> · <IncidentDate value={page.calculatedAt} /></p></details>
     <p className="priority-disclaimer">La prioridad es una recomendación del sistema y no sustituye la evaluación del personal municipal.</p>

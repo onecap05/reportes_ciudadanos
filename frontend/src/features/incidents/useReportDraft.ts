@@ -9,9 +9,9 @@ export function useReportDraft(initial: ReportDraft, fields: DraftFields, eviden
   const queue = useRef(Promise.resolve())
   const latest = useRef({ fields, evidence })
   latest.current = { fields, evidence }
-  const signature = (value: DraftFields, files: { id: number; duration?: number }[]) =>
+  const signature = (value: DraftFields, files: Pick<LocalEvidence, 'id' | 'duration' | 'publiclyVisible'>[]) =>
     JSON.stringify([value.title, value.description, value.category, value.selection, value.address,
-      files.map(({ id, duration }) => [id, duration])])
+      files.map(({ id, duration, publiclyVisible }) => [id, duration, publiclyVisible === true])])
   const persisted = useRef(signature(initial, initial.files))
   const version = signature(fields, evidence)
 

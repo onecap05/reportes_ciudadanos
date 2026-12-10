@@ -23,6 +23,7 @@ type Props = {
   interactive?: boolean
   boundary?: GeoBoundary
   incidents?: GeoIncidentPage
+  clusterIncidents?: boolean
   priorityPoints?: GeoPriorityPoints
   selectedPriority?: string
   routeLine?: Feature<LineString>
@@ -83,7 +84,7 @@ function addPriorityLayers(view: LibreMap, data: Props) {
 }
 
 export default function GeoMap(props: Props) {
-  const { interactive = false, draggableSelection = false, showGeolocate = true, boundary, incidents, priorityPoints,
+  const { interactive = false, draggableSelection = false, showGeolocate = true, clusterIncidents = false, boundary, incidents, priorityPoints,
     selectedPriority, analysis, selected, focus, routeLine, routePins, label = 'Mapa geográfico' } = props
   const showRoute = routePins !== undefined
   const showPriorities = priorityPoints !== undefined
@@ -158,7 +159,8 @@ export default function GeoMap(props: Props) {
       const data = latest.current
       view.addSource('municipality-boundary', { type: 'geojson', data: data.boundary ?? emptyData })
       view.addSource('analysis', { type: 'geojson', data: data.analysis ?? emptyData })
-      view.addSource('incidents', { type: 'geojson', data: data.incidents ?? emptyData })
+      view.addSource('incidents', { type: 'geojson', data: data.incidents ?? emptyData,
+        cluster: clusterIncidents, clusterRadius: 42, clusterMaxZoom: 16 })
       view.addSource('selection', { type: 'geojson', data: selectionData(draggableSelection ? undefined : data.selected) })
       view.addLayer({ id: 'municipality-fill', type: 'fill', source: 'municipality-boundary',
         paint: { 'fill-color': '#526cca', 'fill-opacity': 0.12 } })
@@ -169,10 +171,21 @@ export default function GeoMap(props: Props) {
       view.addLayer({ id: 'analysis-outline', type: 'line', source: 'analysis',
         paint: { 'line-color': analysisColor, 'line-width': 2 } })
       view.addLayer({ id: 'incident-points', type: 'circle', source: 'incidents',
+        filter: ['!', ['has', 'point_count']],
         paint: {
-          'circle-color': ['match', ['get', 'status'], 'Assigned', '#526cca', 'InProgress', '#e5a33d', 'Resolved', '#178c77', '#758196'],
+          'circle-color': ['match', ['get', 'status'], 'Pending', '#758196', 'InReview', '#e5a33d',
+            'Assigned', '#526cca', 'InProgress', '#e5a33d', 'Resolved', '#178c77', '#758196'],
           'circle-radius': 10, 'circle-stroke-width': 2.5, 'circle-stroke-color': '#ffffff',
         } })
+      if (clusterIncidents) {
+        view.addLayer({ id: 'incident-clusters', type: 'circle', source: 'incidents', filter: ['has', 'point_count'],
+          paint: { 'circle-radius': 17, 'circle-color': '#6459d8', 'circle-stroke-width': 4, 'circle-stroke-color': '#dcd9ff' } })
+        if (view.getStyle().glyphs) view.addLayer({
+          id: 'incident-cluster-count', type: 'symbol', source: 'incidents', filter: ['has', 'point_count'],
+          layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-size': 12 },
+          paint: { 'text-color': '#fff' },
+        })
+      }
       view.addLayer({ id: 'selected-point', type: 'circle', source: 'selection',
         paint: { 'circle-color': '#36c9b5', 'circle-radius': 7, 'circle-stroke-width': 3, 'circle-stroke-color': '#161c32' } })
       if (showPriorities) addPriorityLayers(view, data)
@@ -196,6 +209,21 @@ export default function GeoMap(props: Props) {
       })
       view.on('mouseenter', incidentLayer, () => { view.getCanvas().style.cursor = 'pointer' })
       view.on('mouseleave', incidentLayer, () => { view.getCanvas().style.cursor = '' })
+      if (clusterIncidents) {
+        view.on('click', 'incident-clusters', async (event) => {
+          const feature = event.features?.[0]
+          if (feature?.geometry.type !== 'Point') return
+          const source = view.getSource<GeoJSONSource>('incidents')
+          if (!source) return
+          const center = feature.geometry.coordinates as GeoPosition
+          try {
+            const zoom = await source.getClusterExpansionZoom(Number(feature.properties.cluster_id))
+            if (map.current === view && view.getSource('incidents') === source) view.easeTo({ center, zoom })
+          } catch { /* The source may have changed while expanding the cluster. */ }
+        })
+        view.on('mouseenter', 'incident-clusters', () => { view.getCanvas().style.cursor = 'pointer' })
+        view.on('mouseleave', 'incident-clusters', () => { view.getCanvas().style.cursor = '' })
+      }
     }
     const observer = new ResizeObserver(() => view.resize())
     observer.observe(container.current)
@@ -208,7 +236,7 @@ export default function GeoMap(props: Props) {
       map.current = null
       view.remove()
     }
-  }, [dark, interactive, draggableSelection, showGeolocate, showPriorities, showRoute])
+  }, [dark, interactive, draggableSelection, showGeolocate, showPriorities, showRoute, clusterIncidents])
 
   useEffect(() => { map.current?.getSource<GeoJSONSource>('incidents')?.setData(incidents ?? emptyData) }, [incidents])
   useEffect(() => { map.current?.getSource<GeoJSONSource>('analysis')?.setData(analysis ?? emptyData) }, [analysis])

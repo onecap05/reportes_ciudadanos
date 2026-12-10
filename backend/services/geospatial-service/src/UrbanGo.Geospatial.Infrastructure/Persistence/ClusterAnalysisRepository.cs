@@ -11,7 +11,7 @@ namespace UrbanGo.Geospatial.Infrastructure.Persistence;
 internal sealed class ClusterAnalysisRepository(GeospatialDbContext db) : IClusterAnalysisRepository
 {
     private static readonly string Query = LoadQuery();
-    private static readonly string[] PublicStatuses = GeoIncident.PublicStatuses.Select(status => status.ToString()).ToArray();
+    private static readonly string[] PublicStatuses = GeoIncident.PublicAnalysisStatuses.Select(status => status.ToString()).ToArray();
     private static readonly string[] OperationalStatuses =
         [nameof(GeoIncidentStatus.Pending), nameof(GeoIncidentStatus.InReview), nameof(GeoIncidentStatus.Assigned), nameof(GeoIncidentStatus.InProgress)];
 

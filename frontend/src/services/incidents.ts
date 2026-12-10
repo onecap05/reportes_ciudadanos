@@ -1,6 +1,6 @@
 import type { Category } from '../types/civic'
 import { authed, type Staff } from './connectedAccount'
-import { apiBase } from './http'
+import { apiBase, getBlob, getJson } from './http'
 
 export const incidentStatuses = {
   Pending: 'Pendiente', InReview: 'En revisión', Assigned: 'Asignado', InProgress: 'En atención',
@@ -23,12 +23,15 @@ export type CitizenReport = ReportLocation & {
   address?: ReportAddress | null
 }
 export type DuplicateCandidate = {
-  incidentId: string; categoryCode: Category; distanceMeters: number; score: number; confidence: string
+  incidentId: string; categoryCode: Category; distanceMeters: number; status: 'Pending' | 'InReview'
+  score: number; confidence: string; title: string; folio: string
+  address: PublicIncidentAddress | null
 }
 export type Evidence = {
   id: string; reportId: string; originalName: string; mimeType: string; size: number; createdAt: string
-  kind?: 'image' | 'video'
+  kind?: 'image' | 'video'; publiclyVisible: boolean
 }
+export type PublicEvidence = { id: string; mimeType: string }
 export type Page<T> = { items: T[]; nextOffset: number | null }
 export type PriorityLevel = 'low' | 'medium' | 'high'
 export type ActiveIncidentStatus = Extract<IncidentStatus, 'Pending' | 'InReview' | 'Assigned' | 'InProgress'>
@@ -63,6 +66,18 @@ export type IncidentSummary = ReportLocation & {
   report?: { title: string; folio: string; address?: ReportAddress | null } | null
 }
 export type AssociatedReport = Pick<CitizenReport, 'id' | 'folio' | 'title' | 'description' | 'createdAt'>
+export type PublicIncidentAddress = Pick<ReportAddress, 'street' | 'exteriorNumber' | 'neighborhood' | 'municipality' | 'state'>
+export type PublicIncidentDetails = {
+  incidentId: string
+  municipalityId: string
+  categoryCode: Category
+  latitude: number
+  longitude: number
+  status: IncidentStatus
+  createdAt: string
+  report: { title: string; folio: string; description: string; createdAt: string; address: PublicIncidentAddress | null } | null
+  history: { status: IncidentStatus; occurredAt: string }[]
+}
 export type StatusChange = {
   id: string; incidentId: string; previousStatus: IncidentStatus; newStatus: IncidentStatus
   actorId: string | null; occurredAt: string; observation: string | null; incidentRevision: number | null
@@ -105,6 +120,17 @@ const worker = (municipality: string) => '/incidents/worker/municipalities/' + s
 const orderPage = (offset: number, status?: OrderStatus, limit = 20) =>
   new URLSearchParams({ offset: String(offset), limit: String(limit), ...(status ? { status } : {}) })
 
+export const publicIncidents = {
+  details: (id: string, signal: AbortSignal) =>
+    getJson<PublicIncidentDetails>(`/incidents/public/incidents/${segment(id)}`, signal),
+  mapDetails: (ids: string[], signal: AbortSignal) =>
+    getJson<PublicIncidentDetails[]>(`/incidents/public/incidents?ids=${encodeURIComponent(ids.join(','))}`, signal),
+  evidence: (id: string, signal: AbortSignal) =>
+    getJson<PublicEvidence[]>(`/incidents/public/incidents/${segment(id)}/evidence`, signal),
+  photo: (incidentId: string, evidenceId: string, signal: AbortSignal) =>
+    getBlob(`/incidents/public/incidents/${segment(incidentId)}/evidence/${segment(evidenceId)}`, signal),
+}
+
 export const citizenIncidents = {
   checkLocation: (point: Point, signal: AbortSignal) =>
     authed<ReportLocationCheck>(reports + '/location', 'POST', point, signal),
@@ -123,6 +149,9 @@ export const citizenIncidents = {
   evidence: (id: string, signal: AbortSignal) => read<{ items: Evidence[] }>(report(id) + '/evidence', signal),
   photo: (id: string, evidenceId: string, signal: AbortSignal) =>
     binary(`${report(id)}/evidence/${segment(evidenceId)}`, signal),
+  setPhotoPublication: (id: string, evidenceId: string, publiclyVisible: boolean, signal?: AbortSignal, owner?: string) =>
+    authed<{ publiclyVisible: boolean }>(
+      `${report(id)}/evidence/${segment(evidenceId)}/publication`, 'PUT', { publiclyVisible }, signal, { owner }),
   playback: async (id: string, evidenceId: string, signal: AbortSignal) => {
     const path = `${report(id)}/evidence/${segment(evidenceId)}/playback`
     const url = new URL(apiBase + path, window.location.origin)
@@ -141,6 +170,13 @@ export const municipalIncidents = {
     if (filters.categoryCode) query.set('categoryCode', filters.categoryCode)
     if (filters.status) query.set('status', filters.status)
     if (filters.level) query.set('level', filters.level)
+    const page = await read<PriorityPage>(`${municipal(municipality)}/incidents/priorities?${query}`, signal)
+    if (!page || page.municipalityId !== municipality)
+      throw new Error('Incident devolvió una consulta que no corresponde al municipio seleccionado.')
+    return page
+  },
+  async priority(municipality: string, incidentId: string, signal: AbortSignal) {
+    const query = new URLSearchParams({ incidentId, limit: '1' })
     const page = await read<PriorityPage>(`${municipal(municipality)}/incidents/priorities?${query}`, signal)
     if (!page || page.municipalityId !== municipality)
       throw new Error('Incident devolvió una consulta que no corresponde al municipio seleccionado.')

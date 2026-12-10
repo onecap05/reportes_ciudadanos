@@ -3,6 +3,7 @@ using Npgsql;
 using UrbanGo.Community.Api;
 using UrbanGo.Community.Application;
 using UrbanGo.Community.Infrastructure.Persistence;
+using System.Threading.RateLimiting;
 
 var builder=WebApplication.CreateBuilder(args);
 builder.Services.AddProblemDetails();
@@ -20,12 +21,28 @@ builder.Services.AddRateLimiter(options=>{
     options.AddFixedWindowLimiter("confirm",limiter=>{
         limiter.PermitLimit=120; limiter.Window=TimeSpan.FromMinutes(1); limiter.QueueLimit=0;
     });
+    options.AddFixedWindowLimiter("public-summary",limiter=>{
+        limiter.PermitLimit=600; limiter.Window=TimeSpan.FromMinutes(1); limiter.QueueLimit=0;
+    });
 });
 var app=builder.Build();
 app.UseExceptionHandler();
 app.UseRateLimiter();
 app.MapGet("/health",()=>Results.Ok(new {service="community-service",status="ok"}));
 app.MapGet("/info",()=>Results.Ok(new {service="community-service",description="Confirmaciones y prioridad comunitaria"}));
+app.MapGet("/incidents/public-summary",async Task<IResult> (string? ids,HttpContext ctx,ICommunityStore store,CancellationToken ct)=>{
+    ctx.Response.Headers.CacheControl="no-store";
+    if(string.IsNullOrWhiteSpace(ids)) return Results.ValidationProblem(new Dictionary<string,string[]> { ["ids"]=["Envía entre 1 y 100 UUID de incidente."] });
+    var raw=ids.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
+    if(raw.Length is < 1 or > 100) return Results.ValidationProblem(new Dictionary<string,string[]> { ["ids"]=["Envía entre 1 y 100 UUID de incidente."] });
+    var parsed=new HashSet<Guid>();
+    foreach(var item in raw) {
+        if(!Guid.TryParse(item,out var id)||id==Guid.Empty)
+            return Results.ValidationProblem(new Dictionary<string,string[]> { ["ids"]=["Envía UUID de incidente válidos."] });
+        parsed.Add(id);
+    }
+    return Results.Ok(await store.PublicSummariesAsync(parsed.ToArray(),ct));
+}).RequireRateLimiting("public-summary");
 app.MapPost("/incidents/{incidentId:guid}/confirmations",async Task<IResult> (Guid incidentId,HttpContext ctx,IdentityAccess identity,ICommunityStore store,CancellationToken ct)=>{
     var actor=await identity.GetActorAsync(ctx,ct); if(actor is null) return Results.Unauthorized();
     var result=await store.ConfirmAsync(incidentId,actor.Id,ct);

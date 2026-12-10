@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { Clock3, MapPin, Route } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { Feature, LineString } from 'geojson'
 import { paths } from '../../app/routes'
@@ -20,16 +21,16 @@ const duration = (seconds: number) => {
   const minutes = Math.round(seconds / 60)
   return minutes === 0 && seconds > 0 ? '< 1 min' : minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
 }
-export const positionLabel = (point: Point) => `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}`
 export const openOrder = (status: CurrentOrder['status']) => status === 'Assigned' || status === 'InProgress'
 const exclusions: Record<string, string> = {
   off_network: 'Fuera de la red vial', invalid_location: 'Ubicación inválida',
   not_connected_to_itinerary: 'Sin conexión con el recorrido sugerido',
 }
 
-export function WorkRouteMap({ municipality, preview, start, end, selected, points = [], select, pick }: {
+export function WorkRouteMap({ municipality, preview, start, end, selected, points = [], select, pick, focus }: {
   municipality: string; preview?: Preview; start?: Point; end?: Point; selected?: string
   points?: { id: string; position: Point }[]; select: (id: string) => void; pick?: (point: Point) => void
+  focus?: { center: GeoPosition; zoom: number }
 }) {
   const boundary = useApiQuery(municipality, (signal) => geospatial.boundary(municipality, signal))
   const line = useMemo<Feature<LineString> | undefined>(() => preview && {
@@ -47,7 +48,7 @@ export function WorkRouteMap({ municipality, preview, start, end, selected, poin
     <div className="routing-map">
       <CivicMap interactive showGeolocate={false} label="Mapa del recorrido de trabajo"
         boundary={boundary.state.status === 'success' && boundary.state.data.id === municipality ? boundary.state.data : undefined}
-        routeLine={line} routePins={pins} onRouteStop={select}
+        routeLine={line} routePins={pins} onRouteStop={select} focus={focus}
         onPointSelect={pick && (([longitude, latitude]) => pick({ latitude, longitude }))} />
     </div>
     <div className="routing-legend" aria-label="Leyenda del recorrido"><span><b>S</b> Salida</span>
@@ -70,19 +71,28 @@ export function VisitDetails({ stop, order, worker, orderPath }: {
   </div>
 }
 
-export function RouteSummary({ preview, currentOrders, selected, select, move }: {
+export function WorkerRouteMetrics({ preview }: { preview: Preview }) {
+  return <dl className="worker-route-metrics">
+    <div><Route size={19} /><dt>Recorrido total</dt><dd>{distance(preview.totalDistanceMeters)}</dd></div>
+    <div><Clock3 size={19} /><dt>Desplazamiento estimado</dt><dd>{duration(preview.travelDurationSeconds)}</dd></div>
+    <div><MapPin size={19} /><dt>Paradas</dt><dd>{preview.stops.length}</dd></div>
+  </dl>
+}
+
+export function RouteSummary({ preview, currentOrders, selected, select, move, worker = false }: {
   preview: Preview; currentOrders?: CurrentOrder[]; selected?: string
   select: (id: string) => void; move?: (index: number, by: -1 | 1) => void
+  worker?: boolean
 }) {
   const status = new Map(currentOrders?.map((order) => [order.orderId, order]))
   return <section className="routing-summary" aria-labelledby="routing-summary-title">
-    <div className="routing-section-heading"><h2 id="routing-summary-title">Resumen del recorrido</h2>
+    <div className="routing-section-heading"><h2 id="routing-summary-title">{worker ? 'Paradas del itinerario' : 'Resumen del recorrido'}</h2>
       <IncidentDate value={preview.calculatedAt} /></div>
-    <dl className="routing-metrics">
+    {!worker && <dl className="routing-metrics">
       <div><dt>Paradas</dt><dd>{preview.stops.length}</dd></div>
       <div><dt>Distancia</dt><dd>{distance(preview.totalDistanceMeters)}</dd></div>
       <div><dt>Desplazamiento estimado</dt><dd>{duration(preview.travelDurationSeconds)}</dd></div>
-    </dl>
+    </dl>}
     <p>{preview.fixedOrder ? 'Orden manual' : preview.criterion === 'efficient' ? 'Ruta eficiente' : 'Ruta prioritaria'} · Duración del trabajo sin estimar</p>
     {preview.warnings.length > 0 && <details className="routing-notice"><summary>Consideraciones del recorrido</summary><ul>{preview.warnings.map((message) => <li key={message}>{message}</li>)}</ul></details>}
     {preview.excludedOrders.length > 0 && <div className="routing-notice">

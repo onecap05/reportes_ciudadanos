@@ -31,6 +31,12 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<CitizenReports>();
 builder.Services.AddScoped<DuplicateReports>();
 builder.Services.AddSingleton<NominatimReverseGeocoder>();
+builder.Services.AddSingleton<GeoapifyAutocomplete>();
+builder.Services.AddHttpClient(GeoapifyAutocomplete.ClientName, http =>
+{
+    http.Timeout = TimeSpan.FromSeconds(4);
+    http.MaxResponseContentBufferSize = 64 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(CreateServiceHandler).RemoveAllLoggers();
 builder.Services.AddHttpClient(NominatimReverseGeocoder.ClientName, http =>
 {
     http.Timeout = TimeSpan.FromSeconds(4);
@@ -121,6 +127,7 @@ app.MapGet("/info", () => Results.Ok(new { service = "incident-service", descrip
 // Sugerencias orientativas: el ciudadano elige finalmente la categoría.
 app.MapGet("/categories/suggestions", (string? text) =>
     Results.Ok(new { suggestions = CategorySuggester.Suggest(text) }));
+app.MapPublicIncidents();
 app.MapCitizenReports();
 app.MapEvidencePlayback();
 app.MapMunicipalWorkflow();

@@ -38,16 +38,27 @@ public sealed class ReportAddressTests
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent("""
-                    {"address":{"road":"Avenida Xalapa","suburb":"Macuiltépetl","state":"Veracruz","municipality":"Xalapa"}}
+                    {"address":{"road":"Avenida Xalapa","house_number":"17","suburb":"Macuiltépetl",
+                        "postcode":"91000","state":"Veracruz","municipality":"Xalapa"}}
                     """)
             });
         });
         var result = await geocoder.FindAsync(19.53, -96.92, default);
-        Assert.Equal(new AddressSuggestion("suggested", new("Avenida Xalapa", Neighborhood: "Macuiltépetl",
-            Municipality: "Xalapa", State: "Veracruz")), result);
+        Assert.Equal(new AddressSuggestion("suggested", new("Avenida Xalapa", "17", "Macuiltépetl",
+            "91000", "Xalapa", "Veracruz")), result);
         Assert.Equal(result, await geocoder.FindAsync(19.53, -96.92, default));
         Assert.Equal("busy", (await geocoder.FindAsync(19.51, -96.92, default)).Status);
         Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task Missing_private_geocoder_keeps_manual_address_fallback()
+    {
+        using var geocoder = new NominatimReverseGeocoder(new ClientFactory((_, _) =>
+            throw new InvalidOperationException("No se esperaba una llamada sin proveedor.")), new FrozenClock(),
+            new ConfigurationBuilder().AddInMemoryCollection().Build());
+
+        Assert.Equal(new AddressSuggestion("not_configured"), await geocoder.FindAsync(19.53, -96.92, default));
     }
 
     [Fact]

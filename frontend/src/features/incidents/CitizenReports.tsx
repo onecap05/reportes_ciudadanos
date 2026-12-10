@@ -15,17 +15,26 @@ import { CommunityPanel } from './IncidentDetail'
 import { citizenError } from './citizenFeedback'
 import './CitizenReports.css'
 
+const reportSections = [
+  ['reports', paths.reports, 'Mis reportes'],
+  ['drafts', paths.drafts, 'Mis borradores'],
+  ['sync', paths.reportSync, 'Pendientes de sincronización'],
+] as const
+
+export function ReportSections({ current }: { current?: typeof reportSections[number][0] }) {
+  return <nav className="citizen-report-sections" aria-label="Secciones de Mis reportes">
+    {reportSections.map(([section, path, label]) =>
+      <Link key={section} to={path} aria-current={section === current ? 'page' : undefined}>{label}</Link>)}
+  </nav>
+}
+
 export function CitizenHome() {
   const user = useAccount()
   const recent = useApiQuery(user?.id ?? '', (signal) => citizenIncidents.list(0, signal, 3))
   return (
-    <main className="page-shell">
+    <main className="page-shell citizen-home">
       <div className="welcome">
         <div><span>PORTAL CIUDADANO</span><h1>Hola, {user?.name}</h1><p>¿Qué está pasando en tu comunidad?</p></div>
-        <div className="button-row">
-          <Link className="btn primary" to={paths.report}><Plus size={17} /> Crear reporte</Link>
-          <Link className="btn secondary" to={paths.drafts}>Borradores y pendientes</Link>
-        </div>
       </div>
       <div className="citizen-grid">
         <section className="quick-report">
@@ -63,9 +72,9 @@ export function MyReports() {
       <header className="citizen-reports-header"><div><h1>Mis reportes</h1><p>Consulta el estado de los problemas que has reportado.</p></div>
         <div className="button-row">
           <Link className="btn primary" to={paths.report}><Plus size={17} /> Crear reporte</Link>
-          <Link className="btn secondary" to={paths.drafts}>Borradores y pendientes</Link>
         </div>
       </header>
+      <ReportSections current="reports" />
       <section className="citizen-reports-list" aria-label="Reportes registrados">
         <label className="citizen-report-search">Buscar por folio
           <span><Search size={18} aria-hidden="true" /><input type="search" value={folio} onChange={(event) => setFolio(event.target.value)}
@@ -95,8 +104,8 @@ function ReportCard({ report }: { report: CitizenReport }) {
       <div className="citizen-report-meta"><span>{report.folio}</span><StatusBadge status={report.status} /></div>
       <h2>{report.title}</h2>
       <div className="citizen-report-meta"><span>{categories[report.categoryCode]}</span><IncidentDate value={report.createdAt} /></div>
-      <Link className="text-action" to={paths.citizenReport(report.id)} aria-label={`Ver detalle de ${report.folio}`}>
-        Ver detalle <ArrowRight size={16} aria-hidden="true" />
+      <Link className="btn secondary" to={paths.citizenReport(report.id)} aria-label={`Ver detalles de ${report.folio}`}>
+        Ver detalles <ArrowRight size={16} aria-hidden="true" />
       </Link>
     </div>
   </li>

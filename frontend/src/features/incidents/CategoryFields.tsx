@@ -111,7 +111,7 @@ export function CategoryFields({
           <div>
             <Sparkles />
             <span>
-              <small>SUGERENCIA DEL SERVICIO DE INCIDENTES</small>
+              <small>Categoría sugerida</small>
               <b>{item.name}</b>
               <p>Coincidencias · {item.matchedTerms.join(', ')}</p>
             </span>
@@ -129,7 +129,7 @@ export function CategoryFields({
         </div>
       ))}
       <label className="category-select">
-        <Construction size={19} />
+        <Construction size={19} aria-hidden="true" />
         <span>
           {validation
             ? <span className="report-category-label">Categoría <span className="report-required" aria-hidden="true">Obligatorio</span></span>

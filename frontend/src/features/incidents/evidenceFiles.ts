@@ -1,5 +1,5 @@
 export type MediaKind = 'image' | 'video'
-export type LocalEvidence = { id: number; file: File; kind: MediaKind; duration?: number }
+export type LocalEvidence = { id: number; file: File; kind: MediaKind; duration?: number; publiclyVisible?: boolean }
 let evidenceId = 0
 
 export const videoSeconds = 300

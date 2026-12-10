@@ -124,8 +124,8 @@ FROM positions WHERE ST_Contains(boundary,p);
     $lat = $point.latitude.ToString($culture)
     $lon = $point.longitude.ToString($culture)
     $near = "incidents/nearby?latitude=$lat&longitude=$lon&radiusMeters=50&$filter"
-    Assert ((Public-Json $near).items.Count -eq 0 -and (Public-Json "clusters?$filter").metrics.incidentCount -eq 0 -and
-        (Public-Json "hotspots?$filter").metrics.incidentCount -eq 0) 'El Gateway publico revelo proyecciones pendientes.'
+    Assert ((Public-Json $near).items.Count -eq 4 -and (Public-Json "clusters?$filter").metrics.incidentCount -eq 0 -and
+        (Public-Json "hotspots?$filter").metrics.incidentCount -eq 0) 'La consulta de mapa no publicó solo los Pending validados.'
     $lookup = @{ latitude=$point.latitude; longitude=$point.longitude; municipalityId=$municipality
         categoryCode=$category; referenceTime=[DateTimeOffset]::UtcNow.ToString('O'); limit=10 }
     $internal = 'http://geospatial-service:8080/internal/duplicates/candidates'
@@ -162,10 +162,11 @@ FROM positions WHERE ST_Contains(boundary,p);
     $closed = @{ eventId=[Guid]::NewGuid(); occurredAt=$time.AddSeconds(30).ToString('O'); incidentId=$ids[0]; municipalityId=$municipality }
     Publish 'incident.resolved.v1' $closed
     Publish 'incident.resolved.v1' $closed
-    Wait-For 'El incidente resuelto no permanecio en el mapa.' {
-        (Public-Json "$near&status=Resolved").items[0].incidentId -eq $ids[0]
+    Wait-For 'El incidente resuelto no desaparecio de la consulta del mapa.' {
+        (Public-Json $near).items.Count -eq 3
     }
-    Assert ((Internal-Request $internal $lookup $secret 200).candidates.Count -eq 3 -and
+    Assert ((Public-Json "$near&status=Resolved").items.Count -eq 0 -and
+        (Internal-Request $internal $lookup $secret 200).candidates.Count -eq 3 -and
         (Public-Json "clusters?${filter}&status=Assigned").metrics.clusteredIncidentCount -eq 3 -and
         (Public-Json "hotspots?${filter}&status=Assigned").metrics.hotspotCount -eq 0 -and
         (Db "SELECT count(*) FROM geo_incident_inbox WHERE `"IncidentId`" IN ($sqlIds);") -eq '9') 'No se aplico la visibilidad del estado o la idempotencia.'
@@ -179,7 +180,7 @@ FROM positions WHERE ST_Contains(boundary,p);
         if (!$current -or $current.name -eq $old.name) { return $false }
         try { (Public-Json 'ready').status -eq 'ready' } catch { $false }
     }
-    Assert ((Public-Json $near).items.Count -eq 4 -and (Public-Json "hotspots?$filter").metrics.hotspotCount -eq 1) 'El reinicio perdio la proyeccion.'
+    Assert ((Public-Json $near).items.Count -eq 3 -and (Public-Json "hotspots?$filter").metrics.hotspotCount -eq 1) 'El reinicio perdio la proyeccion.'
     $logs = docker compose logs --since $since geospatial-service api-gateway | Out-String
     Assert (!$logs.Contains($secret)) 'La credencial interna aparecio en los logs.'
     Write-Host 'OK: broker, PostGIS, visibilidad, GeoJSON, duplicados, DBSCAN, hotspot y reinicio por Compose.'

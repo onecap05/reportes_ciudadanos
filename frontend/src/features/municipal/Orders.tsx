@@ -1,18 +1,21 @@
 import { useState } from 'react'
-import { Link, Outlet, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { ArrowLeft, CheckCircle2, ChevronRight, ClipboardCheck, Wrench, XCircle } from 'lucide-react'
+import { Link, Outlet, useLocation, useMatch, useParams, useSearchParams } from 'react-router-dom'
 import { useMunicipalScope } from '../../app/access'
 import { paths } from '../../app/routes'
 import { useApiQuery } from '../../app/useApiQuery'
-import { Button, ErrorMessage, errorText, Modal } from '../../components/ui'
-import { addressLine, municipalIncidents, orderStatuses, type OrderStatus, type WorkOrder } from '../../services/incidents'
+import { Button, ErrorMessage, errorText } from '../../components/ui'
+import { addressLine, countOf, municipalIncidents, orderStatuses, type OrderStatus, type WorkOrder } from '../../services/incidents'
 import { type Staff } from '../../services/connectedAccount'
 import { categories } from '../../types/civic'
 import { IncidentDate, PageControls, QueryContent, StatusBadge } from '../incidents/IncidentUi'
 import { ActivityList, OrderBadge, OrderFacts, ResolutionPhoto } from '../incidents/OrderUi'
+const repairStats = [['Assigned', ClipboardCheck], ['InProgress', Wrench], ['Completed', CheckCircle2], ['Cancelled', XCircle]] as const
 
 export function Orders() {
   const { id: municipality } = useMunicipalScope()
   const [search, update] = useSearchParams()
+  const review = useMatch(paths.orders + '/:id')
   const rawStatus = search.get('status') ?? ''
   const status = Object.hasOwn(orderStatuses, rawStatus) ? rawStatus as OrderStatus : undefined
   const rawOffset = Number(search.get('offset'))
@@ -22,21 +25,32 @@ export function Orders() {
 
   const staff = useApiQuery(municipality, signal => municipalIncidents.staff(municipality, signal))
   const teams = useApiQuery(municipality, signal => municipalIncidents.crews(municipality, signal))
-  return <main className="admin-content">
+  const overview = useApiQuery(review ? '' : municipality, signal => municipalIncidents.overview(municipality, signal))
+  if (review) return <Outlet />
+  return <main className="admin-content muni-list muni-orders">
     <div className="admin-toolbar"><div><h2>Órdenes de trabajo</h2><p>Organiza las reparaciones y revisa su avance.</p></div>
       <div className="button-row">
         <Link className="btn secondary" to={paths.municipalRoutes}>Planificación de rutas</Link>
         <Link className="btn primary" to={paths.incidents}>Elegir un problema para asignar</Link>
       </div>
     </div>
-    <section className="card incident-list-panel">
-      <div className="admin-filters civic-filters">
+    {overview.state.status === 'success' && <div className="muni-stats" aria-label="Resumen de reparaciones">
+      {repairStats.map(([key, Icon]) => <Link className="card" key={key} to={paths.orders + '?status=' + key}
+        aria-current={status === key ? 'page' : undefined}
+        data-state={key === 'Completed' ? 'Resolved' : key}>
+        <span><Icon aria-hidden="true" /></span><div><small>{orderStatuses[key]}</small>
+          <strong>{overview.state.status === 'success' && countOf(overview.state.data.orders, key)}</strong></div>
+      </Link>)}
+    </div>}
+      <div className="card muni-filters civic-filters">
         <label>Estado<select value={status ?? ''} onChange={(event) => update(event.target.value ? { status: event.target.value } : {})}>
           <option value="">Todos los estados</option>
           {Object.entries(orderStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
       </div>
+    <section className="card incident-list-panel muni-table-card">
       <QueryContent query={query} loading="Cargando órdenes…">{(page) => <>
+        <div className="muni-table-summary"><strong>{page.items.length} órdenes en esta página</strong><Button variant="secondary" onClick={query.retry}>Actualizar</Button></div>
         {page.items.length ? <div className="table-wrap"><table>
           <thead><tr><th scope="col">Problema / folio</th><th scope="col">Responsable / cuadrilla</th><th scope="col">Ubicación</th><th scope="col">Actualización</th><th scope="col">Estado</th><th scope="col">Avance</th><th scope="col">Acciones</th></tr></thead>
           <tbody>{page.items.map(item => <OrderRow key={item.id} item={item} municipality={municipality} search={search.toString()} staff={staff.state.status === 'success' ? staff.state.data : undefined} crewName={teams.state.status === 'success' ? teams.state.data.find(team => team.id === item.crewId)?.name : undefined} />)}</tbody>
@@ -46,7 +60,6 @@ export function Orders() {
         })} />
       </>}</QueryContent>
     </section>
-    <Outlet />
   </main>
 }
 
@@ -54,33 +67,38 @@ function OrderRow({ item, municipality, search, staff, crewName }: { item: WorkO
   const query = useApiQuery(item.id, signal => municipalIncidents.order(municipality, item.id, signal))
   const data = query.state.status === 'success' ? query.state.data : undefined
   const member = staff?.find(row => row.userId === item.workerId)
-  return <tr><td><strong>{data?.incident.report?.title ?? (data ? categories[data.incident.categoryCode] : query.state.status === 'loading' ? 'Cargando problema…' : 'Detalle no disponible')}</strong><div className="folio-secondary">{data?.incident.report?.folio}</div>{query.state.status === 'error' && <button type="button" onClick={query.retry}>Reintentar detalle</button>}</td>
+  return <tr><td><div className="muni-incident-cell"><span><ClipboardCheck size={17} /></span><div><strong>{data?.incident.report?.title ?? (data ? categories[data.incident.categoryCode] : query.state.status === 'loading' ? 'Cargando problema…' : 'Detalle no disponible')}</strong><div className="folio-secondary">{data?.incident.report?.folio}</div>{query.state.status === 'error' && <button type="button" onClick={query.retry}>Reintentar detalle</button>}</div></div></td>
     <td>{item.crewId && <strong>{crewName ?? 'Cuadrilla'} · </strong>}{member ? `${member.name} ${member.surname}` : 'Nombre no disponible'}</td><td>{data ? addressLine(data.problem?.address ?? data.incident.report?.address) || 'Ubicación seleccionada en el mapa' : '—'}</td>
     <td><IncidentDate value={item.updatedAt} /></td><td><OrderBadge status={item.status} /></td><td><progress max={100} value={item.progress} aria-label="Avance de la reparación" /> {item.progress} %</td>
-    <td><Link to={{ pathname: paths.order(item.id), search }}>Ver orden</Link></td></tr>
+    <td><Link className="muni-action-link" to={{ pathname: paths.order(item.id), search }}>Ver orden <ChevronRight size={15} /></Link></td></tr>
 }
 
 export function OrderReview() {
-  const navigate = useNavigate()
   const { search } = useLocation()
   const { id: municipality } = useMunicipalScope()
   const { id = '' } = useParams()
   const key = municipality + '/' + id
   const query = useApiQuery(key, (signal) => municipalIncidents.order(municipality, id, signal))
-  return <Modal title="Detalle de la orden" drawer onClose={() => navigate({ pathname: paths.orders, search })}>
-    <div className="drawer-body order-review">
-      <QueryContent query={query} loading="Cargando orden…">{({ order, incident }) => <>
-        <h3>{incident.report?.title ?? categories[incident.categoryCode]}</h3><p className="folio-secondary">{incident.report?.folio}</p><p>{addressLine(incident.report?.address) || 'Ubicación seleccionada en el mapa'}</p>
-        <OrderFacts order={order} />
-        <ResolutionPhoto order={order} load={signal => municipalIncidents.resolutionPhoto(municipality, id, signal)} />
-        {(order.status === 'Assigned' || order.status === 'InProgress') && <Reassignment municipality={municipality} order={order} refresh={query.retry} />}
-        <p>Incidente: <StatusBadge status={incident.status} /></p>
-        <Link to={paths.review(incident.id)}>Ver incidente y fotografías</Link>
-        <ActivityList scope={key + ':' + order.revision} load={(offset, signal) =>
-          municipalIncidents.activity(municipality, id, offset, signal)} />
+  return <main className="admin-content muni-detail">
+      <Link className="muni-action-link" to={{ pathname: paths.orders, search }}><ArrowLeft size={16} /> Volver a reparaciones</Link>
+      <QueryContent query={query} loading="Cargando orden…">{({ order, incident, problem, latestObservation }) => <>
+        <header className="muni-detail-title"><div><OrderBadge status={order.status} /> <small>{incident.report?.folio}</small>
+          <h2>{incident.report?.title ?? categories[incident.categoryCode]}</h2><p>{addressLine(problem?.address ?? incident.report?.address) || 'Ubicación seleccionada en el mapa'}</p></div>
+          <Link className="btn secondary" to={paths.review(incident.id)}>Ver incidente y fotografías</Link>
+        </header>
+        <div className="muni-detail-grid"><div>
+          <ResolutionPhoto order={order} load={signal => municipalIncidents.resolutionPhoto(municipality, id, signal)} />
+          <section className="card muni-panel"><ActivityList scope={key + ':' + order.revision} load={(offset, signal) =>
+            municipalIncidents.activity(municipality, id, offset, signal)} /></section>
+        </div><aside><section className="card muni-panel"><h3>Estado de la reparación</h3>
+          <OrderFacts order={order} />
+          <progress max={100} value={order.progress} aria-label="Avance de la reparación" />
+          {latestObservation && <p>{latestObservation}</p>}
+          <p>Incidente: <StatusBadge status={incident.status} /></p>
+          {(order.status === 'Assigned' || order.status === 'InProgress') && <Reassignment municipality={municipality} order={order} refresh={query.retry} />}
+        </section></aside></div>
       </>}</QueryContent>
-    </div>
-  </Modal>
+  </main>
 }
 
 function Reassignment({ municipality, order, refresh }: { municipality: string; order: WorkOrder; refresh: () => void }) {

@@ -4,7 +4,7 @@ import { Button, Empty, ErrorMessage, errorText } from '../../components/ui'
 import type { Point } from '../../services/incidents'
 import { routing, type Itinerary, type ItineraryDetail } from '../../services/routing'
 import { IncidentDate, PageControls, QueryContent } from '../incidents/IncidentUi'
-import { openOrder, RouteSummary, VisitDetails, WorkRouteMap } from './RoutePresentation'
+import { openOrder, RouteSummary, VisitDetails, WorkerRouteMetrics, WorkRouteMap } from './RoutePresentation'
 
 const states = { Draft: 'Borrador', Published: 'Publicado', Cancelled: 'Cancelado' }
 
@@ -26,14 +26,25 @@ export function ItineraryLibrary({ municipality, worker = false, selected, choos
     return () => window.removeEventListener('focus', refresh)
   }, [worker])
 
-  return <section className="card routing-card" aria-labelledby="routing-itineraries">
-    <div className="routing-section-heading">
-      <h2 id="routing-itineraries">{worker ? 'Itinerarios publicados' : 'Itinerarios guardados'}</h2>
+  return <section className={worker ? 'worker-itinerary-library' : 'card routing-card'} aria-labelledby="routing-itineraries">
+    {worker ? <header className="worker-route-toolbar">
+      <div><h1 id="routing-itineraries">Mi ruta de trabajo</h1><p>Itinerarios publicados por tu municipio</p></div>
+      <div className="worker-route-chooser">
+        {list.state.status === 'success' && list.state.data.items.length > 0 && <select
+          aria-label="Itinerario publicado" value={currentId ?? ''} onChange={event => choose(event.target.value)}>
+          {list.state.data.items.map(item => <option key={item.id} value={item.id}>
+            {new Date(item.publishedAt ?? item.createdAt).toLocaleString('es-MX')} · {states[item.state]}
+          </option>)}
+        </select>}
+        <Button variant="secondary" onClick={() => refreshRef.current()}>Actualizar</Button>
+      </div>
+    </header> : <div className="routing-section-heading">
+      <h2 id="routing-itineraries">Itinerarios guardados</h2>
       <Button variant="secondary" onClick={() => refreshRef.current()}>Actualizar</Button>
-    </div>
+    </div>}
     <QueryContent query={list} loading="Cargando itinerarios…">{(page) => <>
       {page.items.length === 0 ? <Empty>{worker ? 'Aún no tienes itinerarios publicados.' : 'Aún no hay itinerarios guardados.'}</Empty> :
-        <ul className="routing-library-list">{page.items.map((item) => <li key={item.id}>
+        !worker && <ul className="routing-library-list">{page.items.map((item) => <li key={item.id}>
           <Button variant="secondary" aria-pressed={item.id === currentId} onClick={() => choose(item.id)}>
             <IncidentDate value={item.publishedAt ?? item.createdAt} /> · {states[item.state]}
             {names?.get(item.workerId) && ` · ${names.get(item.workerId)}`}
@@ -84,15 +95,21 @@ function SavedRoute({ view, worker, replacements, refresh, reuseStart }: {
     finally { lock.current = false; setBusy(false) }
   }
 
+  const map = <WorkRouteMap municipality={itinerary.municipalityId} preview={preview} start={preview.start}
+    end={preview.end ?? undefined} selected={selectedStop?.orderId} select={select} />
+  const visit = selectedStop && <VisitDetails stop={selectedStop} order={live.get(selectedStop.orderId)} worker={worker} />
+  const summary = <RouteSummary preview={preview} currentOrders={currentOrders} selected={selectedStop?.orderId} select={select} worker={worker} />
   return <div className="routing-saved-detail">
     {view.needsReview && <p role="status" className="routing-notice">La planificación necesita revisión por cambios en las órdenes.</p>}
-    {worker && <p className="routing-next">
-      {next ? <><strong>Próxima parada</strong> · {next.sequence}</> : 'No quedan paradas activas en este itinerario.'}
-    </p>}
-    <WorkRouteMap municipality={itinerary.municipalityId} preview={preview} start={preview.start}
-      end={preview.end ?? undefined} selected={selectedStop?.orderId} select={select} />
-    {selectedStop && <VisitDetails stop={selectedStop} order={live.get(selectedStop.orderId)} worker={worker} />}
-    <RouteSummary preview={preview} currentOrders={currentOrders} selected={selectedStop?.orderId} select={select} />
+    {worker ? <><WorkerRouteMetrics preview={preview} /><div className="worker-route-layout">
+      <div className="card worker-route-map">{map}
+        <div className="worker-route-current">
+          <p>{next ? <><strong>Próxima parada</strong> · {next.sequence}</> : 'No quedan paradas activas en este itinerario.'}</p>
+          {visit}
+        </div>
+      </div>
+      <aside className="worker-route-stops">{summary}</aside>
+    </div></> : <>{map}{visit}{summary}</>}
     {!worker && <div className="routing-publication">
       {reuseStart && <Button variant="secondary" onClick={() => reuseStart(preview.start)}>Reutilizar esta salida</Button>}
       {itinerary.state === 'Draft' && <>

@@ -14,6 +14,8 @@ internal sealed class ReportEvidenceConfiguration : IEntityTypeConfiguration<Rep
             table.HasCheckConstraint("CK_report_evidence_mime",
                 """("Kind" = 'Image' AND "MimeType" IN ('image/jpeg','image/png','image/webp'))""" +
                 """ OR ("Kind" = 'Video' AND "MimeType" IN ('video/mp4','video/webm'))""");
+            table.HasCheckConstraint("CK_report_evidence_public_images",
+                """NOT "PubliclyVisible" OR ("Kind" = 'Image' AND "MimeType" IN ('image/jpeg','image/png','image/webp'))""");
         });
         entity.HasKey(row => row.Id);
         entity.Property(row => row.Id).ValueGeneratedNever();
@@ -22,6 +24,7 @@ internal sealed class ReportEvidenceConfiguration : IEntityTypeConfiguration<Rep
         entity.Property(row => row.MimeType).HasMaxLength(16);
         entity.Property(row => row.Kind).HasConversion<string>().HasMaxLength(5).HasDefaultValue(EvidenceKind.Image);
         entity.Property(row => row.ContentHash).HasMaxLength(64);
+        entity.Property(row => row.PubliclyVisible).HasDefaultValue(false);
         entity.HasIndex(row => row.ObjectKey).IsUnique();
         entity.HasIndex(row => new { row.ReportId, row.ContentHash }).IsUnique();
         entity.HasIndex(row => new { row.ReportId, row.Kind });
