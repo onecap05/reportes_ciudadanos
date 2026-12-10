@@ -118,6 +118,34 @@ test('El cliente de Incident respeta el transporte y las rutas del Gateway', asy
     assert.deepEqual(JSON.parse(last().body), input)
   })
 
+  await t.test('El PDF de personal recorre todas las páginas y conserva las acciones y la numeración', async () => {
+    const { entirePersonnelReport } = await server.ssrLoadModule('/src/services/personnelReports.ts')
+    const { createPersonnelPdf } = await server.ssrLoadModule('/src/features/municipal/personnelReportPdf.ts')
+    const worker = { id: user, name: 'Elena Pérez', status: 'suspended' }
+    const filters = { worker: user, from: '2026-11-01', to: '2026-11-30', status: 'Completed' }
+    const assignedAt = '2026-11-20T17:00:00Z'
+    const totals = { orders: 101, assigned: 0, inProgress: 0, completed: 101, cancelled: 0, employeeActions: 101 }
+    const orders = Array.from({ length: 101 }, (_, index) => ({
+      order: { id: 'work-' + index, folio: 'FOLIO-' + index, status: 'Completed', progress: 100, assignedAt,
+        startedAt: assignedAt, finishedAt: assignedAt, workerAssignedAt: assignedAt, employeeActions: 1 },
+      activity: [{ id: 'event-' + index, action: 'Completed', actorId: user, occurredAt: assignedAt,
+        progress: 100, observation: 'OBS-' + index + '-registro-final' }],
+    }))
+    const envelope = { worker, totals, timeZone: 'America/Mexico_City' }
+    responses.push(json({ ...envelope, orders: orders.slice(0, 100), nextOffset: 100 }),
+      json({ ...envelope, orders: orders.slice(100), nextOffset: null }))
+    const data = await entirePersonnelReport(municipality, filters, signal)
+    assertRequest(`/incidents/municipalities/${municipality}/personnel-reports/${user}?from=2026-11-01&to=2026-11-30&offset=100&limit=100&status=Completed`)
+    assert.equal(data.orders.length, 101)
+    const doc = createPersonnelPdf(data, filters, 'Xalapa', [worker], new Date(assignedAt), 'https://test.example')
+    const pages = doc.getNumberOfPages()
+    assert.ok(pages > 1)
+    const pdf = doc.output()
+    assert.match(pdf, /FOLIO-100/)
+    assert.match(pdf, /OBS-100-registro-final/)
+    assert.match(pdf, new RegExp(`gina ${pages} de ${pages}`))
+  })
+
   await t.test('Valida el punto con Incident y conserva la dirección corregida en el alta', async () => {
     const location = { latitude: 19.53, longitude: -96.92 }
     const address = { street: 'Avenida Xalapa', neighborhood: 'Progreso Macuiltépetl' }

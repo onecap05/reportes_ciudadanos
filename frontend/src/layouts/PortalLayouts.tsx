@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, BarChart3, Bell, Building2, ClipboardCheck, Construction, Layers3, LogOut, Map, Menu, Route, Search, User, Users } from 'lucide-react'
+import { AlertTriangle, BarChart3, Bell, Building2, ClipboardCheck, Construction, FileText, Layers3, LogOut, Map, Menu, Route, Search, User, Users } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useMunicipalScope } from '../app/access'
 import { paths } from '../app/routes'
@@ -18,6 +18,7 @@ const municipalNav = [
   [ClipboardCheck, 'Reparaciones', paths.orders],
   [Route, 'Organizar recorridos', paths.municipalRoutes],
   [Users, 'Personal y equipos', paths.staff],
+  [FileText, 'Reportes de personal', paths.personnelReports],
 ] as const
 
 export function MunicipalLayout() {

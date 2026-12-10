@@ -30,6 +30,7 @@ export const paths = {
   zones: '/municipio/zonas',
   orders: '/municipio/ordenes',
   municipalRoutes: '/municipio/rutas',
+  personnelReports: '/municipio/reportes-personal',
   crews: '/municipio/cuadrillas',
   staff: '/municipio/personal',
   municipalNotes: '/municipio/notificaciones',
