@@ -524,3 +524,9 @@ Incident verifica el municipio, el rol de trabajador y la asignación antes de b
 La lectura protegida del detalle del trabajador incorpora `problem`, con la descripción y la dirección registradas en el reporte inicial cuando existen, y `latestObservation`, con la última observación registrada. El detalle omite los identificadores de los ciudadanos y sus datos de cuenta.
 
 La prueba de concurrencia, reenvío e integridad se ejecuta con `dotnet test backend/services/incident-service/tests/UrbanGo.Incident.Tests -c Release` y `INCIDENT_TEST_CONNECTION` apuntando a un PostgreSQL de pruebas. Verifica el historial y el ámbito de acceso en un esquema temporal.
+
+### Reportes de personal
+
+El administrador municipal consulta el directorio en `GET /api/incidents/municipalities/{municipalityId}/personnel-reports/workers` y el historial en `GET /api/incidents/municipalities/{municipalityId}/personnel-reports/{workerId}`. Ambos admiten `offset` y `limit` (máximo 100). El historial requiere `from` y `to` inclusivos en formato `yyyy-MM-dd`, con hora local de Ciudad de México, y acepta el `status` actual de la orden.
+
+Una orden aparece si el empleado tuvo una asignación demostrable durante el periodo o registró una acción de trabajo o la foto de reparación conservada durante ese periodo. El estado, el avance y la evidencia corresponden a la orden al consultarla. La bitácora muestra las acciones del periodo, con su autor real, y la asignación histórica usa las revisiones que conservan el responsable. Las reasignaciones antiguas sin responsable, las membresías pasadas de cuadrillas y las fotos reemplazadas no se reconstruyen. Si el directorio autorizado carece del nombre de un actor histórico, el reporte usa su identificador. Las consultas son de solo lectura y no requieren migraciones.

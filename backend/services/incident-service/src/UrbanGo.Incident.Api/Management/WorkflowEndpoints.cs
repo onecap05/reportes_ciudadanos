@@ -17,6 +17,7 @@ internal static class WorkflowEndpoints
             store.OverviewAsync(Actor(http).MunicipalityId, clock.GetUtcNow(), ct));
         municipal.MapRouteItineraries(app);
         municipal.MapCrews();
+        municipal.MapPersonnelReports();
         var incidents = municipal.MapGroup("/incidents");
         incidents.MapGet("", ListIncidentsAsync);
         incidents.MapGet("/priorities", ListPrioritiesAsync);
