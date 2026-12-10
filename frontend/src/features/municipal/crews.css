@@ -1,11 +1,22 @@
 .crew-section { display: grid; gap: 1rem; }
 .crew-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 1rem; }
-.crew-card, .crew-form { display: grid; gap: .75rem; padding: 1rem; border: 1px solid currentColor; border-color: color-mix(in srgb, currentColor 16%, transparent); border-radius: .75rem; }
+.crew-section :is(.crew-card, .crew-form) {
+  display: grid;
+  align-content: start;
+  gap: .85rem;
+  padding: var(--space-panel);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-soft);
+}
+.crew-section .crew-form { background: var(--accent-subtle); border-color: var(--accent-border); }
 .crew-title { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.crew-title { padding-bottom: .75rem; border-bottom: 1px solid var(--border); }
 .crew-card h3, .crew-card p, .crew-card ul, .crew-form h3 { margin: 0; }
 .crew-card ul { padding-inline-start: 1.25rem; }
 .crew-form > label { display: grid; gap: .35rem; }
-.crew-form fieldset { min-width: 0; border: 1px solid color-mix(in srgb, currentColor 16%, transparent); border-radius: .5rem; padding: .75rem; }
+.crew-form fieldset { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-control); padding: .75rem; }
 .crew-members { display: grid; gap: .5rem; max-height: 16rem; overflow: auto; }
 .crew-members label { display: flex; align-items: center; gap: .5rem; overflow-wrap: anywhere; }
 .crew-members input[type="checkbox"] { width: auto; flex: none; }

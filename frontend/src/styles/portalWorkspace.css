@@ -29,7 +29,7 @@
 }
 .admin-main > .admin-content { padding-inline: var(--space-panel); }
 .admin-main .admin-toolbar { gap: .75rem 1rem; flex-wrap: wrap; }
-.admin-main :is(.table-card, .incident-list-panel, .system-admin-section, .routing-panel) {
+.admin-main :is(.table-card, .incident-list-panel, .system-admin-section, .routing-card) {
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-soft);
 }
@@ -61,11 +61,19 @@
   box-shadow: none;
 }
 .system-admin .system-admin-section,
-.worker-app :is(.job-card, .worker-summary > div, .civic-work-grid > article) {
+.worker-app :is(.worker-order .profile-form, .worker-summary > div, .civic-work-grid > article, .routing-card, .worker-copy) {
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-soft);
 }
 .worker-app { background: var(--bg); }
+.worker-app .worker-greeting {
+  padding: var(--space-panel);
+  margin-bottom: 1rem;
+  border-radius: var(--radius-panel);
+  background: var(--brand-gradient);
+  color: var(--white);
+}
+.worker-app .worker-greeting :is(p, small) { color: #e5e2ff; }
 .worker-app .worker-nav a.active { background: var(--accent-subtle); color: var(--accent-text); }
 
 @media (min-width: 961px) {
