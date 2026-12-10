@@ -42,8 +42,8 @@ export function IncidentDetail() {
   )
 }
 
-export function CommunityPanel({ id, reportAuthor = false, publicSummaryState }: {
-  id: string; reportAuthor?: boolean; publicSummaryState?: PublicCommunitySummaryState
+export function CommunityPanel({ id, reportAuthor = false, publicSummaryState, mapCard = false }: {
+  id: string; reportAuthor?: boolean; publicSummaryState?: PublicCommunitySummaryState; mapCard?: boolean
 }) {
   const user = useAccount()
   const citizen = !!user?.emailVerified && staffPortals(user).length === 0
@@ -107,7 +107,7 @@ export function CommunityPanel({ id, reportAuthor = false, publicSummaryState }:
         }
       }}>
         {busy ? 'Guardando confirmación…' : state === 'author' ? 'Tu reporte' : state === 'closed' ? 'Incidente cerrado'
-          : state === 'confirmed' ? 'Confirmado' : 'Yo también tengo este problema'}
+          : state === 'confirmed' ? 'Confirmado' : mapCard ? 'Confirmar que existe' : 'Yo también tengo este problema'}
       </Button>}
     </div>
     <ErrorMessage error={error} />

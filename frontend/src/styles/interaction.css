@@ -526,9 +526,27 @@ button:disabled {
   border-color: var(--accent-border);
 }
 .map-page .legend { border-radius: var(--radius-control); box-shadow: var(--shadow-soft); }
-.map-page.has-incident-details {
-  grid-template-columns: minmax(270px, 320px) minmax(300px, 1fr) minmax(340px, 390px);
+.map-results-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 16px 4px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--muted);
 }
+.map-results-search input {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+}
+.map-results-search:focus-within { outline: 2px solid var(--focus-ring); }
+.map-results-search input:focus-visible { outline: none; }
 .incident-map-details {
   min-width: 0;
   max-height: 100%;
@@ -563,6 +581,34 @@ button:disabled {
 .incident-map-details .public-incident-timeline ol {
   max-height: 180px;
 }
+.full-map .map-floating-incident {
+  position: absolute;
+  inset: auto auto 6rem 1rem;
+  width: min(340px, calc(100% - 2rem));
+  max-height: min(570px, calc(100% - 7rem));
+  padding: 0 14px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 12px 34px var(--shadow-color);
+}
+.map-floating-incident .incident-map-details-header {
+  top: 0;
+  padding: 8px 0;
+  background: var(--surface);
+}
+.map-floating-incident .compact-incident-information { gap: 10px; }
+.map-floating-incident .public-incident-evidence { margin-top: 0; }
+.map-floating-incident .public-photo-grid > li:first-child { grid-column: 1 / -1; }
+.map-floating-incident .public-photo-grid > li:first-child img { height: 143px; width: 100%; object-fit: cover; }
+.map-floating-incident .public-incident-heading > p:last-child { color: var(--muted); margin-top: 8px; font-size: .87rem; }
+.map-floating-incident .community-participation { margin: 0; }
+.map-floating-incident .community-participation .button-row { flex-wrap: wrap; margin-top: 8px; gap: 6px; }
+.map-floating-incident .community-participation .btn.primary { order: -1; }
+.map-floating-incident .map-incident-detail-link { justify-self: start; }
+.map-incident-information summary { cursor: pointer; color: var(--accent-text); font-weight: 650; }
+.map-result .tiny-placeholder { overflow: hidden; }
+.map-result .tiny-placeholder img { width: 100%; height: 100%; object-fit: cover; }
 .incident-map-sync {
   padding: 10px;
   border-radius: 8px;
@@ -575,6 +621,7 @@ button:disabled {
   gap: 14px;
   min-width: 0;
 }
+.public-incident-sections { display: grid; gap: 14px; }
 .public-incident-information h2,
 .public-incident-information h3 {
   margin: 0;
@@ -1096,6 +1143,11 @@ button:disabled {
   }
   .full-map {
     height: clamp(310px, 52dvh, 500px);
+  }
+  .full-map .map-floating-incident {
+    inset: .5rem auto auto .5rem;
+    width: min(340px, calc(100% - 3.5rem));
+    max-height: calc(100% - 1rem);
   }
   .map-popup {
     max-height: calc(100% - 76px);

@@ -45,6 +45,17 @@
   box-shadow: var(--shadow-soft);
   border-radius: var(--radius-panel);
 }
+.municipal-dashboard .guided-task-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+.municipal-dashboard .guided-task > svg {
+  box-sizing: content-box;
+  padding: .52rem;
+  border-radius: var(--radius-control);
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+}
+.municipal-dashboard > .button-row { flex-wrap: wrap; }
 
 .system-admin .system-admin-heading,
 .worker-app > header {

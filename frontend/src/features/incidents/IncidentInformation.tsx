@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Images, MapPin, Timer, X } from 'lucide-react'
 import { useApiQuery } from '../../app/useApiQuery'
 import { Badge, Button, Empty, ErrorMessage } from '../../components/ui'
@@ -21,12 +21,19 @@ function addressText(incident: PublicIncidentDetails) {
   return [street, address?.neighborhood, address?.municipality, address?.state].filter(Boolean).join(', ')
 }
 
-export function IncidentInformation({ incident, showMap = false }: {
-  incident: PublicIncidentDetails; showMap?: boolean
+export function IncidentInformation({ incident, showMap = false, mapActions }: {
+  incident: PublicIncidentDetails; showMap?: boolean; mapActions?: ReactNode
 }) {
   const center: GeoPosition = [incident.longitude, incident.latitude]
   const address = addressText(incident)
+  const mapCard = Boolean(mapActions)
+  const Information = mapCard ? 'details' : 'div'
+  const photos = <section className="public-incident-evidence">
+    {!mapCard && <h3><Images size={16} aria-hidden="true" /> Fotografías públicas</h3>}
+    <PublicPhotoGallery incidentId={incident.incidentId} title={incident.report?.title ?? 'Incidente'} />
+  </section>
   return <div className={`public-incident-information ${showMap ? 'full-incident-information' : 'compact-incident-information'}`}>
+    {mapCard && photos}
     <header className="public-incident-heading">
       <h2>{incident.report?.title ?? 'Título no disponible'}</h2>
       {incident.report?.folio && <p className="public-incident-folio">{incident.report.folio}</p>}
@@ -34,20 +41,21 @@ export function IncidentInformation({ incident, showMap = false }: {
         <Badge>{statusLabel(incident.status)}</Badge>
         <Badge tone="violet">{categories[incident.categoryCode] ?? 'Problema reportado'}</Badge>
       </div>
+      {mapCard && <p><MapPin size={16} aria-hidden="true" /> {address || 'Ubicación seleccionada en el mapa'}</p>}
     </header>
+    {mapActions}
+    <Information className={mapCard ? 'map-incident-information' : 'public-incident-sections'}>
+    {mapCard && <summary>Descripción e historial</summary>}
     {incident.report?.description && <section>
       <h3>Descripción</h3>
       <p className="public-incident-description">{incident.report.description}</p>
     </section>}
-    <section className="public-incident-location">
+    {!mapCard && <section className="public-incident-location">
       <h3><MapPin size={16} aria-hidden="true" /> Ubicación</h3>
       <p>{address || 'Dirección no disponible; la ubicación se muestra en el mapa.'}</p>
       {showMap && <CivicMap selected={center} focus={{ center, zoom: 16 }} label="Ubicación del incidente" />}
-    </section>
-    <section className="public-incident-evidence">
-      <h3><Images size={16} aria-hidden="true" /> Fotografías públicas</h3>
-      <PublicPhotoGallery incidentId={incident.incidentId} title={incident.report?.title ?? 'Incidente'} />
-    </section>
+    </section>}
+    {!mapCard && photos}
     <section className="public-incident-timeline">
       <h3><Timer size={16} aria-hidden="true" /> Historial</h3>
       <ol>
@@ -58,6 +66,7 @@ export function IncidentInformation({ incident, showMap = false }: {
       </ol>
     </section>
     <p className="public-incident-created">Creado el {new Date(incident.createdAt).toLocaleString('es-MX')}</p>
+    </Information>
   </div>
 }
 
