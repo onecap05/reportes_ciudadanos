@@ -21,7 +21,52 @@
 .system-admin .system-admin-main { align-content: start; }
 .system-admin .system-admin-section { align-content: start; }
 .system-admin-metrics dt { color: var(--muted); }
-:is(.admin-sidebar,.system-admin-nav,.worker-nav,.portal-navigation) :focus-visible { outline: 2px solid #8e75ef; outline-offset: 2px; }
+:is(.admin-sidebar,.system-admin-nav,.worker-nav,.portal-navigation) :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+.admin-main .admin-header {
+  background: var(--surface);
+  box-shadow: 0 3px 12px var(--shadow-color);
+}
+.admin-main > .admin-content { padding-inline: var(--space-panel); }
+.admin-main .admin-toolbar { gap: .75rem 1rem; flex-wrap: wrap; }
+.admin-main :is(.table-card, .incident-list-panel, .system-admin-section, .routing-panel) {
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-soft);
+}
+.admin-main :is(.table-wrap, .priority-table) th {
+  background: var(--soft);
+  color: var(--text);
+}
+.admin-main .table-wrap tbody tr:hover { background: var(--accent-subtle); }
+.admin-main .drawer-body { background: var(--bg); }
+.admin-main .guided-choice[aria-pressed=true] { background: var(--accent-subtle); }
+.admin-main .guided-task:focus-within { border-color: var(--accent-border); }
+.admin-main .civic-metrics > a {
+  box-shadow: var(--shadow-soft);
+  border-radius: var(--radius-panel);
+}
+
+.system-admin .system-admin-heading,
+.worker-app > header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.system-admin .system-admin-nav {
+  background: var(--navy);
+  color: var(--sidebar-muted);
+}
+.system-admin .system-admin-nav a:is(:hover, .active) {
+  background: var(--brand-fill);
+  color: var(--white);
+  box-shadow: none;
+}
+.system-admin .system-admin-section,
+.worker-app :is(.job-card, .worker-summary > div, .civic-work-grid > article) {
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-soft);
+}
+.worker-app { background: var(--bg); }
+.worker-app .worker-nav a.active { background: var(--accent-subtle); color: var(--accent-text); }
 
 @media (min-width: 961px) {
   .system-admin { display: grid; grid-template-columns: 15rem minmax(0, 1fr); grid-template-rows: auto 1fr; }
@@ -62,6 +107,9 @@
   .worker-app .worker-nav a { display:flex; flex-direction:row; justify-content:flex-start; gap:.75rem; padding:.9rem; text-align:left; }
   .worker-app .worker-nav a span { font-size:.9rem; }
   .worker-app .routing-worker { padding-bottom:2rem; }
+  .worker-app .worker-nav { background: var(--navy); color: var(--sidebar-muted); }
+  .worker-app .worker-nav a { color: inherit; border-radius: var(--radius-control); }
+  .worker-app .worker-nav a:is(:hover, .active) { background: var(--brand-fill); color: var(--white); }
 }
 
 .operational-legend { display:flex; flex-wrap:wrap; gap:.5rem 1rem; }
