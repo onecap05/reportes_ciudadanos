@@ -287,16 +287,16 @@ button {
   color: var(--muted);
 }
 .hero {
-  min-height: 650px;
-  padding: 80px max(6vw, 30px);
+  min-height: 36rem;
+  padding: clamp(2rem, 5vw, 5rem) max(6vw, 24px);
   display: grid;
   grid-template-columns: 0.9fr 1.1fr;
-  gap: 8%;
+  gap: clamp(2rem, 6vw, 6rem);
   align-items: center;
   background: radial-gradient(
     circle at 70% 20%,
     var(--accent-subtle),
-    var(--white) 55%
+    var(--surface) 65%
   );
   overflow: hidden;
 }
@@ -326,7 +326,7 @@ button {
   color: var(--ink);
 }
 .hero h1 em {
-  color: var(--accent);
+  color: var(--accent-text);
   font-style: normal;
 }
 .hero-copy > p {
@@ -3949,7 +3949,7 @@ tbody tr:hover {
   box-shadow: 0 0 0 5px var(--map-road);
 }
 .app.dark .hero {
-  background: var(--bg);
+  background: radial-gradient(circle at 75% 25%, var(--accent-subtle), var(--bg) 70%);
 }
 .app.dark .map-controls button,
 .app.dark .map-popup .close {

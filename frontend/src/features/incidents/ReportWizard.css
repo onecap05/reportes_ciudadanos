@@ -38,8 +38,8 @@
 .report-wizard-progress [aria-current] small { color: var(--accent-hover); font-weight: 750; }
 .report-wizard-progress [aria-current] > span {
   border-color: var(--accent);
-  color: var(--accent-hover);
-  background: var(--accent-subtle);
+  color: var(--white);
+  background: var(--brand-fill);
   box-shadow: 0 0 0 4px var(--accent-subtle);
 }
 .report-wizard-progress .completed span {
@@ -270,9 +270,17 @@
   max-width: 56rem;
   min-height: auto;
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-soft);
 }
-.report-wizard .incident-report-form { max-width: 66rem; }
+.report-wizard .incident-report-form { max-width: 56rem; }
+.report-wizard > :is(.citizen-report-back, .citizen-reports-header) { max-width: 56rem; }
+.report-wizard .report-action-bar { background: var(--surface); }
+.report-wizard .report-step-heading { padding-bottom: 1rem; border-bottom: 1px solid var(--border); }
+.report-wizard .report-description-fields .category-select {
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+}
 .report-wizard .report-confirmation { max-width: 42rem; }
 @media (min-width: 780px) {
   .report-review { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }

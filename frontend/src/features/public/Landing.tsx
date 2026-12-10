@@ -9,7 +9,6 @@ import {
   Map,
   MoreHorizontal,
   Plus,
-  ShieldCheck,
   Trash2,
   Users,
   Wrench,
@@ -28,10 +27,6 @@ export function Landing() {
     <main>
       <section className="hero">
         <div className="hero-copy">
-          <div className="eyebrow">
-            <span />
-            <ShieldCheck size={16} /> Participación ciudadana que transforma
-          </div>
           <h1>
             Tu ciudad mejora
             <br />
@@ -60,9 +55,7 @@ export function Landing() {
       </section>
       <section className="section" id="how">
         <div className="section-head">
-          <span>CÓMO FUNCIONA</span>
-          <h2>Mejorar tu ciudad es muy sencillo</h2>
-          <p>En cuatro pasos, tu reporte llega a las personas indicadas.</p>
+          <h2>Cómo funciona</h2>
         </div>
         <div className="steps">
           {[
@@ -86,11 +79,10 @@ export function Landing() {
               'Consulta resultados',
               'Sigue el progreso y recibe evidencia de la solución.',
             ],
-          ].map(([I, t, d], i) => {
+          ].map(([I, t, d]) => {
             const Icon = I as LucideIcon
             return (
               <div className="step-card" key={String(t)}>
-                <span>0{i + 1}</span>
                 <div>
                   <Icon />
                 </div>
@@ -103,8 +95,7 @@ export function Landing() {
       </section>
       <section className="section categories">
         <div className="section-head">
-          <span>REPORTA LO QUE IMPORTA</span>
-          <h2>Una ciudad mejor, problema por problema</h2>
+          <h2>Explora por categoría</h2>
         </div>
         <div className="category-grid">
           {[
@@ -150,9 +141,6 @@ export function Landing() {
       <section className="cta">
         <div>
           <h2>Tu reporte puede hacer la diferencia</h2>
-          <p>
-            Consulta cómo participar y explora los incidentes de tu municipio.
-          </p>
         </div>
         <Button variant="light" onClick={() => navigate(start)}>
           Crear mi primer reporte <ArrowRight size={17} />
@@ -160,10 +148,6 @@ export function Landing() {
       </section>
       <footer>
         <Logo />
-        <p>
-          Una plataforma de participación ciudadana para ciudades más
-          transparentes.
-        </p>
         <small>© UrbanGo</small>
       </footer>
     </main>
