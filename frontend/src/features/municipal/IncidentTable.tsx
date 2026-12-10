@@ -1,9 +1,10 @@
 ﻿import { useState, type FormEvent } from 'react'
-import { Link, Outlet, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { ArrowLeft, ChevronRight, MapPin } from 'lucide-react'
+import { Link, Outlet, useLocation, useMatch, useParams, useSearchParams } from 'react-router-dom'
 import { useMunicipalScope } from '../../app/access'
 import { paths } from '../../app/routes'
 import { useApiQuery } from '../../app/useApiQuery'
-import { Button, Empty, ErrorMessage, Modal, errorText } from '../../components/ui'
+import { Button, Empty, ErrorMessage, errorText } from '../../components/ui'
 import { ApiError } from '../../services/connectedAccount'
 import { addressLine, incidentStatuses, municipalIncidents, type IncidentSummary, type MunicipalDecision } from '../../services/incidents'
 import { categories } from '../../types/civic'
@@ -12,6 +13,8 @@ import { communityPriorityLabel } from '../../services/community'
 import { PriorityLabel } from './PriorityRanking'
 
 import { ResolutionPhoto } from '../incidents/OrderUi'
+import { CivicMap } from '../geospatial/Map'
+import type { GeoPosition } from '../../services/geospatial'
 
 const decisions: Record<MunicipalDecision, string> = {
   InReview: 'Iniciar revisión', Rejected: 'Rechazar', Cancelled: 'Cancelar atención', Resolved: 'Confirmar reparación y resolver',
@@ -25,6 +28,7 @@ function nextDate(day: string) {
 export function IncidentsAdmin() {
   const { id: municipality } = useMunicipalScope()
   const [search, update] = useSearchParams()
+  const review = useMatch(paths.incidents + '/:folio')
   const serialized = search.toString()
   const rawOffset = Number(search.get('offset'))
   const offset = Number.isInteger(rawOffset) && rawOffset >= 0 && rawOffset <= 100000 ? rawOffset : 0
@@ -52,10 +56,10 @@ export function IncidentsAdmin() {
     update(params)
   }
 
-  return <main className="admin-content">
+  if (review) return <Outlet />
+  return <main className="admin-content muni-list">
     <div className="admin-toolbar"><div><h2>Bandeja de incidentes</h2><p>Revisa reportes y asigna reparaciones.</p></div></div>
-    <section className="card incident-list-panel">
-      <form key={serialized} className="admin-filters civic-filters incident-filters" onSubmit={filter}>
+      <form key={serialized} className="card muni-filters civic-filters incident-filters" onSubmit={filter}>
         <label>Folio<input name="folio" defaultValue={search.get('folio') ?? ''} placeholder="Buscar por folio" maxLength={64} /></label>
         <label>Estado<select name="status" defaultValue={search.get('status') ?? ''}>
           <option value="">Todos los estados</option>
@@ -73,13 +77,15 @@ export function IncidentsAdmin() {
         <Button type="submit">Aplicar filtros</Button>
         {serialized && <Button variant="secondary" onClick={() => update({})}>Limpiar filtros</Button>}
       </form>
+    <section className="card incident-list-panel muni-table-card">
       <QueryContent query={query} loading="Cargando incidentes…">{(page) => <>
+        <div className="muni-table-summary"><strong>{page.items.length} incidentes en esta página</strong><Button variant="secondary" onClick={query.retry}>Actualizar</Button></div>
         {page.items.length === 0 ? <Empty>No hay incidentes con estos filtros.</Empty> : <div className="table-wrap"><table>
           <thead><tr><th scope="col">Problema / folio</th><th scope="col">Ubicación</th><th scope="col">Fecha</th><th scope="col">Categoría</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead>
           <tbody>{page.items.map((item) => <tr key={item.id}>
-            <td><strong>{item.report?.title ?? categories[item.categoryCode]}</strong><div className="folio-secondary">{item.report?.folio}</div></td><td>{addressLine(item.report?.address) || "Ubicación seleccionada en el mapa"}</td><td><IncidentDate value={item.createdAt} /></td>
+            <td><div className="muni-incident-cell"><span><MapPin size={17} /></span><div><strong>{item.report?.title ?? categories[item.categoryCode]}</strong><div className="folio-secondary">{item.report?.folio}</div></div></div></td><td>{addressLine(item.report?.address) || "Ubicación seleccionada en el mapa"}</td><td><IncidentDate value={item.createdAt} /></td>
             <td>{categories[item.categoryCode]}</td><td><StatusBadge status={item.status} /></td>
-            <td><Link to={{ pathname: paths.review(item.id), search: serialized }} aria-label={'Ver incidente ' + (item.report?.title ?? categories[item.categoryCode])}>{item.status === "Pending" ? "Revisar" : "Ver incidente"}</Link></td>
+            <td><Link className="muni-action-link" to={{ pathname: paths.review(item.id), search: serialized }} aria-label={'Ver incidente ' + (item.report?.title ?? categories[item.categoryCode])}>{item.status === "Pending" ? "Revisar" : "Ver incidente"} <ChevronRight size={15} /></Link></td>
           </tr>)}</tbody>
         </table></div>}
         <PageControls offset={offset} next={page.nextOffset} move={(next) => update((params) => {
@@ -90,23 +96,20 @@ export function IncidentsAdmin() {
         })} />
       </>}</QueryContent>
     </section>
-    <Outlet />
   </main>
 }
 
 export function ReviewIncident() {
-  const navigate = useNavigate()
   const { search } = useLocation()
   const { id: municipality } = useMunicipalScope()
   const { folio: id = '' } = useParams()
   const detail = useApiQuery(municipality + '/' + id, (signal) => municipalIncidents.detail(municipality, id, signal))
-  return <Modal title="Revisión de incidente" drawer onClose={() => navigate({ pathname: paths.incidents, search })}>
-    <div className="drawer-body">
+  return <main className="admin-content muni-detail">
+      <Link className="muni-action-link" to={{ pathname: paths.incidents, search }}><ArrowLeft size={16} /> Volver a problemas reportados</Link>
       <QueryContent query={detail} loading="Cargando incidente…">
         {(incident) => <ReviewContent incident={incident} refresh={detail.retry} />}
       </QueryContent>
-    </div>
-  </Modal>
+  </main>
 }
 
 function ReviewContent({ incident, refresh }: { incident: IncidentSummary; refresh: () => void }) {
@@ -116,14 +119,28 @@ function ReviewContent({ incident, refresh }: { incident: IncidentSummary; refre
   const reports = useApiQuery(id + ':' + reportOffset, (signal) => municipalIncidents.reports(municipality, id, reportOffset, signal))
   const history = useApiQuery(id + ':' + statusOffset, (signal) => municipalIncidents.history(municipality, id, statusOffset, signal))
   const priority = useApiQuery(id, (signal) => municipalIncidents.priority(municipality, id, signal))
+  const point: GeoPosition = [incident.longitude, incident.latitude]
   return <>
-    <h3>{incident.report?.title ?? categories[incident.categoryCode]}</h3>
-    <p className="folio-secondary">{incident.report?.folio} · {categories[incident.categoryCode]}</p>
-    <p><StatusBadge status={incident.status} /></p>
-    <p>{addressLine(incident.report?.address) || 'Ubicación seleccionada en el mapa'}</p>
-    <a className="btn secondary" href={`https://www.openstreetmap.org/?mlat=${incident.latitude}&mlon=${incident.longitude}#map=17/${incident.latitude}/${incident.longitude}`} target="_blank" rel="noopener noreferrer">Ver ubicación en el mapa</a>
-    <p>Creado el <IncidentDate value={incident.createdAt} /></p>
-    <section className="municipal-community-priority" aria-labelledby="municipal-priority-heading">
+    <header className="muni-detail-title"><div><StatusBadge status={incident.status} /> <small>{incident.report?.folio}</small>
+      <h2>{incident.report?.title ?? categories[incident.categoryCode]}</h2>
+      <p>{categories[incident.categoryCode]} · <IncidentDate value={incident.createdAt} /></p></div>
+      <a className="btn secondary" href={`https://www.openstreetmap.org/?mlat=${incident.latitude}&mlon=${incident.longitude}#map=17/${incident.latitude}/${incident.longitude}`} target="_blank" rel="noopener noreferrer">Ver ubicación en el mapa</a>
+    </header>
+    <div className="muni-detail-grid">
+    <div>
+    <section className="card muni-panel">
+      <h3>Reportes asociados</h3>
+      <QueryContent query={reports} loading="Cargando reportes…">{(page) => <>
+        {page.items.length === 0 && <Empty>No hay reportes asociados.</Empty>}
+        {page.items.map((report) => <details key={report.id} open={page.items[0]?.id === report.id}>
+          <summary>{report.title} <span className="folio-secondary">{report.folio}</span></summary>
+          <p>{report.description}</p><IncidentDate value={report.createdAt} />
+          <MunicipalPhotos municipality={municipality} incident={id} report={report.id} />
+        </details>)}
+        <PageControls offset={reportOffset} next={page.nextOffset} move={setReportOffset} />
+      </>}</QueryContent>
+    </section>
+    <section className="card muni-panel municipal-community-priority" aria-labelledby="municipal-priority-heading">
       <h3 id="municipal-priority-heading">Prioridad operativa sugerida</h3>
       <QueryContent query={priority} loading="Consultando prioridad actualizada…">{(page) => {
         const recommendation = page.items[0]
@@ -140,20 +157,14 @@ function ReviewContent({ incident, refresh }: { incident: IncidentSummary; refre
       }}</QueryContent>
       <Button variant="secondary" onClick={priority.retry}>Actualizar prioridad</Button>
     </section>
-    <section>
-      <h3>Reportes asociados</h3>
-      <QueryContent query={reports} loading="Cargando reportes…">{(page) => <>
-        {page.items.length === 0 && <Empty>No hay reportes asociados.</Empty>}
-        {page.items.map((report) => <details key={report.id} open={page.items[0]?.id === report.id}>
-          <summary>{report.title} <span className="folio-secondary">{report.folio}</span></summary>
-          <p>{report.description}</p><IncidentDate value={report.createdAt} />
-          <MunicipalPhotos municipality={municipality} incident={id} report={report.id} />
-        </details>)}
-        <PageControls offset={reportOffset} next={page.nextOffset} move={setReportOffset} />
-      </>}</QueryContent>
+    </div>
+    <aside>
+    <section className="card muni-panel muni-detail-map"><h3>Ubicación</h3>
+      <p>{addressLine(incident.report?.address) || 'Ubicación seleccionada en el mapa'}</p>
+      <CivicMap selected={point} focus={{ center: point, zoom: 16 }} label="Ubicación del incidente" />
     </section>
-    <IncidentActions incident={incident} refresh={refresh} />
-    <section>
+    <section className="card muni-panel"><IncidentActions incident={incident} refresh={refresh} /></section>
+    <section className="card muni-panel">
       <h3>Historial de estados</h3>
       <QueryContent query={history} loading="Cargando historial…">{(page) => <>
         {page.items.length ? <ol>{page.items.map((entry) => <li key={entry.id}>
@@ -163,6 +174,8 @@ function ReviewContent({ incident, refresh }: { incident: IncidentSummary; refre
         <PageControls offset={statusOffset} next={page.nextOffset} move={setStatusOffset} />
       </>}</QueryContent>
     </section>
+    </aside>
+    </div>
   </>
 }
 
