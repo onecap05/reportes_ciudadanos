@@ -1,6 +1,6 @@
 @layer base {
   :root {
-    font-family: 'Inter', sans-serif;
+    font-family: 'Inter Variable', Inter, sans-serif;
     color: #252a3b;
     background: #f7f8fc;
     font-synthesis: none;
@@ -36,6 +36,14 @@
     --shadow-color: rgba(22, 28, 50, 0.1);
     --shadow-soft: 0 8px 28px rgba(22, 28, 50, 0.07);
     --radius: 12px;
+    --radius-control: 10px;
+    --radius-panel: 16px;
+    --space-panel: clamp(1rem, 2.5vw, 2rem);
+    --brand-fill: #6459d8;
+    --brand-fill-hover: #5548c4;
+    --accent-text: #574bc8;
+    --brand-gradient: linear-gradient(120deg, var(--navy), var(--brand-fill));
+    --focus-ring: #756af6;
   }
   body {
     min-width: 320px;
@@ -46,7 +54,7 @@
   input,
   textarea,
   select {
-    transition: all 0.18s ease;
+    transition: color .18s ease, background-color .18s ease, border-color .18s ease, box-shadow .18s ease;
   }
   button {
     cursor: pointer;
@@ -84,6 +92,8 @@
   --accent-soft: #35315f;
   --accent-subtle: #262442;
   --accent-border: #5c5596;
+  --accent-text: #b7afff;
+  --focus-ring: #a9a1ff;
   --success: #36c9b5;
   --success-soft: #173b3a;
   --warning-soft: #41351f;
@@ -196,7 +206,7 @@ button {
 .btn {
   min-height: 42px;
   padding: 0 18px;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -207,12 +217,12 @@ button {
   white-space: nowrap;
 }
 .btn.primary {
-  background: var(--accent);
+  background: var(--brand-fill);
   color: white;
   box-shadow: 0 5px 15px color-mix(in srgb, var(--accent) 19%, transparent);
 }
 .btn.primary:hover {
-  background: var(--accent-hover);
+  background: var(--brand-fill-hover);
   transform: translateY(-1px);
 }
 .btn.secondary {
