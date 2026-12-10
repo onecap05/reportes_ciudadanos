@@ -12,9 +12,21 @@ import { confirmationError, credentialError, passwordError } from './passwordPol
 import { AccountField } from './AccountField'
 import { accountError, nameIssue } from './authFeedback'
 
-export function Profile({ worker = false }: { worker?: boolean }) {
+export function Profile({ worker = false, municipal = false }: { worker?: boolean; municipal?: boolean }) {
   const account = useAccount()
-  return account && <ProfileForm key={account.id} account={account} worker={worker} />
+  return account && <ProfileForm key={account.id} account={account} worker={worker} municipal={municipal} />
+}
+
+function MunicipalProfileSummary({ account }: { account: UserProfile }) {
+  const { label } = useMunicipalScope()
+  return <aside className="card muni-panel muni-account-summary">
+    <div className="muni-avatar" aria-hidden="true">{account.name[0]}{account.surname[0]}</div>
+    <h2>{account.name} {account.surname}</h2>
+    <p>Administrador municipal</p>
+    <p><Building2 size={17} /> {label}</p>
+    <p>{account.emailVerified ? 'Cuenta verificada' : 'Verificación pendiente'}</p>
+    <Link className="btn secondary" to={paths.municipalNotes}><Bell size={17} /> Notificaciones municipales</Link>
+  </aside>
 }
 
 function WorkerProfileSummary({ account }: { account: UserProfile }) {
@@ -34,7 +46,7 @@ function WorkerProfileSummary({ account }: { account: UserProfile }) {
   </aside>
 }
 
-function ProfileForm({ account, worker }: { account: UserProfile; worker: boolean }) {
+function ProfileForm({ account, worker, municipal }: { account: UserProfile; worker: boolean; municipal: boolean }) {
   const navigate = useNavigate()
   const [name, setName] = useState(account.name)
   const [surname, setSurname] = useState(account.surname)
@@ -91,7 +103,7 @@ function ProfileForm({ account, worker }: { account: UserProfile; worker: boolea
   }
 
   return (
-    <main className={worker ? 'worker-page profile-page worker-profile' : 'page-shell profile-page'}>
+    <main className={worker ? 'worker-page profile-page worker-profile' : municipal ? 'admin-content profile-page muni-account' : 'page-shell profile-page'}>
       <div className="auth-top">
         <h1>Mi cuenta UrbanGo</h1>
         <Button variant="secondary" disabled={busy} onClick={() => void perform('logout', async () => {
@@ -100,7 +112,7 @@ function ProfileForm({ account, worker }: { account: UserProfile; worker: boolea
         })}>{busy && feedbackArea === 'logout' ? 'Cerrando sesión…' : 'Cerrar sesión'}</Button>
       </div>
       {feedbackArea === 'logout' && <ErrorMessage error={error} />}
-      {!worker && <nav className="account-portals" aria-label="Accesos a tus portales">
+      {!worker && !municipal && <nav className="account-portals" aria-label="Accesos a tus portales">
         <h2>Tus portales</h2>
         <div className="account-portal-links">
           <Link className="btn secondary" to={paths.landing}><Home size={18} aria-hidden="true" /> Inicio</Link>
@@ -110,8 +122,9 @@ function ProfileForm({ account, worker }: { account: UserProfile; worker: boolea
           <Link className="btn secondary" to={paths.citizenNotes}><Bell size={18} aria-hidden="true" /> Notificaciones</Link>
         </div>
       </nav>}
-      <div className={worker ? 'worker-account-layout' : undefined}>
+      <div className={worker ? 'worker-account-layout' : municipal ? 'muni-detail-grid muni-account-grid' : undefined}>
       {worker && <WorkerProfileSummary account={account} />}
+      {municipal && <MunicipalProfileSummary account={account} />}
       <div className={worker ? 'worker-account-forms' : 'account-forms'}>
       <form className="card profile-form" noValidate onSubmit={(event) => {
         event.preventDefault()

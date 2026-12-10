@@ -135,7 +135,7 @@ export default function App() {
               <Route path=":id" element={<OrderReview />} />
             </Route>
             <Route path={paths.crews} element={<Staff />} />
-            <Route path={paths.municipalProfile} element={<Profile />} />
+            <Route path={paths.municipalProfile} element={<Profile municipal />} />
             <Route path={paths.staff} element={<Staff />} />
             <Route path={paths.municipalNotes} element={<MunicipalNotifications />} />
             <Route path={paths.settings} element={<Settings />} />

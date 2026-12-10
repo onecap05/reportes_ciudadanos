@@ -28,12 +28,14 @@ function MunicipalStaff({ id, enabled }: { id: string; enabled: boolean }) {
     })
   }
 
-  return <main className="admin-content system-admin-main">
+  return <main className="admin-content muni-staff">
     <div className="admin-toolbar"><h2>Personal y equipos de reparación</h2><Link className="btn secondary" to={paths.orders}>Consultar Órdenes</Link></div>
-    <section className="card system-admin-section"><h2>Prepara tu personal</h2><p>Una cuadrilla es un equipo de trabajadores que realiza reparaciones. Primero incorpora a las personas que lo integrarán.</p>{staff.state.status === 'success' && staff.state.data.some(member => member.role === 'worker' && !member.isSuspended) ? <a className="btn primary" href="#equipos">Organizar equipos</a> : <a className="btn primary" href="#incorporar-trabajador">Invitar al primer trabajador</a>}</section>
-    <div id="incorporar-trabajador"><PersonnelInvitations municipalities={[]} workerScope={id} workerEnabled={enabled} /></div>
-    <section className="card system-admin-section">
-      <div className="admin-toolbar"><h2>2. Trabajadores incorporados</h2><Button variant="secondary" onClick={staff.retry}>Actualizar trabajadores</Button></div>
+    <nav className="muni-section-nav" aria-label="Apartados de personal y equipos">
+      <a href="#trabajadores">Trabajadores</a><a href="#incorporar-trabajador">Invitaciones</a>
+      {staff.state.status === 'success' && <a href="#equipos">Cuadrillas</a>}
+    </nav>
+    <section id="trabajadores" className="card system-admin-section muni-panel">
+      <div className="admin-toolbar"><h2>Trabajadores incorporados</h2><Button variant="secondary" onClick={staff.retry}>Actualizar trabajadores</Button></div>
       {action.feedback}
       <QueryContent query={staff} loading="Cargando trabajadores…">{(allMembers) => { const members = allMembers.filter(member => member.role === 'worker'); return members.length
         ? <div className="table-wrap"><table>
@@ -52,6 +54,7 @@ function MunicipalStaff({ id, enabled }: { id: string; enabled: boolean }) {
           </tr>)}</tbody>
         </table></div> : <Empty>No hay trabajadores incorporados. Envía una invitación y espera a que la persona la acepte.</Empty>}}</QueryContent>
     </section>
+    <div id="incorporar-trabajador"><PersonnelInvitations municipalities={[]} workerScope={id} workerEnabled={enabled} /></div>
     {staff.state.status === "success" && <div id="equipos"><Crews municipality={id} staff={staff.state.data} refreshStaff={staff.retry} enabled={enabled} /></div>}
   </main>
 }

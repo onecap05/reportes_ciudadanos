@@ -124,11 +124,17 @@ function Planner({ municipality }: { municipality: string }) {
     .map((row) => [row.orderId, row])).values()).map((row) => ({ id: row.orderId, position: row.position }))
   const names = new Map(workers.map((row) => [row.userId, `${row.name} ${row.surname}`]))
 
-  return <main className="admin-content routing-page">
-    <header><h2>Planificación de rutas</h2><p>Selecciona una cuadrilla o trabajador, elige sus reparaciones y organiza el recorrido.</p><ScopeSelect /></header>
+  return <main className="admin-content routing-page muni-route-planner">
+    <header className="admin-toolbar"><div><h2>Planificador de recorridos</h2><p>Organiza las órdenes y publica itinerarios.</p><ScopeSelect /></div>
+      <a className="btn secondary" href="#itinerarios-municipales">Ver itinerarios guardados</a>
+    </header>
     <div className="routing-workspace">
-      <section className="card routing-card">
-        <h3>1. Elige quién hará el recorrido</h3>
+      <aside className="card routing-card muni-planner-panel">
+        <nav className="muni-section-nav" aria-label="Pasos del recorrido">
+          <a href="#responsable-recorrido">1. Responsable</a><a href="#configurar-recorrido">2. Configurar</a>
+          {preview && <a href="#resultado-recorrido">3. Resultado</a>}
+        </nav>
+        <h3 id="responsable-recorrido">Elige quién hará el recorrido</h3>
         <QueryContent query={staff} loading="Cargando trabajadores…">{() => workers.length ? (
           <label>Equipo o trabajador<select value={crewId ? `crew:${crewId}` : worker} disabled={saving} onChange={(event) => {
             const target = event.target.value; const team = teams.find(item => `crew:${item.id}` === target);
@@ -155,10 +161,8 @@ function Planner({ municipality }: { municipality: string }) {
           })}</ul>
           <PageControls offset={offset} next={data.nextOffset} move={setOffset} />
         </>}</QueryContent>}
-      </section>
-      <section className="card routing-card">
-        <form onSubmit={calculateSelection}>
-          <h3>2. Salida y criterio</h3>
+        <form id="configurar-recorrido" onSubmit={calculateSelection}>
+          <h3>Salida y criterio</h3>
           <div className="routing-editor">
             <p>Selecciona un punto en el mapa, usa tu ubicación o busca una dirección si el servicio está disponible.</p>
             <label>Punto a seleccionar en el mapa<select value={target} onChange={(event) => {
@@ -184,6 +188,8 @@ function Planner({ municipality }: { municipality: string }) {
         </form>
         <AddressPicker municipality={municipality} apply={(point) => setPoint(point, target)} />
         <CoordinatePicker key={target} apply={(point) => setPoint(point, target)} />
+      </aside>
+      <section className="card routing-card muni-planner-map" aria-label="Mapa y resultado del recorrido">
         <WorkRouteMap municipality={municipality} preview={preview} start={start} end={end} selected={selected}
           points={points} pick={(point) => { if (!saving && validRoutePoint(point)) setPoint(point, target) }} select={setSelected} />
         {stop ? <VisitDetails stop={stop} order={selectedOrder} worker={false} /> : selectedOrder && (
@@ -192,7 +198,7 @@ function Planner({ municipality }: { municipality: string }) {
         <ErrorMessage error={failure} />
         {failure && !preview && request && <Button variant="secondary" disabled={pending} onClick={() => void calculate(request)}>Reintentar cálculo</Button>}
         {preview && <>
-          <h3>3. Revisar y guardar el recorrido</h3>
+          <h3 id="resultado-recorrido">Revisar y guardar el recorrido</h3>
           <RouteSummary preview={preview} currentOrders={selection} selected={selected} select={setSelected}
             move={preview.status === 'complete' && !saving ? (index, by) => void calculate({
               start: preview.start, end: preview.end ?? undefined, criterion: preview.criterion,
@@ -204,8 +210,8 @@ function Planner({ municipality }: { municipality: string }) {
         </>}
       </section>
     </div>
-    <ItineraryLibrary municipality={municipality} selected={savedId} choose={setSavedId} updated={updated}
-      names={names} reuseStart={(point) => setPoint(point, 'start')} />
+    <div id="itinerarios-municipales"><ItineraryLibrary municipality={municipality} selected={savedId} choose={setSavedId} updated={updated}
+      names={names} reuseStart={(point) => setPoint(point, 'start')} /></div>
   </main>
 }
 
