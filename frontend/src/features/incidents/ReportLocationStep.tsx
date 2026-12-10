@@ -9,11 +9,11 @@ import { citizenError, territoryMessage } from './citizenFeedback'
 import './ReportLocationStep.css'
 
 const statusMessage: Record<ReportLocationCheck['addressStatus'], string> = {
-  suggested: 'Revisa la dirección sugerida y corrige los datos que hagan falta.',
-  no_address: 'El proveedor no encontró una dirección. Puedes escribirla manualmente.',
-  not_configured: 'Puedes escribir la dirección en los campos de abajo.',
-  unavailable: 'No se pudo consultar la dirección. Puedes reintentar o escribirla manualmente.',
-  busy: 'El servicio de direcciones está ocupado. Puedes reintentar o escribir la dirección.',
+  suggested: 'Dirección aproximada encontrada. Puedes corregirla antes de continuar',
+  no_address: 'No pudimos obtener la dirección automáticamente. Puedes completarla manualmente',
+  not_configured: 'No pudimos obtener la dirección automáticamente. Puedes completarla manualmente',
+  unavailable: 'No pudimos obtener la dirección automáticamente. Puedes completarla manualmente',
+  busy: 'No pudimos obtener la dirección automáticamente. Puedes completarla manualmente',
 }
 
 function positionOf(point?: Point): GeoPosition | undefined {
@@ -98,12 +98,12 @@ export function ReportLocationStep({ selection, select, loading, result, failure
       </p>
       <ErrorMessage error={failure !== undefined
         ? citizenError(failure, 'No se pudo validar la cobertura de la ubicación. Reintenta la consulta.') : fieldError} />
-      {loading && <p role="status">Validando la ubicación y consultando la dirección…</p>}
+      {loading && <p role="status">Buscando dirección de la ubicación seleccionada...</p>}
       {result && <p role="status">{statusMessage[result.addressStatus]}</p>}
       {((failure !== undefined && !territoryMessage(failure)) || result?.addressStatus === 'unavailable' || result?.addressStatus === 'busy') &&
         <Button variant="secondary" onClick={retry}>Reintentar consulta</Button>}
     </div>
     {result?.addressStatus === 'suggested' && <small>Dirección aproximada con datos de <a
-      href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>.</small>}
+      href="https://www.geoapify.com/" target="_blank" rel="noreferrer">Geoapify</a>.</small>}
   </section>
 }

@@ -24,7 +24,7 @@ internal static class ReportEndpoints
         [property: JsonNumberHandling(JsonNumberHandling.Strict)] double? Longitude);
 
     private static async Task<IResult> LocateAsync(HttpContext context, ITerritoryValidator territory,
-        NominatimReverseGeocoder geocoder, CancellationToken cancellationToken)
+        GeoapifyAutocomplete geocoder, CancellationToken cancellationToken)
     {
         if (!context.Request.HasJsonContentType())
             return Results.Problem(statusCode: 415, title: "Envía la ubicación como application/json.");
@@ -40,7 +40,7 @@ internal static class ReportEndpoints
         var longitude = input.Longitude!.Value;
         var validation = await territory.ValidateAsync(latitude, longitude, cancellationToken);
         if (!validation.IsAccepted) return TerritorialProblem(validation);
-        var suggestion = await geocoder.FindAsync(latitude, longitude, cancellationToken);
+        var suggestion = await geocoder.ReverseAsync(latitude, longitude, cancellationToken);
         return Results.Ok(new { validation.MunicipalityId, addressStatus = suggestion.Status, suggestion.Address });
     }
 
