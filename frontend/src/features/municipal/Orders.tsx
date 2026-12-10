@@ -23,8 +23,8 @@ export function Orders() {
   const query = useApiQuery(`${municipality}:${status ?? ''}:${offset}`,
     (signal) => municipalIncidents.orders(municipality, offset, status, signal))
 
-  const staff = useApiQuery(municipality, signal => municipalIncidents.staff(municipality, signal))
-  const teams = useApiQuery(municipality, signal => municipalIncidents.crews(municipality, signal))
+  const staff = useApiQuery(review ? '' : municipality, signal => municipalIncidents.staff(municipality, signal))
+  const teams = useApiQuery(review ? '' : municipality, signal => municipalIncidents.crews(municipality, signal))
   const overview = useApiQuery(review ? '' : municipality, signal => municipalIncidents.overview(municipality, signal))
   if (review) return <Outlet />
   return <main className="admin-content muni-list muni-orders">
@@ -86,13 +86,18 @@ export function OrderReview() {
           <h2>{incident.report?.title ?? categories[incident.categoryCode]}</h2><p>{addressLine(problem?.address ?? incident.report?.address) || 'Ubicación seleccionada en el mapa'}</p></div>
           <Link className="btn secondary" to={paths.review(incident.id)}>Ver incidente y fotografías</Link>
         </header>
-        <div className="muni-detail-grid"><div>
+        <div className="muni-detail-grid muni-order-detail-grid"><div>
+          {problem?.description && <section className="card muni-panel muni-order-description">
+            <h3>Información de la reparación</h3>
+            <p>{problem.description}</p>
+          </section>}
           <ResolutionPhoto order={order} load={signal => municipalIncidents.resolutionPhoto(municipality, id, signal)} />
           <section className="card muni-panel"><ActivityList scope={key + ':' + order.revision} load={(offset, signal) =>
             municipalIncidents.activity(municipality, id, offset, signal)} /></section>
-        </div><aside><section className="card muni-panel"><h3>Estado de la reparación</h3>
+        </div><aside><section className="card muni-panel muni-order-status"><h3>Estado de la reparación</h3>
           <OrderFacts order={order} />
           <progress max={100} value={order.progress} aria-label="Avance de la reparación" />
+          <CurrentAssignee municipality={municipality} order={order} />
           {latestObservation && <p>{latestObservation}</p>}
           <p>Incidente: <StatusBadge status={incident.status} /></p>
           {(order.status === 'Assigned' || order.status === 'InProgress') && <Reassignment municipality={municipality} order={order} refresh={query.retry} />}
@@ -118,13 +123,37 @@ function Reassignment({ municipality, order, refresh }: { municipality: string; 
       ...(target.startsWith('crew:') ? { crewId: target.slice(5) } : { workerId: target }) }); refresh(); setTarget(''); setReason('') }
     catch (failure) { setError(errorText(failure)) } finally { setBusy(false) }
   }
-  return <details><summary>Cambiar quién atiende la reparación</summary>
+  const selectedWorker = targets.state.status === 'success'
+    ? targets.state.data.workers.find(worker => worker.userId === target) : undefined
+  return <details className="muni-reassignment"><summary>Cambiar responsable</summary>
     <p>Selecciona el nuevo equipo o trabajador e indica el motivo. El avance anterior no se borra.</p>
     <QueryContent query={targets} loading="Cargando personal…">{({ workers, crews }) => <label>Nuevo responsable<select value={target} onChange={event => setTarget(event.target.value)}>
       <option value="">Elige una opción</option>{crews.map(crew => <option key={crew.id} value={'crew:' + crew.id}>{crew.name} (cuadrilla)</option>)}
       {workers.map(worker => <option key={worker.userId} value={worker.userId}>{worker.name} {worker.surname}</option>)}
     </select></label>}</QueryContent>
+    {selectedWorker && <small className="muni-selected-contact">{selectedWorker.email}</small>}
     <label>Motivo del cambio<textarea value={reason} maxLength={1000} onChange={event => setReason(event.target.value)} /></label>
-    <Button disabled={busy || !target || !reason.trim()} onClick={() => void save()}>Confirmar reasignación</Button><ErrorMessage error={error}/>
+    <Button disabled={busy || !target || !reason.trim()} onClick={() => void save()}>Confirmar reasignación</Button>
+    <ErrorMessage error={error}/>
   </details>
+}
+
+function CurrentAssignee({ municipality, order }: { municipality: string; order: WorkOrder }) {
+  const query = useApiQuery(`${municipality}:${order.workerId}:${order.crewId ?? ''}`, async signal => {
+    const [staff, crews] = await Promise.all([
+      municipalIncidents.staff(municipality, signal),
+      municipalIncidents.crews(municipality, signal),
+    ])
+    return {
+      worker: staff.find(member => member.userId === order.workerId),
+      crew: order.crewId ? crews.find(team => team.id === order.crewId) : undefined,
+    }
+  })
+  return <QueryContent query={query} loading="Consultando responsable actual…">{({ worker, crew }) =>
+    <div className="muni-current-assignee">
+      <strong>Responsable actual</strong>
+      <p>{crew ? `${crew.name} (cuadrilla)` : worker ? `${worker.name} ${worker.surname}` : 'Responsable no disponible'}</p>
+      {worker?.email && <small className="muni-selected-contact">{worker.email}</small>}
+    </div>
+  }</QueryContent>
 }
