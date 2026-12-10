@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { Clock3, MapPin, Route } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { Feature, LineString } from 'geojson'
 import { paths } from '../../app/routes'
@@ -70,19 +71,28 @@ export function VisitDetails({ stop, order, worker, orderPath }: {
   </div>
 }
 
-export function RouteSummary({ preview, currentOrders, selected, select, move }: {
+export function WorkerRouteMetrics({ preview }: { preview: Preview }) {
+  return <dl className="worker-route-metrics">
+    <div><Route size={19} /><dt>Recorrido total</dt><dd>{distance(preview.totalDistanceMeters)}</dd></div>
+    <div><Clock3 size={19} /><dt>Desplazamiento estimado</dt><dd>{duration(preview.travelDurationSeconds)}</dd></div>
+    <div><MapPin size={19} /><dt>Paradas</dt><dd>{preview.stops.length}</dd></div>
+  </dl>
+}
+
+export function RouteSummary({ preview, currentOrders, selected, select, move, worker = false }: {
   preview: Preview; currentOrders?: CurrentOrder[]; selected?: string
   select: (id: string) => void; move?: (index: number, by: -1 | 1) => void
+  worker?: boolean
 }) {
   const status = new Map(currentOrders?.map((order) => [order.orderId, order]))
   return <section className="routing-summary" aria-labelledby="routing-summary-title">
-    <div className="routing-section-heading"><h2 id="routing-summary-title">Resumen del recorrido</h2>
+    <div className="routing-section-heading"><h2 id="routing-summary-title">{worker ? 'Paradas del itinerario' : 'Resumen del recorrido'}</h2>
       <IncidentDate value={preview.calculatedAt} /></div>
-    <dl className="routing-metrics">
+    {!worker && <dl className="routing-metrics">
       <div><dt>Paradas</dt><dd>{preview.stops.length}</dd></div>
       <div><dt>Distancia</dt><dd>{distance(preview.totalDistanceMeters)}</dd></div>
       <div><dt>Desplazamiento estimado</dt><dd>{duration(preview.travelDurationSeconds)}</dd></div>
-    </dl>
+    </dl>}
     <p>{preview.fixedOrder ? 'Orden manual' : preview.criterion === 'efficient' ? 'Ruta eficiente' : 'Ruta prioritaria'} · Duración del trabajo sin estimar</p>
     {preview.warnings.length > 0 && <details className="routing-notice"><summary>Consideraciones del recorrido</summary><ul>{preview.warnings.map((message) => <li key={message}>{message}</li>)}</ul></details>}
     {preview.excludedOrders.length > 0 && <div className="routing-notice">

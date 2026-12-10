@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Camera, Cloud, CloudOff, Download, RefreshCw, Send, Wrench } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useMunicipalScope } from '../../app/access'
 import { paths } from '../../app/routes'
@@ -97,10 +98,35 @@ export function WorkCopyTools({ queue = false }: { queue?: boolean }) {
     local: 'Abre un trabajo descargado y registra avances o la foto de reparación. No se enviarán hasta sincronizar.',
     prepared: 'Ya tienes una copia. Puedes abrirla ahora o seguir trabajando en línea.',
   }[step]
-  return <>
+  const syncButton = (!localOwner || canSync) && <Button icon={Send} variant={step === 'sync' ? 'primary' : 'secondary'}
+    disabled={Boolean(busy) || !canSync || !ready || Boolean(meta?.revoked)} onClick={() => void perform('Enviando cambios y fotografías…', async (signal) => {
+      const result = await syncWorkerOrders(target, signal)
+      return `${result.synced} actividades confirmadas por el servidor. ${result.remaining} cambios siguen pendientes o requieren revisión.`
+        + (result.routesNeedRefresh ? ' No se pudo comprobar la vigencia de los itinerarios.' : '')
+    })}>Enviar cambios y fotos al municipio</Button>
+  return <div className={queue ? 'worker-sync' : undefined}>
+    {queue && <>
+      <section className="worker-sync-status" data-tone={busy ? 'busy' : pending.length || meta?.revoked || !meta ? 'pending' : 'ready'}>
+        <span className="worker-sync-icon">{busy ? <RefreshCw /> : pending.length || !connected ? <CloudOff /> : <Cloud />}</span>
+        <div><h2>{busy || (pending.length ? `${pending.length} cambios por enviar` : 'Sin cambios pendientes de envío')}</h2>
+          <p role="status">{localOwner ? 'Copia del dispositivo' : connected ? 'Red disponible' : 'Sin conexión'}{meta?.syncedAt && <> · Último envío: <IncidentDate value={new Date(meta.syncedAt).toISOString()} /></>}</p>
+        </div>{syncButton}
+      </section>
+      <ol className="worker-sync-flow">
+        <li><Download size={18} /><div><strong>Guardar</strong><small>{meta ? 'Copia guardada' : 'Descarga tus órdenes'}</small></div></li>
+        <li><Wrench size={18} /><div><strong>Trabajar</strong><small>Registra avances y fotos</small></div></li>
+        <li><Send size={18} /><div><strong>Enviar</strong><small>Sincroniza al conectarte</small></div></li>
+      </ol>
+      <div className="worker-kpis worker-sync-kpis">
+        <article><span><Download /></span><div><small>Trabajos guardados</small><b>{snapshot?.data?.orders.length ?? 0}</b></div></article>
+        <article><span><RefreshCw /></span><div><small>Cambios pendientes</small><b>{pending.length}</b></div></article>
+        <article><span><Camera /></span><div><small>Fotos por enviar</small><b>{pendingPhotos}</b></div></article>
+      </div>
+    </>}
+    <div className={queue ? 'worker-sync-grid' : undefined}>
     <section className="card worker-copy offline-guide" aria-label="Trabajos sin conexión">
       <div className="worker-guide-heading"><div><h2>Trabajar sin internet</h2><p role="status">{localOwner ? 'Modo sin conexión · copia del dispositivo' : connected ? 'Red disponible · consulta en línea' : 'Sin conexión a la red'}</p></div></div>
-      <ol className="offline-steps"><li><strong>1. Guardar</strong><span>{meta ? 'Copia guardada' : 'Descarga tus trabajos antes de salir'}</span></li><li><strong>2. Trabajar</strong><span>Registra avances y foto en la copia local</span></li><li><strong>3. Enviar</strong><span>{pending.length ? `${pending.length} cambios por enviar` : 'Sin cambios pendientes'}</span></li></ol>
+      {!queue && <ol className="offline-steps"><li><strong>1. Guardar</strong><span>{meta ? 'Copia guardada' : 'Descarga tus trabajos antes de salir'}</span></li><li><strong>2. Trabajar</strong><span>Registra avances y foto en la copia local</span></li><li><strong>3. Enviar</strong><span>{pending.length ? `${pending.length} cambios por enviar` : 'Sin cambios pendientes'}</span></li></ol>}
       <div className="offline-next"><strong>Siguiente paso</strong><p role="status">{next}</p></div>
       {meta && <p>Última descarga: <IncidentDate value={new Date(meta.downloadedAt).toISOString()} /> · {snapshot?.data?.orders.length ?? 0} trabajos guardados{meta.syncedAt && <> · Último envío: <IncidentDate value={new Date(meta.syncedAt).toISOString()} /></>}</p>}
       {!localOwner && meta && !offlineShell && <p role="status">La copia está guardada, pero el navegador todavía no confirma que pueda abrir la aplicación sin internet. Recarga con conexión antes de salir a campo. No borres los datos del sitio.</p>}
@@ -115,11 +141,7 @@ export function WorkCopyTools({ queue = false }: { queue?: boolean }) {
         {!localOwner && meta && !meta.revoked && <Link className={step === 'prepared' ? 'btn primary' : 'btn secondary'} to={paths.worker + '?copia=1'}>Abrir trabajos descargados</Link>}
         {localOwner && !queue && <Link className="btn secondary" to={workPath(paths.workerChanges)}>Ver cambios y fotos pendientes</Link>}
         {!queue && !localOwner && <Link className="btn secondary" to={paths.workerChanges}>Ver cambios y fotos pendientes</Link>}
-        {(!localOwner || canSync) && <Button variant={step === 'sync' ? 'primary' : 'secondary'} disabled={Boolean(busy) || !canSync || !ready || Boolean(meta?.revoked)} onClick={() => void perform('Enviando cambios y fotografías…', async (signal) => {
-          const result = await syncWorkerOrders(target, signal)
-          return `${result.synced} actividades confirmadas por el servidor. ${result.remaining} cambios siguen pendientes o requieren revisión.`
-            + (result.routesNeedRefresh ? ' No se pudo comprobar la vigencia de los itinerarios.' : '')
-        })}>Enviar cambios y fotos al municipio</Button>}
+        {!queue && syncButton}
       </div>
       {localOwner && connected && !canSync && <p>Usa «Comprobar sesión y conexión» para recuperar tu sesión antes de enviar.</p>}
       {queue && meta && <details><summary>Administrar almacenamiento de este dispositivo</summary><p>Eliminar la copia también descarta los cambios locales sin enviar.</p><Button variant="secondary" disabled={Boolean(busy)} onClick={removeCopy}>Eliminar copia local</Button></details>}
@@ -140,14 +162,15 @@ export function WorkCopyTools({ queue = false }: { queue?: boolean }) {
         </div>
       </li>)}</ul> : <Empty>{snapshot ? 'No hay cambios guardados en este dispositivo.' : 'Abriendo cambios guardados…'}</Empty>}
     </section>}
-  </>
+    </div>
+  </div>
 }
 
 export function WorkerChanges() {
   const { label } = useMunicipalScope()
   const workPath = useWorkPath()
-  return <main>
-    <div className="worker-greeting"><Link to={workPath(paths.worker)}>Volver a mis trabajos</Link>
+  return <main className="worker-page">
+    <div className="worker-sync-heading"><Link className="worker-back" to={workPath(paths.worker)}>Volver a mis trabajos</Link>
       <h1>Cambios pendientes</h1><p>{label}</p></div>
     <WorkCopyTools queue />
   </main>
