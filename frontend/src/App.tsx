@@ -7,7 +7,8 @@ import { Empty } from './components/ui'
 import { restoreSession, useAccount, useSessionStatus } from './services/connectedAccount'
 import { startReportRetries } from './services/syncReportDraft'
 import { PublicLayout } from './layouts/PublicLayout'
-import { MunicipalLayout, WorkerLayout } from './layouts/PortalLayouts'
+import { MunicipalLayout } from './layouts/PortalLayouts'
+import { WorkerLayout } from './layouts/WorkerLayout'
 import { Auth } from './features/auth/Auth'
 import { Profile } from './features/auth/Profile'
 import { ConnectedExploreMap } from './features/geospatial/ConnectedExploreMap'
@@ -58,7 +59,7 @@ function workerRoutes(offline = false) {
       <Route path="/cuadrilla/ordenes/:id" element={<WorkerOrder />} />
       {!offline && <>
         <Route path={paths.workerNotes} element={<WorkerNotifications />} />
-        <Route path={paths.workerProfile} element={<Profile />} />
+        <Route path={paths.workerProfile} element={<Profile worker />} />
       </>}
     </Route>
   </Route>

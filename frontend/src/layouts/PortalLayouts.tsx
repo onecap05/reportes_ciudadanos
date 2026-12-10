@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, BarChart3, Building2, ClipboardCheck, Clock3, Layers3, LogOut, Map, Menu, User, Users } from 'lucide-react'
+import { AlertTriangle, BarChart3, Building2, ClipboardCheck, Layers3, LogOut, Map, Menu, User, Users } from 'lucide-react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useMunicipalScope } from '../app/access'
 import { paths } from '../app/routes'
@@ -91,29 +91,4 @@ export function ScopeSelect() {
   return <><select aria-label="Municipio asignado" value={id} onChange={(event) => select(event.target.value)}>
     {options.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
   </select>{availability && availability !== 'unknown' && <small>{availability === 'active' ? 'Activo' : availability === 'inactive' ? 'Inactivo' : 'Sin cobertura'}</small>}</>
-}
-
-export function WorkerLayout({ local = false }: { local?: boolean }) {
-  const { id } = useMunicipalScope()
-  const { search } = useLocation()
-  const offlineSearch = local && new URLSearchParams(search).get('copia') === '1' ? '?copia=1' : ''
-  return (
-    <div className="worker-app">
-      <header>
-        <Logo />
-        <ThemeButton />
-        {!local && <NotificationBell to={paths.workerNotes} municipalityId={id} label="Notificaciones de cuadrillas" />}
-        {!local && <PortalSwitch />}
-      </header>
-
-      <Outlet />
-      <nav className="worker-nav" aria-label="Portal de cuadrillas">
-        <NavLink to={paths.worker + offlineSearch} end><ClipboardCheck /><span>Mis trabajos</span></NavLink>
-        <NavLink to={paths.workerRoutes + offlineSearch}><Map /><span>Mi ruta</span></NavLink>
-        <NavLink to={paths.history + offlineSearch}><Clock3 /><span>Historial</span></NavLink>
-        <NavLink to={paths.workerChanges + offlineSearch}><ClipboardCheck /><span>Cambios pendientes</span></NavLink>
-        {!local && <NavLink to={paths.workerProfile}><User /><span>Mi cuenta</span></NavLink>}
-      </nav>
-    </div>
-  )
 }

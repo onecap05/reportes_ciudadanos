@@ -1,7 +1,10 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { paths } from '../../app/routes'
-import { BarChart3, Bell, HardHat, Home, User } from 'lucide-react'
+import { BarChart3, Bell, Building2, HardHat, Home, User, Users } from 'lucide-react'
+import { useMunicipalScope } from '../../app/access'
+import { useApiQuery } from '../../app/useApiQuery'
+import { workerIncidents } from '../../services/incidents'
 import { Button, ErrorMessage } from '../../components/ui'
 import { authed, clearSession, logout, updateAccount, useAccount, type Profile as UserProfile } from '../../services/connectedAccount'
 import { NewPasswordFields, PasswordField } from './PasswordField'
@@ -9,12 +12,29 @@ import { confirmationError, credentialError, passwordError } from './passwordPol
 import { AccountField } from './AccountField'
 import { accountError, nameIssue } from './authFeedback'
 
-export function Profile() {
+export function Profile({ worker = false }: { worker?: boolean }) {
   const account = useAccount()
-  return account && <ProfileForm key={account.id} account={account} />
+  return account && <ProfileForm key={account.id} account={account} worker={worker} />
 }
 
-function ProfileForm({ account }: { account: UserProfile }) {
+function WorkerProfileSummary({ account }: { account: UserProfile }) {
+  const scope = useMunicipalScope()
+  const teams = useApiQuery(scope.id, signal => workerIncidents.crews(scope.id, signal))
+  return <aside className="card worker-account-summary">
+    <div className="worker-account-avatar" aria-hidden="true">{account.name[0]}{account.surname[0]}</div>
+    <h2>{account.name} {account.surname}</h2>
+    <p>Trabajador municipal · {account.emailVerified ? 'Cuenta verificada' : 'Verificación pendiente'}</p>
+    <dl>
+      <div><dt><Building2 size={17} /> Municipio asignado</dt><dd>{scope.label}</dd></div>
+      <div><dt><Users size={17} /> Cuadrilla</dt><dd>{teams.state.status === 'success'
+        ? teams.state.data.map(team => team.name).join(', ') || 'Sin cuadrilla asignada'
+        : teams.state.status === 'error' ? 'No disponible' : 'Consultando…'}</dd></div>
+    </dl>
+    <Link className="btn secondary" to={paths.workerNotes}><Bell size={17} /> Notificaciones</Link>
+  </aside>
+}
+
+function ProfileForm({ account, worker }: { account: UserProfile; worker: boolean }) {
   const navigate = useNavigate()
   const [name, setName] = useState(account.name)
   const [surname, setSurname] = useState(account.surname)
@@ -71,7 +91,7 @@ function ProfileForm({ account }: { account: UserProfile }) {
   }
 
   return (
-    <main className="page-shell profile-page">
+    <main className={worker ? 'worker-page profile-page worker-profile' : 'page-shell profile-page'}>
       <div className="auth-top">
         <h1>Mi cuenta UrbanGo</h1>
         <Button variant="secondary" disabled={busy} onClick={() => void perform('logout', async () => {
@@ -80,7 +100,7 @@ function ProfileForm({ account }: { account: UserProfile }) {
         })}>{busy && feedbackArea === 'logout' ? 'Cerrando sesión…' : 'Cerrar sesión'}</Button>
       </div>
       {feedbackArea === 'logout' && <ErrorMessage error={error} />}
-      <nav className="account-portals" aria-label="Accesos a tus portales">
+      {!worker && <nav className="account-portals" aria-label="Accesos a tus portales">
         <h2>Tus portales</h2>
         <div className="account-portal-links">
           <Link className="btn secondary" to={paths.landing}><Home size={18} aria-hidden="true" /> Inicio</Link>
@@ -89,7 +109,10 @@ function ProfileForm({ account }: { account: UserProfile }) {
           <Link className="btn secondary" to={paths.citizen}><User size={18} aria-hidden="true" /> Portal ciudadano</Link>
           <Link className="btn secondary" to={paths.citizenNotes}><Bell size={18} aria-hidden="true" /> Notificaciones</Link>
         </div>
-      </nav>
+      </nav>}
+      <div className={worker ? 'worker-account-layout' : undefined}>
+      {worker && <WorkerProfileSummary account={account} />}
+      <div className={worker ? 'worker-account-forms' : 'account-forms'}>
       <form className="card profile-form" noValidate onSubmit={(event) => {
         event.preventDefault()
         if (inFlight.current) return
@@ -138,6 +161,8 @@ function ProfileForm({ account }: { account: UserProfile }) {
         {feedbackArea === 'password' && <ErrorMessage error={error} />}
         <Button type="submit" disabled={busy}>{busy && feedbackArea === 'password' ? 'Actualizando contraseña…' : 'Cambiar contraseña'}</Button>
       </form>
+      </div>
+      </div>
     </main>
   )
 }
