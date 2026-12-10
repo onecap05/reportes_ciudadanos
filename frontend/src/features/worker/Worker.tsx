@@ -77,13 +77,13 @@ function LiveWorkerHome({ history }: { history: boolean }) {
             ? rows.map(team => <p key={team.id}>{team.name} · {team.memberCount} integrantes{team.leaderId === user?.id ? ' · Eres responsable' : ''}</p>)
             : <p>Sin cuadrilla asignada. Puedes atender órdenes individuales.</p>}</QueryContent>
         </div></div>
+        <Link className="worker-welcome-link" to={paths.workerRoutes}>Consultar recorrido</Link>
       </div>
       <div className="worker-next-work">
         <small>{nextStop ? 'PRÓXIMO TRABAJO' : 'TRABAJOS ASIGNADOS'}</small>
         <strong>{featuredDetails?.incident.report?.title ?? (nextStop ? `Parada ${nextStop.sequence}` : featuredId ? 'Orden de trabajo' : 'Consulta tu itinerario')}</strong>
         {featuredDetails && <p>{featuredDetails.incident.report?.folio && <>{featuredDetails.incident.report.folio} · </>}{featuredDetails.order.progress} % de avance</p>}
         {featuredId && <Link className="btn primary" to={paths.job(featuredId)}>{nextStop ? 'Abrir próximo trabajo' : 'Abrir primer trabajo'} <ArrowRight size={16} /></Link>}
-        <Link className="worker-welcome-link" to={paths.workerRoutes}>Consultar recorrido</Link>
       </div>
     </section>}
     <QueryContent query={counts} loading="Cargando resumen de trabajos…">
@@ -360,8 +360,10 @@ function WorkCard({ municipality, order, history, position }: { municipality: st
     <div className="worker-job-info">
       <header><OrderBadge status={order.status} /><small>{info?.incident.report?.folio}</small></header>
       <h3>{title}</h3>
-      {info && <p><MapPin size={15} /> {addressLine(info.problem?.address ?? info.incident.report?.address) || 'Ubicación seleccionada en el mapa'}</p>}
-      <p><Clock3 size={15} /> <IncidentDate value={order.finishedAt ?? order.assignedAt} /></p>
+      <div className="worker-job-meta">
+        {info && <p><MapPin size={15} /> {addressLine(info.problem?.address ?? info.incident.report?.address) || 'Ubicación seleccionada en el mapa'}</p>}
+        <p><Clock3 size={15} /> <IncidentDate value={order.finishedAt ?? order.assignedAt} /></p>
+      </div>
     </div>
     <div className="worker-job-progress">
       <div><span>Avance</span><strong>{order.progress} %</strong></div>

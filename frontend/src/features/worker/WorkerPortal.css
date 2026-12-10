@@ -115,7 +115,7 @@
 .worker-crew-inline p, .worker-next-work p { font-size: .84rem; color: #d2d8e8; }
 .worker-next-work { display: grid; gap: 6px; padding: 16px 18px; border: 1px solid #ffffff24; border-radius: 13px; background: #ffffff12; }
 .worker-next-work small { color: #dcd9ff; letter-spacing: .075em; }
-.worker-welcome-link { justify-self: start; color: #e0dcff; text-decoration: underline; text-underline-offset: 3px; font-size: .83rem; }
+.worker-welcome-link { display: inline-block; margin-top: .5rem; color: #e0dcff; text-decoration: underline; text-underline-offset: 3px; font-size: .83rem; }
 .worker-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 12px; margin: 15px 0 26px; }
 .worker-kpis article { display: flex; align-items: center; gap: 12px; padding: 15px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
 .worker-kpis article > span, .worker-job-index, .worker-history-hero > svg { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 10px; background: var(--accent-subtle); color: var(--accent-text); }
@@ -136,6 +136,7 @@
 .worker-job-info header, .worker-job-progress > div { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; }
 .worker-job-info h3 { margin: 8px 0 5px; overflow-wrap: anywhere; }
 .worker-job-info p { display: flex; align-items: start; gap: 5px; margin-top: 3px; }
+.worker-job-meta { display: flex; align-items: start; flex-wrap: wrap; column-gap: 14px; }
 .worker-job-progress { display: grid; gap: 8px; border-inline-start: 1px solid var(--border); padding-inline-start: 16px; }
 .worker-job-progress > div { justify-content: space-between; color: var(--muted); font-size: .83rem; }
 .worker-job-progress progress { width: 100%; height: 7px; appearance: none; border: 0; border-radius: 8px; background: var(--soft); overflow: hidden; }
@@ -169,14 +170,29 @@
 .worker-shell .incident-workflow-controls .guided-next { border: 1px dashed var(--accent-border); background: var(--accent-subtle); }
 .worker-shell .incident-workflow-controls input[type=file] { max-width: 100%; }
 .worker-route-layout { grid-template-columns: minmax(0, 1fr) minmax(255px, 365px); }
+.worker-route-toolbar, .worker-route-chooser { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px 12px; }
+.worker-route-chooser select { padding: 0 8px; min-height: 42px; max-width: 100%; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); }
 .worker-route-metrics { display: flex; flex-wrap: wrap; gap: 14px 28px; padding: 14px 17px; margin: 12px 0 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
 .worker-route-metrics > div { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 8px; }
 .worker-route-metrics svg { grid-row: span 2; color: var(--accent-text); }
 .worker-route-metrics dt { color: var(--muted); font-size: .8rem; }
 .worker-route-metrics dd { margin: 0; font-weight: 750; }
-.worker-route-map { padding: 12px; }
-.worker-route-map .routing-map { height: clamp(330px, 58vh, 570px); }
+.worker-route-map { padding: 12px; position: relative; }
+.worker-route-map .routing-map { height: clamp(330px, 58vh, 570px); margin-top: 0; }
 .worker-route-map .routing-map .geographic-map { height: 100%; }
+.worker-route-current {
+  position: absolute;
+  inset: auto 22px 56px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+  z-index: 3;
+}
+.worker-route-current > p { font-size: .83rem; color: var(--muted); }
+.worker-route-current .routing-selected { margin: 4px 0 0; padding: 0; border: 0; background: transparent; }
+.worker-route-current .routing-selected .button-row { margin: 6px 0 0; gap: 6px; flex-wrap: wrap; }
 .worker-route-stops .routing-visits li { background: var(--surface); }
 .worker-route-stops .routing-visits li.active { border-color: var(--accent); background: var(--accent-subtle); }
 .worker-sync-heading { display: grid; gap: .35rem; margin-bottom: 1rem; }
@@ -217,6 +233,7 @@
 }
 @media (max-width: 850px) {
   .worker-order-layout, .worker-route-layout { grid-template-columns: minmax(0, 1fr); }
+  .worker-route-current { position: static; }
 }
 @media (max-width: 700px) {
   .worker-shell { display: block; padding-bottom: calc(65px + env(safe-area-inset-bottom)); }

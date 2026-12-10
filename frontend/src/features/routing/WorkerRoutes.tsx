@@ -56,7 +56,6 @@ function DownloadedRoutes({ owner, municipality }: { owner: string; municipality
 function MyRoutes({ municipality }: { municipality: string }) {
   const [selected, choose] = useState<string>()
   return <main className="worker-page routing-page routing-worker">
-    <header><h1>Mi ruta de trabajo</h1><p>Consulta las paradas publicadas por tu municipio.</p></header>
     <ItineraryLibrary municipality={municipality} worker selected={selected} choose={choose} />
   </main>
 }
