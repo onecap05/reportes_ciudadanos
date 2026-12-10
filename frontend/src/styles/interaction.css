@@ -477,6 +477,10 @@ button:disabled {
   padding: 2px 5px;
   font-size: 12px;
 }
+.hero-visual .geo-feedback {
+  top: 1rem;
+  bottom: auto;
+}
 .full-map .geo-feedback {
   bottom: 85px;
 }
