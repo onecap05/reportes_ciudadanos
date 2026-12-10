@@ -31,7 +31,7 @@ export async function uploadPendingEvidence(
     } catch (failure) {
       uploadFailure = failure
       result = { state: 'error', error: citizenError(failure, item.publiclyVisible
-        ? 'No pudimos completar la publicación de esta foto. Puedes reintentar con el mismo folio.'
+        ? 'No pudimos completar la publicación de este archivo. Puedes reintentar con el mismo folio.'
         : 'No pudimos guardar este archivo. Puedes reintentar sin crear otro reporte.') }
     }
     if (signal.aborted) return

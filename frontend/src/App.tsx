@@ -22,6 +22,7 @@ import { IncidentsAdmin, ReviewIncident } from './features/municipal/IncidentTab
 import { Orders, OrderReview } from './features/municipal/Orders'
 import { Settings } from './features/municipal/Settings'
 import { Staff } from './features/municipal/Staff'
+import { PersonnelReports } from './features/municipal/PersonnelReports'
 import { MunicipalNotifications, Notifications, WorkerNotifications } from './features/notifications/Notifications'
 import { Landing } from './features/public/Landing'
 import { WorkerHome, WorkerOrder } from './features/worker/Worker'
@@ -137,6 +138,7 @@ export default function App() {
             <Route path={paths.crews} element={<Staff />} />
             <Route path={paths.municipalProfile} element={<Profile municipal />} />
             <Route path={paths.staff} element={<Staff />} />
+            <Route path={paths.personnelReports} element={<PersonnelReports />} />
             <Route path={paths.municipalNotes} element={<MunicipalNotifications />} />
             <Route path={paths.settings} element={<Settings />} />
           </Route>

@@ -133,11 +133,51 @@
 .muni-incident-cell { display: flex; align-items: center; gap: 8px; min-width: 155px; }
 .muni-action-link { display: inline-flex; gap: 4px; align-items: center; color: var(--accent-text); font-weight: 700; font-size: .86rem; }
 .muni-detail-title { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 10px; }
+.muni-detail-title > div { min-width: 0; overflow-wrap: anywhere; }
 .muni-detail-title h2 { font-size: clamp(1.23rem, 2.5vw, 1.6rem); margin: 8px 0 4px; }
 .muni-detail-title small { color: var(--muted); }
 .muni-detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(270px, 310px); gap: 13px; align-items: start; }
 .muni-detail-grid > :is(div, aside) { min-width: 0; }
 .muni-detail-grid > :is(div, aside):not(.card) { display: grid; gap: 13px; }
+.muni-incident-detail-grid { grid-template-columns: minmax(0, 1.7fr) minmax(min(100%, 350px), 1fr); }
+.muni-order-detail-grid { grid-template-columns: minmax(0, 1.55fr) minmax(min(100%, 370px), 1fr); }
+.muni-order-description p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.muni-order-status { gap: 14px; }
+.muni-order-status > p { margin: 0; }
+.muni-current-assignee { display: grid; gap: 4px; min-width: 0; }
+.muni-current-assignee p { margin: 0; overflow-wrap: anywhere; }
+.muni-main .muni-reassignment { display: grid; gap: 12px; min-width: 0; padding-top: 14px; border-top: 1px solid var(--border); }
+.muni-reassignment > summary { cursor: pointer; color: var(--text); font-weight: 750; }
+.muni-reassignment > p { margin: 0; color: var(--muted); }
+.muni-main .muni-reassignment label,
+.muni-main .incident-workflow-controls > label {
+  display: grid;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  line-height: 1.4;
+}
+.muni-main .muni-reassignment select,
+.muni-main .muni-reassignment textarea,
+.muni-main .incident-workflow-controls select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: .65rem .75rem;
+  color: var(--text);
+  background: var(--surface);
+  font: inherit;
+}
+.muni-main .muni-reassignment select,
+.muni-main .incident-workflow-controls select { min-height: 44px; }
+.muni-main .muni-reassignment textarea { min-height: 9rem; resize: vertical; }
+.muni-main .muni-reassignment > .btn,
+.muni-main .incident-workflow-controls > .btn { width: 100%; min-height: 44px; }
+.muni-selected-contact { min-width: 0; color: var(--muted); font-size: .82rem; overflow-wrap: anywhere; }
+.muni-main .incident-workflow-controls > .muni-selected-contact { margin-top: -6px; }
 .muni-detail-grid .municipal-community-priority { margin: 0; }
 .muni-detail-grid details { padding-block: 8px; border-top: 1px solid var(--border); }
 .muni-detail-grid .geographic-map { min-height: 200px; border-radius: 9px; }
@@ -148,14 +188,18 @@
 .muni-account-summary > .muni-avatar { width: 68px; height: 68px; font-size: 1.2rem; border-radius: 18px; }
 .muni-staff [id] { scroll-margin-top: 85px; }
 .muni-staff > .admin-toolbar { margin: 0; }
-.muni-route-planner .routing-workspace { grid-template-columns: minmax(270px, 365px) minmax(0, 1fr); }
+.muni-route-planner .routing-workspace { grid-template-columns: minmax(0, .9fr) minmax(0, 1.6fr); }
 .muni-route-planner .routing-map { margin-top: 0; }
 .muni-planner-panel { display: grid; gap: 12px; }
+.muni-planner-panel > *, .muni-planner-map > * { min-width: 0; }
 .muni-planner-panel .routing-editor { grid-template-columns: minmax(0, 1fr); }
-.muni-planner-panel .button-row { flex-wrap: wrap; margin-top: 10px; }
+.muni-planner-panel .button-row { flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.muni-planner-panel .button-row > .btn { flex: 1 1 11rem; min-width: 0; }
 .muni-planner-panel form { border-top: 1px solid var(--border); padding-top: 12px; }
 .muni-route-planner [id] { scroll-margin-top: 85px; }
 .muni-planner-panel form input { min-width: 0; }
+.muni-planner-panel .routing-positions > div { flex: 1 1 10rem; min-width: 0; }
+.muni-planner-panel .routing-positions dd { overflow-wrap: anywhere; }
 .muni-map-page { display: grid; grid-template-columns: minmax(255px, 365px) minmax(0, 1fr); min-height: calc(100dvh - 75px); }
 .muni-map-list {
   display: grid; align-content: start; gap: 10px; min-width: 0; padding: 17px 14px; background: var(--surface);

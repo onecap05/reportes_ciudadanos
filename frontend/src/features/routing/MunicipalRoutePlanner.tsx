@@ -62,7 +62,7 @@ function Planner({ municipality }: { municipality: string }) {
     setPreview(undefined); setRequest(undefined); setPending(false); setFailure(''); setNotice('')
   }
 
-  function setPoint(point: Point | undefined, destination: 'start' | 'end', address?: string) {
+  function setPoint(point: Point | undefined, destination: 'start' | 'end', address?: string, focusMap = false) {
     gpsSequence.current++
     setGpsBusy(false)
     setGpsStatus('')
@@ -70,7 +70,7 @@ function Planner({ municipality }: { municipality: string }) {
     if (destination === 'start') setStart(point)
     else setEnd(point)
     setAddresses(previous => ({ ...previous, [destination]: address }))
-    setMapFocus(point && address ? { center: [point.longitude, point.latitude], zoom: 17 } : undefined)
+    setMapFocus(point && (address || focusMap) ? { center: [point.longitude, point.latitude], zoom: 17 } : undefined)
   }
 
   async function useGps() {
@@ -80,7 +80,7 @@ function Planner({ municipality }: { municipality: string }) {
       const { point } = await locateDevice(window.isSecureContext ? navigator.geolocation : undefined)
       if (sequence !== gpsSequence.current) return
       if (!validRoutePoint(point)) throw new Error('La ubicación está fuera del rango vial admitido.')
-      setPoint(point, target)
+      setPoint(point, target, undefined, true)
     } catch (error) {
       if (sequence === gpsSequence.current) { setGpsBusy(false); setGpsStatus(errorText(error)) }
     }

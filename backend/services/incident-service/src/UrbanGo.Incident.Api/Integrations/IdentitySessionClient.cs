@@ -46,6 +46,15 @@ internal sealed class IdentitySessionClient(HttpClient http)
         return (SessionOutcome.Authenticated, workers.All(active.Contains));
     }
 
+    public async Task<(SessionOutcome Outcome, StaffMember[] Staff)> ReadStaffAsync(string authorization, Guid municipality,
+        CancellationToken ct)
+    {
+        var (outcome, staff) = await ReadAsync<StaffMember[]>($"/municipalities/{municipality:D}/staff", authorization, ct);
+        return outcome == SessionOutcome.Authenticated && staff is null
+            ? (SessionOutcome.Unavailable, [])
+            : (outcome, staff ?? []);
+    }
+
     private async Task<(SessionOutcome, T?)> ReadAsync<T>(string path, string authorization, CancellationToken ct) where T : class
     {
         if (!AuthenticationHeaderValue.TryParse(authorization, out var bearer) ||
@@ -74,5 +83,8 @@ internal sealed class IdentitySessionClient(HttpClient http)
     private sealed record ActorProfile(Guid Id, bool EmailVerified);
     private sealed record MunicipalAccess(Guid MunicipalityId, MunicipalRole[] Roles);
     private sealed record MunicipalRole(Guid MunicipalityId, string Role);
-    private sealed record StaffMember(Guid UserId, string Role, bool IsSuspended = false);
+    internal sealed record StaffMember(Guid UserId, string Role, bool IsSuspended = false, string? Name = null, string? Surname = null)
+    {
+        public string DisplayName => string.Join(" ", new[] { Name, Surname }.Where(value => !string.IsNullOrWhiteSpace(value)));
+    }
 }

@@ -36,8 +36,6 @@ internal static class EvidenceEndpoints
         {
             EvidencePublicationOutcome.Updated => Results.Ok(new { publiclyVisible }),
             EvidencePublicationOutcome.NotFound => NotFound(),
-            EvidencePublicationOutcome.UnsupportedKind => Results.Problem(statusCode: StatusCodes.Status409Conflict,
-                title: "Solo se pueden autorizar fotografías para publicación."),
             _ => throw new InvalidOperationException("Resultado de publicación de evidencia desconocido.")
         };
     }
@@ -106,7 +104,8 @@ internal static class EvidenceEndpoints
         => DownloadResultAsync(context, () => evidence.DownloadAsync(ReportEndpoints.CitizenId(context), id, evidenceId,
             cancellationToken));
 
-    internal static async Task<IResult> DownloadResultAsync(HttpContext context, Func<Task<EvidenceDownload?>> download)
+    internal static async Task<IResult> DownloadResultAsync(HttpContext context, Func<Task<EvidenceDownload?>> download,
+        string? safeFileStem = null)
     {
         var result = await download();
         if (result is null) return NotFound();
@@ -154,7 +153,7 @@ internal static class EvidenceEndpoints
                 "video/mp4" => ".mp4", "video/webm" => ".webm", _ => ".bin"
             };
             var disposition = new ContentDispositionHeaderValue(video && !request.Query.ContainsKey("download") ? "inline" : "attachment");
-            disposition.SetHttpFileName(Path.GetFileNameWithoutExtension(metadata.OriginalName) + extension);
+            disposition.SetHttpFileName((safeFileStem ?? Path.GetFileNameWithoutExtension(metadata.OriginalName)) + extension);
             response.Headers.ContentDisposition = disposition.ToString();
             response.ContentType = metadata.MimeType;
             response.ContentLength = range?.Length ?? metadata.Size;
@@ -194,6 +193,6 @@ internal static class EvidenceEndpoints
 
     private static IResult InvalidPublication() => Results.ValidationProblem(new Dictionary<string, string[]>
     {
-        ["publiclyVisible"] = ["Envía un booleano que indique si autorizas la publicación de la fotografía."]
+        ["publiclyVisible"] = ["Envía un booleano que indique si autorizas la publicación de la evidencia."]
     });
 }

@@ -102,7 +102,7 @@ export function IncidentsAdmin() {
           <option value="">Todas las categorías</option>
           {Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
-        <IncidentDateFilters initialFrom={search.get('from') ?? ''} initialUntil={search.get('until') ?? ''} />
+        <IncidentDateFilters key={serialized} initialFrom={search.get('from') ?? ''} initialUntil={search.get('until') ?? ''} />
         <label>Orden<select name="order" defaultValue={search.get('order') ?? 'desc'}>
           <option value="desc">Más recientes primero</option><option value="asc">Más antiguos primero</option>
         </select></label>
@@ -159,7 +159,7 @@ function ReviewContent({ incident, refresh }: { incident: IncidentSummary; refre
       <p>{categories[incident.categoryCode]} · <IncidentDate value={incident.createdAt} /></p></div>
       <a className="btn secondary" href={`https://www.openstreetmap.org/?mlat=${incident.latitude}&mlon=${incident.longitude}#map=17/${incident.latitude}/${incident.longitude}`} target="_blank" rel="noopener noreferrer">Ver ubicación en el mapa</a>
     </header>
-    <div className="muni-detail-grid">
+    <div className="muni-detail-grid muni-incident-detail-grid">
     <div>
     <section className="card muni-panel">
       <h3>Reportes asociados</h3>
@@ -230,6 +230,7 @@ function IncidentActions({ incident, refresh }: { incident: IncidentSummary; ref
   const completion = useApiQuery(status === 'InProgress' ? id : '', (signal) => municipalIncidents.completedOrder(municipality, id, signal))
   const workers = staff.state.status === 'success' ? staff.state.data.filter(({ role, isSuspended }) => role === 'worker' && !isSuspended) : []
   const teams = crews.state.status === 'success' ? crews.state.data.filter(team => team.isActive && team.memberIds.every(member => workers.some(person => person.userId === member))) : []
+  const selectedWorker = workers.find(member => member.userId === worker)
   const actions: MunicipalDecision[] = status === 'Pending' ? ['InReview', 'Cancelled']
     : status === 'InReview' ? ['Rejected', 'Cancelled']
       : status === 'Assigned' ? ['Cancelled']
@@ -273,6 +274,7 @@ function IncidentActions({ incident, refresh }: { incident: IncidentSummary; ref
         {teams.length > 0 && <optgroup label="Cuadrillas activas">{teams.map(team => <option key={team.id} value={`crew:${team.id}`}>{team.name} · {team.memberIds.length} integrantes</option>)}</optgroup>}
         {workers.map((member) => <option key={member.userId} value={member.userId}>{member.name} {member.surname} ({member.email})</option>)}
       </select></label>
+      {selectedWorker && <small className="muni-selected-contact">{selectedWorker.email}</small>}
       <Button disabled={busy || changed || !(workers.some((member) => member.userId === worker) || teams.some(team => `crew:${team.id}` === worker))}
         onClick={() => void perform(() => municipalIncidents.assign(municipality, id, { revision, ...(worker.startsWith('crew:') ? { crewId: worker.slice(5) } : { workerId: worker }), observation: note }))}>Asignar reparación</Button>
     </> : <div><Empty>No hay trabajadores habilitados en este municipio.</Empty><Link className="btn secondary" to={paths.staff}>Incorporar trabajadores</Link></div>}</QueryContent>}

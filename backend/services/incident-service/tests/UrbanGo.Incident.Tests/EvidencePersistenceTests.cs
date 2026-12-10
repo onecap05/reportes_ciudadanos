@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using UrbanGo.Incident.Api.Reports;
 using UrbanGo.Incident.Application.Reports;
 using UrbanGo.Incident.Domain.Incidents;
 using UrbanGo.Incident.Infrastructure.Evidence;
@@ -98,7 +101,7 @@ public sealed class EvidencePersistenceTests
     }
 
     [PostgresFact]
-    public async Task Public_photos_require_report_owner_consent_and_can_be_revoked()
+    public async Task Public_media_require_individual_owner_consent_and_can_be_revoked()
     {
         var store = new ObjectStorage();
         await WithReportAsync(async (db, report) =>
@@ -107,23 +110,56 @@ public sealed class EvidencePersistenceTests
             await using var photo = new MemoryStream([0xff, 0xd8, 0xff]);
             var image = await access.UploadAsync(report.CitizenId, report.Id,
                 new("private.jpg", "image/jpeg", EvidenceKind.Image, photo, 3), Ct);
-            await using var video = new MemoryStream([0, 0, 0]);
+            await using var video = new MemoryStream([0, 1, 2, 3]);
             var clip = await access.UploadAsync(report.CitizenId, report.Id,
-                new("private.mp4", "video/mp4", EvidenceKind.Video, video, 3), Ct);
+                new("private.mp4", "video/mp4", EvidenceKind.Video, video, 4), Ct);
+            await using var webm = new MemoryStream([4, 5, 6, 7]);
+            var otherClip = await access.UploadAsync(report.CitizenId, report.Id,
+                new("private.webm", "video/webm", EvidenceKind.Video, webm, 4), Ct);
             var imageId = image.Metadata!.Id;
             var clipId = clip.Metadata!.Id;
 
             Assert.Equal(EvidencePublicationOutcome.NotFound,
                 await access.SetPubliclyVisibleAsync(Guid.NewGuid(), report.Id, imageId, true, Ct));
-            Assert.Equal(EvidencePublicationOutcome.UnsupportedKind,
-                await access.SetPubliclyVisibleAsync(report.CitizenId, report.Id, clipId, true, Ct));
+            Assert.Equal(EvidencePublicationOutcome.NotFound,
+                await access.SetPubliclyVisibleAsync(Guid.NewGuid(), report.Id, clipId, true, Ct));
             Assert.Empty(await access.ListPublicAsync(report.IncidentId, Ct));
+            Assert.Null(await access.DownloadPublicAsync(report.IncidentId, clipId, Ct));
+            await AssertPublicNotFound(clipId);
+            Assert.Equal(EvidencePublicationOutcome.Updated,
+                await access.SetPubliclyVisibleAsync(report.CitizenId, report.Id, clipId, true, Ct));
+            Assert.Equal(new PublicEvidenceMetadata(clipId, "video/mp4"), Assert.Single(await access.ListPublicAsync(report.IncidentId, Ct)));
 
             Assert.Equal(EvidencePublicationOutcome.Updated,
                 await access.SetPubliclyVisibleAsync(report.CitizenId, report.Id, imageId, true, Ct));
             db.ChangeTracker.Clear();
-            var publicPhotos = await access.ListPublicAsync(report.IncidentId, Ct);
-            Assert.Equal([imageId], publicPhotos.Select(item => item.Id));
+            var mixed = await access.ListPublicAsync(report.IncidentId, Ct);
+            Assert.Equal(new[] { imageId, clipId }.Order(), mixed.Select(item => item.Id).Order());
+            Assert.Null(await access.DownloadPublicAsync(report.IncidentId, otherClip.Metadata!.Id, Ct));
+
+            Assert.Equal(EvidencePublicationOutcome.Updated,
+                await access.SetPubliclyVisibleAsync(report.CitizenId, report.Id, otherClip.Metadata.Id, true, Ct));
+            Assert.Equal("video/webm", (await access.DownloadPublicAsync(report.IncidentId, otherClip.Metadata.Id, Ct))!.Metadata.MimeType);
+            foreach (var (item, mime, bytes) in new[]
+            {
+                (clipId, "video/mp4", new byte[] { 1, 2 }),
+                (otherClip.Metadata.Id, "video/webm", new byte[] { 5, 6 })
+            })
+            {
+                var http = new DefaultHttpContext();
+                http.Request.Method = "GET";
+                http.Request.Headers.Range = "bytes=1-2";
+                using var body = new MemoryStream();
+                http.Response.Body = body;
+                await PublicIncidentEndpoints.PublicMediaAsync(report.IncidentId, item, http, access,
+                    new(new()), new(), NullLogger<Program>.Instance, Ct);
+                Assert.Equal(206, http.Response.StatusCode);
+                Assert.Equal(mime, http.Response.ContentType);
+                Assert.Equal("bytes 1-2/4", http.Response.Headers.ContentRange.ToString());
+                Assert.Equal("no-store", http.Response.Headers.CacheControl.ToString());
+                Assert.DoesNotContain("private", http.Response.Headers.ContentDisposition.ToString());
+                Assert.Equal(bytes, body.ToArray());
+            }
 
             var publicDownload = await access.DownloadPublicAsync(report.IncidentId, imageId, Ct);
             Assert.NotNull(publicDownload);
@@ -134,8 +170,47 @@ public sealed class EvidencePersistenceTests
 
             Assert.Equal(EvidencePublicationOutcome.Updated,
                 await access.SetPubliclyVisibleAsync(report.CitizenId, report.Id, imageId, false, Ct));
-            Assert.Empty(await access.ListPublicAsync(report.IncidentId, Ct));
+            Assert.Equal(EvidencePublicationOutcome.Updated,
+                await access.SetPubliclyVisibleAsync(report.CitizenId, report.Id, clipId, false, Ct));
+            Assert.Null(await access.DownloadPublicAsync(report.IncidentId, clipId, Ct));
+            await AssertPublicNotFound(clipId);
+            Assert.NotNull(await access.DownloadAsync(report.CitizenId, report.Id, clipId, Ct));
             Assert.NotNull(await access.DownloadAsync(report.CitizenId, report.Id, imageId, Ct));
+
+            var incident = await db.Incidents.SingleAsync(row => row.Id == report.IncidentId, Ct);
+            incident.Review(report.CitizenId, incident.UpdatedAt.AddSeconds(1), null);
+            incident.Reject(report.CitizenId, incident.UpdatedAt.AddSeconds(1), "Prueba");
+            await db.SaveChangesAsync(Ct);
+            Assert.Empty(await access.ListPublicAsync(report.IncidentId, Ct));
+            Assert.Null(await access.DownloadPublicAsync(report.IncidentId, otherClip.Metadata.Id, Ct));
+            await AssertPublicNotFound(otherClip.Metadata.Id);
+
+            async Task AssertPublicNotFound(Guid evidenceId)
+            {
+                var result = await PublicIncidentEndpoints.PublicMediaAsync(report.IncidentId, evidenceId,
+                    new DefaultHttpContext(), access, new(new()), new(), NullLogger<Program>.Instance, Ct);
+                Assert.Equal(404, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
+            }
+        }, failPublication: false);
+    }
+
+    [PostgresFact]
+    public async Task A_cancelled_incident_cannot_expose_an_authorized_video()
+    {
+        await WithReportAsync(async (db, report) =>
+        {
+            var access = new ReportEvidenceAccess(db, new ObjectStorage(), new(), TimeProvider.System);
+            using var content = new MemoryStream([1, 2, 3]);
+            var uploaded = await access.UploadAsync(report.CitizenId, report.Id,
+                new("clip.webm", "video/webm", EvidenceKind.Video, content, 3), Ct);
+            var evidenceId = uploaded.Metadata!.Id;
+            await access.SetPubliclyVisibleAsync(report.CitizenId, report.Id, evidenceId, true, Ct);
+            Assert.NotNull(await access.DownloadPublicAsync(report.IncidentId, evidenceId, Ct));
+            var incident = await db.Incidents.SingleAsync(row => row.Id == report.IncidentId, Ct);
+            incident.Cancel(null, report.CitizenId, incident.UpdatedAt.AddSeconds(1), "Prueba");
+            await db.SaveChangesAsync(Ct);
+            Assert.Empty(await access.ListPublicAsync(report.IncidentId, Ct));
+            Assert.Null(await access.DownloadPublicAsync(report.IncidentId, evidenceId, Ct));
         }, failPublication: false);
     }
 

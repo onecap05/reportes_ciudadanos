@@ -78,7 +78,7 @@ public sealed class MunicipalWorkflowTests
             await using (var photoDb = new IncidentDbContext(options))
             {
                 var tracked = await photoDb.WorkOrders.SingleAsync(item => item.Id == order.Id);
-                tracked.AttachResolutionPhoto(Guid.NewGuid(), "tests/photo.png", "image/png", 100, worker, now);
+                tracked.AttachResolutionPhoto(Guid.NewGuid(), "tests/photo.png", "image/png", 100, worker, now.ToUniversalTime());
                 await photoDb.SaveChangesAsync();
             }
             Assert.Equal(WorkOrderStatus.Completed, (await Change(scope, 3, WorkOrderAction.Completed, null, null, complete))!.Status);

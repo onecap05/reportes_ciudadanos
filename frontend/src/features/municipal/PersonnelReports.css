@@ -1,0 +1,20 @@
+.personnel-report .muni-panel { display: grid; gap: .8rem; }
+.personnel-report :is(h2, h3, p, dl) { margin: 0; }
+.personnel-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .75rem; align-items: end; }
+.personnel-filters label { display: grid; gap: .35rem; min-width: 0; }
+.personnel-filters :is(input, select) { width: 100%; min-width: 0; }
+.personnel-totals, .personnel-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: .75rem;
+}
+.personnel-totals > div { padding: .7rem; border: 1px solid var(--border); border-radius: .75rem; }
+.personnel-report dd { margin: .2rem 0 0; overflow-wrap: anywhere; }
+.personnel-totals dd { font-size: 1.4rem; font-weight: 700; }
+.personnel-report dt { color: var(--muted); }
+.personnel-order { border: 1px solid var(--border); border-radius: .75rem; padding: .9rem; overflow-wrap: anywhere; }
+.personnel-order > summary { cursor: pointer; }
+.personnel-order > summary span { display: inline-block; margin-inline-start: .65rem; color: var(--muted); }
+.personnel-order > :not(summary) { margin-top: .85rem; }
+.personnel-timeline { display: grid; gap: .7rem; padding-inline-start: 1.4rem; }
+.personnel-timeline p { white-space: pre-wrap; }

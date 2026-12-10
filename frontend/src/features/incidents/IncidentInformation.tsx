@@ -28,12 +28,12 @@ export function IncidentInformation({ incident, showMap = false, mapActions }: {
   const address = addressText(incident)
   const mapCard = Boolean(mapActions)
   const Information = mapCard ? 'details' : 'div'
-  const photos = <section className="public-incident-evidence">
-    {!mapCard && <h3><Images size={16} aria-hidden="true" /> Fotografías públicas</h3>}
-    <PublicPhotoGallery incidentId={incident.incidentId} title={incident.report?.title ?? 'Incidente'} />
+  const gallery = <section className="public-incident-evidence">
+    {!mapCard && <h3><Images size={16} aria-hidden="true" /> Fotos y videos públicos</h3>}
+    <PublicEvidenceGallery key={incident.incidentId} incidentId={incident.incidentId} title={incident.report?.title ?? 'Incidente'} />
   </section>
   return <div className={`public-incident-information ${showMap ? 'full-incident-information' : 'compact-incident-information'}`}>
-    {mapCard && photos}
+    {mapCard && gallery}
     <header className="public-incident-heading">
       <h2>{incident.report?.title ?? 'Título no disponible'}</h2>
       {incident.report?.folio && <p className="public-incident-folio">{incident.report.folio}</p>}
@@ -55,7 +55,7 @@ export function IncidentInformation({ incident, showMap = false, mapActions }: {
       <p>{address || 'Dirección no disponible; la ubicación se muestra en el mapa.'}</p>
       {showMap && <CivicMap selected={center} focus={{ center, zoom: 16 }} label="Ubicación del incidente" />}
     </section>}
-    {!mapCard && photos}
+    {!mapCard && gallery}
     <section className="public-incident-timeline">
       <h3><Timer size={16} aria-hidden="true" /> Historial</h3>
       <ol>
@@ -70,7 +70,7 @@ export function IncidentInformation({ incident, showMap = false, mapActions }: {
   </div>
 }
 
-function PublicPhotoGallery({ incidentId, title }: { incidentId: string; title: string }) {
+function PublicEvidenceGallery({ incidentId, title }: { incidentId: string; title: string }) {
   const query = useApiQuery(incidentId, (signal) => publicIncidents.evidence(incidentId, signal))
   const [selected, setSelected] = useState<{ url: string; alt: string }>()
   const dialog = useRef<HTMLDialogElement>(null)
@@ -81,12 +81,14 @@ function PublicPhotoGallery({ incidentId, title }: { incidentId: string; title: 
     return () => { if (element.open) element.close() }
   }, [selected])
 
-  return <QueryContent query={query} loading="Cargando fotografías públicas…"
-    failureMessage={() => 'No pudimos consultar las fotografías públicas.'}>
+  return <QueryContent query={query} loading="Cargando evidencias públicas…"
+    failureMessage={() => 'No pudimos consultar las evidencias públicas.'}>
     {(items) => items.length ? <>
-      <ul className="public-photo-grid" aria-label="Fotografías públicas">
-        {items.map((item, index) => <PublicPhoto key={item.id} incidentId={incidentId} item={item}
-          alt={`Fotografía ${index + 1} de ${title}`} onSelect={setSelected} />)}
+      <ul className="public-photo-grid" aria-label="Fotos y videos públicos">
+        {items.map((item, index) => item.mimeType.startsWith('video/')
+          ? <PublicVideo key={item.id} url={publicIncidents.videoUrl(incidentId, item.id)} label={`Video ${index + 1} de ${title}`} />
+          : <PublicPhoto key={item.id} incidentId={incidentId} item={item}
+            alt={`Fotografía ${index + 1} de ${title}`} onSelect={setSelected} />)}
       </ul>
       {selected && <dialog ref={dialog} className="public-photo-lightbox" aria-label="Fotografía ampliada"
         onCancel={(event) => { event.preventDefault(); setSelected(undefined) }}
@@ -95,8 +97,16 @@ function PublicPhotoGallery({ incidentId, title }: { incidentId: string; title: 
           aria-label="Cerrar fotografía ampliada" onClick={() => setSelected(undefined)} />
         <img src={selected.url} alt={selected.alt} />
       </dialog>}
-    </> : <Empty>Este incidente no tiene fotografías públicas.</Empty>}
+    </> : <Empty>Este incidente no tiene fotos ni videos públicos.</Empty>}
   </QueryContent>
+}
+
+function PublicVideo({ url, label }: { url: string; label: string }) {
+  const [failed, setFailed] = useState(false)
+  return <li className="public-video-tile">
+    {failed ? <ErrorMessage error="El video ya no está disponible o no se pudo reproducir." />
+      : <video src={url} controls playsInline preload="none" aria-label={label} onError={() => setFailed(true)} />}
+  </li>
 }
 
 function PublicPhoto({ incidentId, item, alt, onSelect }: {

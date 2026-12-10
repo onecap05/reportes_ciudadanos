@@ -52,21 +52,21 @@ export function syncReportDraft(
       }
       const reportId = draft.report!.id
       let needsRetry = false
-      await uploadPendingEvidence(snapshot.evidence, draft.uploads, async ({ id, file, kind, publiclyVisible }, update, uploadSignal) => {
-        const publish = kind === 'image' && publiclyVisible === true
+      await uploadPendingEvidence(snapshot.evidence, draft.uploads, async ({ id, file, publiclyVisible }, update, uploadSignal) => {
+        const publish = publiclyVisible === true
         let evidenceId = publish ? draft.uploadedPhotoIds?.[id] : undefined
         if (!evidenceId) {
           const uploaded = await citizenIncidents.upload(reportId, file, update,
             AbortSignal.any([uploadSignal, AbortSignal.timeout(240_000)]), owner)
           if (!publish) return
-          if (!uploaded.id) throw new ApiConnectionError('No se confirmó el identificador de la fotografía.')
+          if (!uploaded.id) throw new ApiConnectionError('No se confirmó el identificador de la evidencia.')
           evidenceId = uploaded.id
-          // A failed publication can be retried without uploading a second copy of the photo.
+          // Keep the existing draft field so queued uploads survive upgrades.
           draft = await writeDraft(draft, { uploadedPhotoIds: { ...draft.uploadedPhotoIds, [id]: evidenceId } })
         }
-        const result = await citizenIncidents.setPhotoPublication(reportId, evidenceId, true,
+        const result = await citizenIncidents.setEvidencePublication(reportId, evidenceId, true,
           AbortSignal.any([uploadSignal, AbortSignal.timeout(30_000)]), owner)
-        if (result.publiclyVisible !== true) throw new ApiConnectionError('No se confirmó la publicación de la fotografía.')
+        if (result.publiclyVisible !== true) throw new ApiConnectionError('No se confirmó la publicación de la evidencia.')
       },
       progress, signal, async (fileId, state, failure) => {
         needsRetry ||= canRetry(failure)

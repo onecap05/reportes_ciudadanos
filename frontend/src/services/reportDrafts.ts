@@ -62,7 +62,7 @@ export function readDraft(owner: string, id: string) {
         const row = await request<StoredFile | undefined>(files.get([owner, id, item.id]))
         if (!row) throw new Error('Falta un archivo local. El borrador se conservó para que puedas revisar el problema.')
         evidence.push({ id: item.id, kind: item.kind, duration: item.duration, file: row.file,
-          publiclyVisible: item.kind === 'image' && item.publiclyVisible === true })
+          publiclyVisible: item.publiclyVisible === true })
       }
     }
     return { draft, evidence }
@@ -98,7 +98,7 @@ export async function writeDraft(previous: ReportDraft, changes: Partial<ReportD
         await request(files.put({ owner, draftId: id, id: item.id, file: item.file }))
       for (const item of previous.files) if (!current.has(item.id)) await request(files.delete([owner, id, item.id]))
       next.files = evidence.map(({ id, kind, duration, file, publiclyVisible }) => ({
-        id, kind, duration, size: file.size, publiclyVisible: kind === 'image' && publiclyVisible === true,
+        id, kind, duration, size: file.size, publiclyVisible: publiclyVisible === true,
       }))
     }
     if (next.status === 'synced')

@@ -29,7 +29,7 @@ public sealed record EvidenceDownload(EvidenceMetadata Metadata,
     Func<EvidenceRange?, CancellationToken, Task<EvidenceContent>> OpenAsync);
 public enum EvidenceUploadOutcome { Created, Existing, NotFound, LimitReached, Unavailable }
 public sealed record EvidenceUpload(EvidenceUploadOutcome Outcome, EvidenceMetadata? Metadata = null);
-public enum EvidencePublicationOutcome { Updated, NotFound, UnsupportedKind }
+public enum EvidencePublicationOutcome { Updated, NotFound }
 
 public sealed class EvidenceStorageException : Exception
 {

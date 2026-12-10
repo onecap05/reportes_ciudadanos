@@ -111,7 +111,7 @@ function OperationalMap({ municipality }: { municipality: string }) {
 
 function useMunicipalMapPhoto(incident?: string) {
   const evidence = useApiQuery(incident ?? '', signal => publicIncidents.evidence(incident!, signal))
-  const first = evidence.state.status === 'success' ? evidence.state.data[0] : undefined
+  const first = evidence.state.status === 'success' ? evidence.state.data.find(item => item.mimeType.startsWith('image/')) : undefined
   const photo = useApiQuery(first ? incident + '/' + first.id : '', signal => publicIncidents.photo(incident!, first!.id, signal))
   return useMediaUrl(photo.state.status === 'success' ? photo.state.data : undefined)
 }

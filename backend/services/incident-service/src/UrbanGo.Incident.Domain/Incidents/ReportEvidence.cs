@@ -41,8 +41,8 @@ public sealed class ReportEvidence
     public void Touch(DateTimeOffset now) => TouchedAt = now.ToUniversalTime();
     public void SetPubliclyVisible(bool value)
     {
-        if (value && Kind != EvidenceKind.Image)
-            throw new InvalidOperationException("Solo las fotografías se pueden publicar.");
+        if (value && !Ready)
+            throw new InvalidOperationException("La evidencia debe estar procesada antes de publicarse.");
         PubliclyVisible = value;
     }
 
