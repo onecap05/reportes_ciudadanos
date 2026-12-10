@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
-import { MapPin, Search, X } from 'lucide-react'
+import { MapPin, Search, Video, X } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { paths } from '../../app/routes'
 import { useApiQuery } from '../../app/useApiQuery'
@@ -43,10 +43,13 @@ function PublicMapThumbnail({ incidentId }: { incidentId: string }) {
     return () => observer.disconnect()
   }, [visible])
   const evidence = useApiQuery(visible ? incidentId : '', signal => publicIncidents.evidence(incidentId, signal))
-  const cover = evidence.state.status === 'success' ? evidence.state.data[0] : undefined
+  const items = evidence.state.status === 'success' ? evidence.state.data : []
+  const cover = items.find(item => item.mimeType.startsWith('image/'))
+  const hasVideo = items.some(item => item.mimeType.startsWith('video/'))
   const photo = useApiQuery(cover ? incidentId + '/' + cover.id : '', signal => publicIncidents.photo(incidentId, cover!.id, signal))
   const url = useMediaUrl(photo.state.status === 'success' ? photo.state.data : undefined)
-  return <span className="tiny-placeholder" ref={tile}>{url ? <img src={url} alt="" /> : <MapPin aria-hidden="true" />}</span>
+  return <span className="tiny-placeholder" ref={tile}>{url ? <img src={url} alt="" />
+    : hasVideo ? <Video role="img" aria-label="Video público" /> : <MapPin aria-hidden="true" />}</span>
 }
 
 function useGeoRequest<T>(key: string, load: (signal: AbortSignal) => Promise<T>) {

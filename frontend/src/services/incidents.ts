@@ -117,6 +117,8 @@ const municipal = (municipality: string) => '/incidents/municipalities/' + segme
 const municipalIncident = (municipality: string, id: string) => municipal(municipality) + '/incidents/' + segment(id)
 const order = (scope: string, id: string) => scope + '/orders/' + segment(id)
 const worker = (municipality: string) => '/incidents/worker/municipalities/' + segment(municipality)
+const publicMediaPath = (incidentId: string, evidenceId: string) =>
+  `/incidents/public/incidents/${segment(incidentId)}/evidence/${segment(evidenceId)}`
 const orderPage = (offset: number, status?: OrderStatus, limit = 20) =>
   new URLSearchParams({ offset: String(offset), limit: String(limit), ...(status ? { status } : {}) })
 
@@ -128,7 +130,8 @@ export const publicIncidents = {
   evidence: (id: string, signal: AbortSignal) =>
     getJson<PublicEvidence[]>(`/incidents/public/incidents/${segment(id)}/evidence`, signal),
   photo: (incidentId: string, evidenceId: string, signal: AbortSignal) =>
-    getBlob(`/incidents/public/incidents/${segment(incidentId)}/evidence/${segment(evidenceId)}`, signal),
+    getBlob(publicMediaPath(incidentId, evidenceId), signal),
+  videoUrl: (incidentId: string, evidenceId: string) => apiBase + publicMediaPath(incidentId, evidenceId),
 }
 
 export const citizenIncidents = {
@@ -149,7 +152,7 @@ export const citizenIncidents = {
   evidence: (id: string, signal: AbortSignal) => read<{ items: Evidence[] }>(report(id) + '/evidence', signal),
   photo: (id: string, evidenceId: string, signal: AbortSignal) =>
     binary(`${report(id)}/evidence/${segment(evidenceId)}`, signal),
-  setPhotoPublication: (id: string, evidenceId: string, publiclyVisible: boolean, signal?: AbortSignal, owner?: string) =>
+  setEvidencePublication: (id: string, evidenceId: string, publiclyVisible: boolean, signal?: AbortSignal, owner?: string) =>
     authed<{ publiclyVisible: boolean }>(
       `${report(id)}/evidence/${segment(evidenceId)}/publication`, 'PUT', { publiclyVisible }, signal, { owner }),
   playback: async (id: string, evidenceId: string, signal: AbortSignal) => {

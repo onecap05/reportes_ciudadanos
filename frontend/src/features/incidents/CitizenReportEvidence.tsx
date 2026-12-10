@@ -56,7 +56,7 @@ function GalleryContents({ id, items, refresh }: { id: string; items: Evidence[]
     setSaving(item.id)
     setPublicationError('')
     try {
-      await citizenIncidents.setPhotoPublication(id, item.id, publiclyVisible)
+      await citizenIncidents.setEvidencePublication(id, item.id, publiclyVisible)
       refresh()
     } catch (error) {
       setPublicationError(citizenError(error, 'No pudimos actualizar el permiso de publicación.'))
@@ -67,8 +67,8 @@ function GalleryContents({ id, items, refresh }: { id: string; items: Evidence[]
 
   return <>
     <p className="citizen-photo-consent-note" id="photo-consent-note">
-      Al autorizar una fotografía, cualquiera podrá verla en el mapa y el detalle público. Comprueba que no muestre
-      rostros, placas u otros datos privados. La copia pública elimina metadatos de la imagen; el original sigue privado.
+      Cualquiera puede ver y escuchar las evidencias que autorices. Revisa que no expongan rostros, voces,
+      placas ni otros datos personales. Puedes retirar el permiso en cualquier momento.
     </p>
     <figure className="citizen-evidence-hero">
       <div className="citizen-evidence-stage" key={current.id}>
@@ -86,12 +86,14 @@ function GalleryContents({ id, items, refresh }: { id: string; items: Evidence[]
           </span>
           <span>{index + 1}. {item.originalName}</span>
         </button>
-        {!isVideo(item) && <label className="citizen-photo-consent">
-          <input type="checkbox" checked={item.publiclyVisible} disabled={saving === item.id}
+        <label className="citizen-photo-consent">
+          <input type="checkbox" checked={item.publiclyVisible} disabled={Boolean(saving)}
             aria-describedby="photo-consent-note"
             onChange={(event) => void setPublication(item, event.currentTarget.checked)} />
-          <span>{saving === item.id ? 'Guardando permiso…' : 'Autorizar publicación de esta foto'}</span>
-        </label>}
+          <span>{saving === item.id ? 'Guardando permiso…' : isVideo(item)
+            ? `Publicar video · ${item.publiclyVisible ? 'Público' : 'Privado'}`
+            : `Autorizar publicación de esta foto · ${item.publiclyVisible ? 'Pública' : 'Privada'}`}</span>
+        </label>
       </li>)}
     </ul>
   </>

@@ -82,8 +82,8 @@ function ReviewMedia({ item, onVideoDuration }: {
     <strong>{item.file.name}</strong>
     <span>{image ? 'Fotografía' : 'Video'} · {mediaSize(item.file.size)}
       {!image && item.duration !== undefined ? ` · ${mediaTime(item.duration)}` : ''}</span>
-    {image && <Badge tone={item.publiclyVisible ? 'violet' : 'gray'}>
-      {item.publiclyVisible ? 'Pública' : 'Privada'}
-    </Badge>}
+    <Badge tone={item.publiclyVisible ? 'violet' : 'gray'}>
+      {item.publiclyVisible ? image ? 'Pública' : 'Público' : image ? 'Privada' : 'Privado'}
+    </Badge>
   </li>
 }

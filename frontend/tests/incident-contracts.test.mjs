@@ -48,7 +48,7 @@ test('El cliente de Incident respeta el transporte y las rutas del Gateway', asy
 
   const account = await server.ssrLoadModule('/src/services/connectedAccount.ts')
   const { ApiConnectionError } = await server.ssrLoadModule('/src/services/apiErrors.ts')
-  const { citizenIncidents, municipalIncidents, workerIncidents } = await server.ssrLoadModule('/src/services/incidents.ts')
+  const { citizenIncidents, municipalIncidents, workerIncidents, publicIncidents } = await server.ssrLoadModule('/src/services/incidents.ts')
   const { geospatial } = await server.ssrLoadModule('/src/services/geospatial.ts')
   const { routing, moveStop, navigationUrl } = await server.ssrLoadModule('/src/services/routing.ts')
   const { priorityPoints } = await server.ssrLoadModule('/src/features/geospatial/priorityMarkers.ts')
@@ -56,6 +56,11 @@ test('El cliente de Incident respeta el transporte y las rutas del Gateway', asy
   const { citizenError, territoryMessage } = await server.ssrLoadModule('/src/features/incidents/citizenFeedback.ts')
   const { descriptionErrors, evidenceError, reportLimits } = await server.ssrLoadModule('/src/features/incidents/reportWizardValidation.ts')
   const last = () => requests.at(-1)
+  await t.test('El reproductor público usa una URL del Gateway sin solicitar el video ni generar credenciales', () => {
+    const count = requests.length
+    assert.equal(publicIncidents.videoUrl(incident, photo), `/api/incidents/public/incidents/${incident}/evidence/${photo}`)
+    assert.equal(requests.length, count)
+  })
   const assertRequest = (path, method = 'GET') => {
     assert.equal(last().path, '/api' + path)
     assert.equal(last().method, method)

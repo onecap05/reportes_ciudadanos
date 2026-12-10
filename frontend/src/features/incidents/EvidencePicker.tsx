@@ -50,8 +50,9 @@ export function EvidencePicker({ items, setItems, processing, setProcessing }: {
 
   return <section className="media-picker" aria-label="Evidencias opcionales">
     <p>Adjunta hasta 3 fotos de 10 MiB y 2 videos de 100 MiB, de hasta 5 minutos cada uno.</p>
-    {images > 0 && <p id="report-photo-visibility-help">Las fotos son privadas por defecto. Si autorizas una foto,
-      cualquiera podrá verla en el mapa y en el detalle público. Revisa que no muestre datos personales.</p>}
+    {items.length > 0 && <p id="report-media-visibility-help">Las fotos y videos son privados por defecto.
+      Al autorizar un archivo, cualquiera podrá verlo y, si tiene audio, escucharlo. Revisa que no exponga
+      rostros, voces, placas ni otros datos personales.</p>}
     <input ref={input} type="file" hidden multiple accept={Object.values(mediaAccept).join(',')}
       aria-label="Seleccionar evidencias" onChange={(event) => {
         void add(Array.from(event.currentTarget.files ?? [], (file) => ({ file })))
@@ -125,12 +126,14 @@ function MediaCard({ item, disabled, remove, onTooLong, setPublic }: {
     </div>
     <strong>{item.file.name}</strong>
     <span>{image ? 'Fotografía' : 'Video'} · {mediaSize(item.file.size)}{!image && duration !== undefined ? ' · ' + mediaTime(duration) : ''}</span>
-    {image && <label className="media-photo-visibility">
+    <label className="media-photo-visibility">
       <input type="checkbox" checked={item.publiclyVisible === true} disabled={disabled}
-        aria-label={'Publicar foto: ' + item.file.name} aria-describedby="report-photo-visibility-help"
+        aria-label={`Publicar ${image ? 'foto' : 'video'}: ${item.file.name}`} aria-describedby="report-media-visibility-help"
         onChange={(event) => setPublic(event.currentTarget.checked)} />
-      <span>Publicar foto <small>{item.publiclyVisible ? 'Pública' : 'Privada'}</small></span>
-    </label>}
+      <span>Publicar {image ? 'foto' : 'video'} <small>{item.publiclyVisible
+        ? image ? 'Pública' : 'Público'
+        : image ? 'Privada' : 'Privado'}</small></span>
+    </label>
     <div className="media-actions">
       {image && url && !unavailable && <Button variant="secondary" icon={Maximize2}
         aria-label={'Ampliar ' + item.file.name} onClick={() => setExpanded(true)}>Ampliar</Button>}

@@ -607,6 +607,16 @@ button:disabled {
 .map-floating-incident .public-incident-evidence .empty-state { padding-inline-end: 46px; }
 .map-floating-incident .public-photo-grid > li:first-child { grid-column: 1 / -1; }
 .map-floating-incident .public-photo-grid > li:first-child img { height: 143px; width: 100%; object-fit: cover; }
+.public-video-tile { grid-column: 1 / -1; min-width: 0; }
+.public-video-tile video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 25rem;
+  border-radius: .75rem;
+  background: #0c1120;
+}
+.map-floating-incident .public-video-tile video { max-height: 12rem; }
 .map-floating-incident .public-incident-heading > p:last-child { color: var(--muted); margin-top: 8px; font-size: .87rem; }
 .map-floating-incident .community-participation { margin: 0; gap: 5px; }
 .map-floating-incident .community-participation .button-row { flex-wrap: wrap; margin-top: 8px; gap: 6px; }
