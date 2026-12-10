@@ -24,7 +24,8 @@ export type Itinerary = {
 export type CurrentOrder = { orderId: string; incidentId: string; categoryCode: Category; status: OrderStatus }
 export type ItineraryDetail = { itinerary: Itinerary; preview: Preview | null; currentOrders: CurrentOrder[]; needsReview: boolean }
 export type PlannableOrder = CurrentOrder & { position: Point; priorityLevel: PriorityLevel | null; priorityScore: number | null }
-export type AddressSearch = { status: 'available' | 'not_configured' | 'busy' | 'unavailable'; items?: { label: string; position: Point }[] }
+export type AddressMatch = { label: string; name?: string; position: Point }
+export type AddressSearch = { status: 'available' | 'not_configured' | 'busy' | 'unavailable'; items?: AddressMatch[] }
 
 const municipalityPath = (id: string) => '/incidents/municipalities/' + encodeURIComponent(id) + '/routes'
 const workerPath = (id: string) => '/incidents/worker/municipalities/' + encodeURIComponent(id) + '/routes'

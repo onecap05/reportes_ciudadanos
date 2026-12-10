@@ -21,16 +21,16 @@ const duration = (seconds: number) => {
   const minutes = Math.round(seconds / 60)
   return minutes === 0 && seconds > 0 ? '< 1 min' : minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
 }
-export const positionLabel = (point: Point) => `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}`
 export const openOrder = (status: CurrentOrder['status']) => status === 'Assigned' || status === 'InProgress'
 const exclusions: Record<string, string> = {
   off_network: 'Fuera de la red vial', invalid_location: 'Ubicación inválida',
   not_connected_to_itinerary: 'Sin conexión con el recorrido sugerido',
 }
 
-export function WorkRouteMap({ municipality, preview, start, end, selected, points = [], select, pick }: {
+export function WorkRouteMap({ municipality, preview, start, end, selected, points = [], select, pick, focus }: {
   municipality: string; preview?: Preview; start?: Point; end?: Point; selected?: string
   points?: { id: string; position: Point }[]; select: (id: string) => void; pick?: (point: Point) => void
+  focus?: { center: GeoPosition; zoom: number }
 }) {
   const boundary = useApiQuery(municipality, (signal) => geospatial.boundary(municipality, signal))
   const line = useMemo<Feature<LineString> | undefined>(() => preview && {
@@ -48,7 +48,7 @@ export function WorkRouteMap({ municipality, preview, start, end, selected, poin
     <div className="routing-map">
       <CivicMap interactive showGeolocate={false} label="Mapa del recorrido de trabajo"
         boundary={boundary.state.status === 'success' && boundary.state.data.id === municipality ? boundary.state.data : undefined}
-        routeLine={line} routePins={pins} onRouteStop={select}
+        routeLine={line} routePins={pins} onRouteStop={select} focus={focus}
         onPointSelect={pick && (([longitude, latitude]) => pick({ latitude, longitude }))} />
     </div>
     <div className="routing-legend" aria-label="Leyenda del recorrido"><span><b>S</b> Salida</span>

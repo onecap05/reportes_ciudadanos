@@ -14,7 +14,9 @@ import { OrderBadge } from '../incidents/OrderUi'
 import { locateDevice } from '../incidents/reportLocation'
 import { PriorityLabel } from '../municipal/PriorityRanking'
 import { ItineraryLibrary } from './ItineraryLibrary'
-import { positionLabel, RouteSummary, VisitDetails, WorkRouteMap } from './RoutePresentation'
+import { RouteSummary, VisitDetails, WorkRouteMap } from './RoutePresentation'
+import { AddressAutocomplete } from './AddressAutocomplete'
+import type { GeoPosition } from '../../services/geospatial'
 
 export function MunicipalRoutePlanner() {
   const scope = useMunicipalScope()
@@ -32,6 +34,8 @@ function Planner({ municipality }: { municipality: string }) {
   const [selection, setSelection] = useState<PlannableOrder[]>([])
   const [start, setStart] = useState<Point>()
   const [end, setEnd] = useState<Point>()
+  const [addresses, setAddresses] = useState<{ start?: string; end?: string }>({})
+  const [mapFocus, setMapFocus] = useState<{ center: GeoPosition; zoom: number }>()
   const [target, setTarget] = useState<'start' | 'end'>('start')
   const [criterion, setCriterion] = useState<Criterion>('efficient')
   const [selected, setSelected] = useState<string>()
@@ -58,13 +62,15 @@ function Planner({ municipality }: { municipality: string }) {
     setPreview(undefined); setRequest(undefined); setPending(false); setFailure(''); setNotice('')
   }
 
-  function setPoint(point: Point | undefined, destination: 'start' | 'end') {
+  function setPoint(point: Point | undefined, destination: 'start' | 'end', address?: string) {
     gpsSequence.current++
     setGpsBusy(false)
     setGpsStatus('')
     reset()
     if (destination === 'start') setStart(point)
     else setEnd(point)
+    setAddresses(previous => ({ ...previous, [destination]: address }))
+    setMapFocus(point && address ? { center: [point.longitude, point.latitude], zoom: 17 } : undefined)
   }
 
   async function useGps() {
@@ -181,17 +187,19 @@ function Planner({ municipality }: { municipality: string }) {
             {end && <Button variant="secondary" disabled={saving} onClick={() => setPoint(undefined, 'end')}>Quitar destino</Button>}
           </div>
           <ErrorMessage error={gpsStatus} />
-          <dl className="routing-positions"><div><dt>Salida</dt><dd>{start ? "Punto marcado" : 'Por seleccionar'}</dd></div>
-            <div><dt>Destino</dt><dd>{end ? "Punto marcado" : 'Sin destino final'}</dd></div></dl>
+          <dl className="routing-positions"><div><dt>Salida</dt><dd>{addresses.start ?? (start ? 'Punto marcado' : 'Por seleccionar')}</dd></div>
+            <div><dt>Destino</dt><dd>{addresses.end ?? (end ? 'Punto marcado' : 'Sin destino final')}</dd></div></dl>
           {(!start || !selection.length) && <p role="status">{!selection.length ? 'Selecciona al menos una orden en el paso 1.' : 'Marca el punto de salida en el mapa o usa tu ubicación.'}</p>}
           <Button type="submit" disabled={!start || !selection.length || pending || saving}>{pending ? 'Calculando…' : 'Calcular ruta'}</Button>
         </form>
-        <AddressPicker municipality={municipality} apply={(point) => setPoint(point, target)} />
-        <CoordinatePicker key={target} apply={(point) => setPoint(point, target)} />
+        <AddressAutocomplete key={JSON.stringify([target, target === 'start' ? start : end])}
+          municipality={municipality} label={target === 'start' ? 'Buscar dirección de salida' : 'Buscar dirección de destino'}
+          value={addresses[target]} onSelect={match => setPoint(match.position, target, match.label)} />
       </aside>
       <section className="card routing-card muni-planner-map" aria-label="Mapa y resultado del recorrido">
         <WorkRouteMap municipality={municipality} preview={preview} start={start} end={end} selected={selected}
-          points={points} pick={(point) => { if (!saving && validRoutePoint(point)) setPoint(point, target) }} select={setSelected} />
+          points={points} focus={preview ? undefined : mapFocus}
+          pick={(point) => { if (!saving && validRoutePoint(point)) setPoint(point, target) }} select={setSelected} />
         {stop ? <VisitDetails stop={stop} order={selectedOrder} worker={false} /> : selectedOrder && (
           <p aria-live="polite">{categories[selectedOrder.categoryCode]} · Ubicación seleccionada en el mapa</p>
         )}
@@ -213,45 +221,4 @@ function Planner({ municipality }: { municipality: string }) {
     <div id="itinerarios-municipales"><ItineraryLibrary municipality={municipality} selected={savedId} choose={setSavedId} updated={updated}
       names={names} reuseStart={(point) => setPoint(point, 'start')} /></div>
   </main>
-}
-
-function CoordinatePicker({ apply }: { apply: (point: Point) => void }) {
-  const [problem, setProblem] = useState('')
-  return <details className="routing-picker"><summary>Opciones avanzadas de ubicación</summary>
-    <form onSubmit={(event) => {
-      event.preventDefault()
-      const fields = new FormData(event.currentTarget)
-      const point = { latitude: Number(fields.get('latitude')), longitude: Number(fields.get('longitude')) }
-      if (validRoutePoint(point)) { apply(point); setProblem('') }
-      else setProblem('Introduce coordenadas válidas.')
-    }}>
-      <label>Latitud<input name="latitude" type="number" step="any" required /></label>
-      <label>Longitud<input name="longitude" type="number" step="any" required /></label>
-      <Button variant="secondary" type="submit">Usar coordenadas</Button><ErrorMessage error={problem} />
-    </form>
-  </details>
-}
-
-function AddressPicker({ municipality, apply }: { municipality: string; apply: (point: Point) => void }) {
-  const status = useApiQuery(municipality, (signal) => routing.address(municipality, undefined, signal))
-  const [text, setText] = useState('')
-  const [query, setQuery] = useState('')
-  const matches = useApiQuery(query, (signal) => routing.address(municipality, query, signal))
-  if (status.state.status !== 'success' || status.state.data.status !== 'available') return null
-  return <details className="routing-picker"><summary>Buscar dirección</summary>
-    <form onSubmit={(event) => {
-      event.preventDefault()
-      const normalized = text.trim()
-      if (normalized.length >= 3) { if (normalized === query) matches.retry(); else setQuery(normalized) }
-    }}>
-      <label>Dirección<input value={text} minLength={3} maxLength={140} required onChange={(event) => setText(event.target.value)} /></label>
-      <Button type="submit" variant="secondary">Buscar</Button>
-    </form>
-    {query && <QueryContent query={matches} loading="Buscando dirección…">{(data) =>
-      data.status === 'busy' || data.status === 'unavailable' ? <Empty>El buscador no está disponible ahora. Intenta de nuevo.</Empty>
-        : data.items?.length ? <ul className="routing-library-list">{data.items.map((item) => <li key={item.label + positionLabel(item.position)}>
-          <Button variant="secondary" onClick={() => { apply(item.position); setQuery('') }}>{item.label}</Button>
-        </li>)}</ul> : <Empty>No se encontró esa dirección.</Empty>
-    }</QueryContent>}
-  </details>
 }
