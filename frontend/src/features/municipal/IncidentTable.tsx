@@ -1,4 +1,4 @@
-﻿import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, ChevronRight, MapPin } from 'lucide-react'
 import { Link, Outlet, useLocation, useMatch, useParams, useSearchParams } from 'react-router-dom'
 import { useMunicipalScope } from '../../app/access'
@@ -12,6 +12,7 @@ import { IncidentDate, PageControls, EvidenceList, QueryContent, StatusBadge } f
 import { communityPriorityLabel } from '../../services/community'
 import { PriorityLabel } from './PriorityRanking'
 import { IncidentReportActions } from './IncidentReportActions'
+import { incidentDateBounds, incidentDateError, localToday } from './incidentReportData'
 
 import { ResolutionPhoto } from '../incidents/OrderUi'
 import { CivicMap } from '../geospatial/Map'
@@ -26,6 +27,34 @@ function nextDate(day: string) {
   return date.toISOString().slice(0, 10)
 }
 
+function IncidentDateFilters({ initialFrom, initialUntil }: { initialFrom: string; initialUntil: string }) {
+  const [from, setFrom] = useState(initialFrom)
+  const [until, setUntil] = useState(initialUntil)
+  const [today, setToday] = useState(() => localToday())
+  useEffect(() => {
+    const refresh = () => setToday(localToday())
+    const timer = window.setInterval(refresh, 30_000)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [])
+  const bounds = incidentDateBounds(from, until, today)
+  const error = incidentDateError(from, until, { today })
+  return <>
+    <label>Desde (UTC)<input type="date" name="from" value={from} min={bounds.fromMin} max={bounds.fromMax}
+      aria-invalid={Boolean(error)} aria-describedby={error ? 'incident-date-error' : undefined}
+      onFocus={() => setToday(localToday())} onChange={event => { setToday(localToday()); setFrom(event.target.value) }} /></label>
+    <label>Hasta (UTC, inclusive)<input type="date" name="until" value={until} min={bounds.untilMin} max={bounds.untilMax}
+      aria-invalid={Boolean(error)} aria-describedby={error ? 'incident-date-error' : undefined}
+      onFocus={() => setToday(localToday())} onChange={event => { setToday(localToday()); setUntil(event.target.value) }} /></label>
+    {error && <p id="incident-date-error" className="form-error" role="alert" style={{ gridColumn: '1 / -1' }}>{error}</p>}
+  </>
+}
+
 export function IncidentsAdmin() {
   const { id: municipality, label: municipalityLabel } = useMunicipalScope()
   const [search, update] = useSearchParams()
@@ -33,14 +62,16 @@ export function IncidentsAdmin() {
   const serialized = search.toString()
   const rawOffset = Number(search.get('offset'))
   const offset = Number.isInteger(rawOffset) && rawOffset >= 0 && rawOffset <= 100000 ? rawOffset : 0
-  const query = useApiQuery(municipality + '?' + serialized, (signal) => {
+  const query = useApiQuery(municipality + '?' + serialized, async (signal) => {
+    const error = incidentDateError(search.get('from') ?? '', search.get('until') ?? '')
+    if (error) throw new Error(error)
     const filters = new URLSearchParams()
     for (const key of ['folio', 'status', 'categoryCode', 'from', 'order']) {
       const value = search.get(key)
       if (value) filters.set(key, value)
     }
     const until = search.get('until')
-    if (until && /^\d{4}-\d{2}-\d{2}$/.test(until) && Number.isFinite(Date.parse(until))) {
+    if (until) {
       filters.set('to', nextDate(until))
     }
     filters.set('offset', String(offset))
@@ -50,6 +81,7 @@ export function IncidentsAdmin() {
   function filter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const values = new FormData(event.currentTarget)
+    if (incidentDateError(String(values.get('from') ?? ''), String(values.get('until') ?? ''))) return
     const params = new URLSearchParams()
     for (const [name, value] of values) {
       if (typeof value === 'string' && value.trim()) params.set(name, value.trim())
@@ -70,8 +102,7 @@ export function IncidentsAdmin() {
           <option value="">Todas las categorías</option>
           {Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
-        <label>Desde (UTC)<input type="date" name="from" defaultValue={search.get('from') ?? ''} /></label>
-        <label>Hasta (UTC, inclusive)<input type="date" name="until" defaultValue={search.get('until') ?? ''} /></label>
+        <IncidentDateFilters initialFrom={search.get('from') ?? ''} initialUntil={search.get('until') ?? ''} />
         <label>Orden<select name="order" defaultValue={search.get('order') ?? 'desc'}>
           <option value="desc">Más recientes primero</option><option value="asc">Más antiguos primero</option>
         </select></label>

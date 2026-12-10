@@ -7,10 +7,32 @@ function validDay(day: string) {
   const date = new Date(day + 'T00:00:00Z')
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day && day >= '0001-01-01'
 }
-export function reportPeriod(from: string, until: string): ReportPeriod {
-  if (!validDay(from) || !validDay(until)) throw new Error('Selecciona las fechas Desde y Hasta para el reporte.')
-  if (from > until) throw new Error('La fecha Desde no puede ser posterior a Hasta.')
-  if (until === '9999-12-31') throw new Error('Selecciona una fecha final anterior a 9999-12-31.')
+// Calendar limits follow the user's local day; the API still receives UTC day boundaries.
+export const minimumIncidentDate = '0001-01-01'
+export function localToday(now = new Date()) {
+  return `${String(now.getFullYear()).padStart(4, '0')}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+}
+export function incidentDateError(from: string, until: string, { today = localToday(), required = false }: { today?: string; required?: boolean } = {}): string {
+  if (required && (!from || !until)) return 'Selecciona las fechas Desde y Hasta para el reporte.'
+  if (from && !validDay(from)) return 'La fecha Desde no es válida.'
+  if (until && !validDay(until)) return 'La fecha Hasta no es válida.'
+  if (from && from > today) return 'La fecha Desde no puede ser posterior a hoy.'
+  if (until && until > today) return 'La fecha Hasta no puede ser posterior a hoy.'
+  if (from && until && from > until) return 'La fecha Hasta no puede ser anterior a Desde.'
+  if (until === '9999-12-31') return 'Selecciona una fecha final anterior a 9999-12-31.'
+  return ''
+}
+export function incidentDateBounds(from: string, until: string, today = localToday()) {
+  return {
+    fromMin: minimumIncidentDate,
+    fromMax: validDay(until) && until <= today ? until : today,
+    untilMin: validDay(from) && from <= today ? from : minimumIncidentDate,
+    untilMax: today,
+  }
+}
+export function reportPeriod(from: string, until: string, today = localToday()): ReportPeriod {
+  const error = incidentDateError(from, until, { today, required: true })
+  if (error) throw new Error(error)
   const next = new Date(until + 'T00:00:00Z')
   next.setUTCDate(next.getUTCDate() + 1)
   return { from, until, to: next.toISOString().slice(0, 10) }
