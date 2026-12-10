@@ -102,6 +102,72 @@ public sealed class MunicipalWorkflowTests
         }
     }
 
+    [PostgresFact]
+    public async Task Completion_rejects_a_photo_from_a_previous_revision_until_refreshed()
+    {
+        var connection = Environment.GetEnvironmentVariable(PostgresFactAttribute.ConnectionVariable)!;
+        var schema = $"incident_photo_test_{Guid.NewGuid():N}";
+        await using var admin = new NpgsqlConnection(connection);
+        await admin.OpenAsync();
+        await using var create = new NpgsqlCommand($"CREATE SCHEMA {schema}", admin);
+        await create.ExecuteNonQueryAsync();
+        try
+        {
+            var scoped = new NpgsqlConnectionStringBuilder(connection) { SearchPath = schema }.ConnectionString;
+            var options = new DbContextOptionsBuilder<IncidentDbContext>().UseNpgsql(scoped).Options;
+            await using var db = new IncidentDbContext(options);
+            await db.Database.MigrateAsync();
+            var incident = IncidentDomainTests.CreateIncident();
+            var now = IncidentDomainTests.CreatedAt;
+            var manager = Guid.NewGuid();
+            var worker = Guid.NewGuid();
+            incident.AddReport(Guid.NewGuid(), $"QA-{Guid.NewGuid():N}", Guid.NewGuid(), "Bache", "Prueba de evidencia", now);
+            var review = incident.Review(manager, now, null);
+            var order = new WorkOrder(Guid.NewGuid(), incident, worker, manager, now, null);
+            var assignment = incident.Assign(order, null);
+            order.Start(worker, now, null);
+            var started = incident.Start(order, null);
+            order.AttachResolutionPhoto(Guid.NewGuid(), "qa/previous.png", "image/png", 100, worker, now);
+            var previousRevision = order.Revision;
+            order.UpdateProgress(worker, now.AddMinutes(1), 50, "Avance nuevo");
+            Assert.Equal(TimeSpan.Zero, order.ResolutionPhotoAt!.Value.Offset);
+            Assert.Equal(now.ToUniversalTime(), order.ResolutionPhotoAt.Value);
+            Assert.Equal(previousRevision, order.ResolutionPhotoRevision);
+            Assert.NotEqual(order.Revision, order.ResolutionPhotoRevision);
+            db.Incidents.Add(incident);
+            db.StatusHistory.AddRange(review, assignment, started);
+            db.WorkOrders.Add(order);
+            await db.SaveChangesAsync();
+            var revision = order.Revision;
+            db.ChangeTracker.Clear();
+            var scope = new WorkScope(incident.MunicipalityId, worker);
+            var workflow = new MunicipalWorkflow(new WorkflowStore(db), TimeProvider.System,
+                new IncidentEvents(new IncidentOutbox(db)));
+            await Assert.ThrowsAsync<WorkflowConflict>(() => workflow.ChangeOrderAsync(scope, order.Id, worker,
+                revision, WorkOrderAction.Completed, null, null, default));
+            db.ChangeTracker.Clear();
+            var tracked = await db.WorkOrders.SingleAsync(item => item.Id == order.Id);
+            Assert.Equal(TimeSpan.Zero, tracked.ResolutionPhotoAt!.Value.Offset);
+            Assert.Equal(now.ToUniversalTime(), tracked.ResolutionPhotoAt.Value);
+            Assert.Equal(WorkOrderStatus.InProgress, tracked.Status);
+            Assert.Equal(revision, tracked.Revision);
+            tracked.AttachResolutionPhoto(Guid.NewGuid(), "qa/current.png", "image/png", 101, worker, now.AddMinutes(2));
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+            var completed = await workflow.ChangeOrderAsync(scope, order.Id, worker, revision,
+                WorkOrderAction.Completed, null, null, default);
+            Assert.NotNull(completed);
+            Assert.Equal(WorkOrderStatus.Completed, completed.Status);
+            Assert.Equal(100, completed.Progress);
+            Assert.Equal(revision + 1, completed.Revision);
+        }
+        finally
+        {
+            await using var drop = new NpgsqlCommand($"DROP SCHEMA {schema} CASCADE", admin);
+            await drop.ExecuteNonQueryAsync();
+        }
+    }
+
     [Fact]
     public void Requires_review_and_completion_before_administrative_resolution()
     {

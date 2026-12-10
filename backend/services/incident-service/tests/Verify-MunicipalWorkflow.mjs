@@ -103,7 +103,7 @@ try {
   const creation = await settleIncidentEvents([report.incidentId])
   assert.deepEqual(creation.map(row => row.Type).sort(),
     ['IncidentCommunitySnapshotV1', 'IncidentCreatedV1', 'IncidentNotificationRequestedV1'].sort())
-  assert.equal(await geo(), undefined)
+  assert.equal((await geo())?.status, 'Pending', 'Un reporte pendiente debe aparecer en el mapa de incidentes activos')
   assert.equal((await call(community + '/summary', 200, citizenToken)).body.isOpen, true)
   await call(community + '/confirmations', 403, citizenToken, {})
   assert.equal((await call(community + '/confirmations', 200, adminToken, {})).body.confirmations, 1)
@@ -234,6 +234,7 @@ try {
   const review = (await status(incident, 200, 2, 'InReview', 'Se valida la solicitud')).body
   assert.equal(review.revision, 3)
   assert.equal(review.status, 'InReview')
+  await eventually(async () => (await geo())?.status === 'InReview', 'el incidente en revision en el mapa activo')
   const assign = (path, expected, workerId, revision) => call(path + '/orders', expected, adminToken, { workerId, revision })
   await assign(incident, 422, foreignWorker, review.revision)
   await assign(incident, 422, randomUUID(), review.revision)
@@ -313,7 +314,9 @@ try {
   assert.equal((await call(root + '/reports/' + report.id, 200, citizenToken)).body.status, 'Resolved')
   const published = await settleIncidentEvents([report.incidentId])
   assert.equal(published.filter(row => row.Type === 'IncidentResolvedV1').length, 1)
-  assert.equal((await geo()).status, 'Resolved')
+  assert.equal(db('geospatial_db', 'SELECT "Status" FROM geo_incidents WHERE "IncidentId"=' + scopedId), 'Resolved',
+    'La proyeccion debe conservar el estado Resolved')
+  assert.equal(await geo(), undefined, 'El mapa activo debe retirar el incidente resuelto')
   assert.equal((await call(community + '/summary', 200, adminToken)).body.isOpen, false)
   await call(community + '/confirmations', 409, peerToken, {})
   const notices = async token => (await call('/api/notifications/inbox', 200, token)).body

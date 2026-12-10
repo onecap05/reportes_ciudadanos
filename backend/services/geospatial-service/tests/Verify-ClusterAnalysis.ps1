@@ -1,4 +1,4 @@
-param([string]$Gateway = 'http://localhost:8080', [int]$OfflinePort = 5186, [string]$OfflineBase)
+﻿param([string]$Gateway = 'http://localhost:8080', [int]$OfflinePort = 5186, [string]$OfflineBase)
 
 $ErrorActionPreference = 'Stop'
 Push-Location (Join-Path $PSScriptRoot '../../../..')
@@ -71,7 +71,7 @@ FROM municipalities WHERE "StateCode" = '30' AND "MunicipalityCode" IN ('087','0
         (Fixture $xalapa -1300 0 $categories.noise)
         (0..2 | ForEach-Object { Fixture $coatepec (10 * $_) 0 $categories.chain })
         (Fixture $xalapa 0 0 $categories.chain 'Pending')
-        (Fixture $xalapa 0 0 $categories.chain 'InReview')
+        (Fixture $xalapa 0 0 $categories.chain 'InReview' '2005-01-10T00:00:00Z')
         (Fixture $xalapa 0 0 $categories.chain 'Rejected')
         (Fixture $xalapa 0 0 $categories.chain 'Cancelled')
         (Fixture $xalapa 0 0 $categories.chain 'Assigned' '2003-01-10T00:00:00Z' 'true')
@@ -122,10 +122,16 @@ SELECT json_build_object('inserted', (SELECT count(*) FROM seeded),
     Assert ((Get-Analysis 'clusters' @{ status = 'Resolved' }).metrics.incidentCount -eq 15) 'Filtro de estado incorrecto.'
     Assert ((Get-Analysis 'clusters' @{ from = '2003-01-02T00:00:00Z' }).metrics.incidentCount -eq 25) 'Filtro de tiempo incorrecto.'
     Assert ((Get-Analysis 'clusters' @{ to = '2003-01-31T18:00:00-06:00' }).metrics.incidentCount -eq 26) 'Normalizacion de zona horaria incorrecta.'
-    foreach ($state in 'Pending', 'InReview', 'Rejected', 'Cancelled') {
+    foreach ($state in 'Pending', 'Rejected', 'Cancelled') {
         Assert ((Get-Analysis 'clusters' @{ status = $state }).metrics.incidentCount -eq 0) "Se expuso el estado $state."
         Assert ((Get-Analysis 'hotspots' @{ status = $state }).metrics.hotspotCount -eq 0) "Se incluyo $state en hotspots."
     }
+    # Public analysis includes InReview. Keep its own date window so the original
+    # density-chain and hotspot fixtures retain their independent expected counts.
+    $review = Get-Analysis 'clusters' @{ status = 'InReview'; from = '2005-01-01T00:00:00Z'; to = '2005-02-01T00:00:00Z'; categoryCode = $categories.chain }
+    Assert ($review.metrics.incidentCount -eq 1 -and $review.metrics.isolatedIncidentCount -eq 1 -and $review.metrics.clusterCount -eq 0) 'El analisis debe incluir el incidente en revision sin inventar un cluster.'
+    $reviewHot = Get-Analysis 'hotspots' @{ status = 'InReview'; from = '2005-01-01T00:00:00Z'; to = '2005-02-01T00:00:00Z'; categoryCode = $categories.chain }
+    Assert ($reviewHot.metrics.incidentCount -eq 1 -and $reviewHot.metrics.hotspotCount -eq 0) 'Un incidente en revision aislado no debe ser hotspot.'
     $inactiveId = [guid]::NewGuid().ToString()
     try {
         $inserted = Db (@'
@@ -210,7 +216,7 @@ SELECT count(*) FROM seeded;
     $exactSql = Get-Content -Raw 'backend/services/geospatial-service/src/UrbanGo.Geospatial.Infrastructure/Persistence/ClusterAnalysis.sql'
     $params = @{ municipalityId = "'$xalapa'::uuid"; periodStart = "'2004-01-01T00:00:00Z'::timestamptz"
         periodEnd = "'2004-01-02T00:00:00Z'::timestamptz"; category = "'$($categories.large)'::text"; status = 'NULL::text'
-        publicStatuses = "ARRAY['Assigned','InProgress','Resolved']::text[]"; probeLimit = '3001'
+        publicStatuses = "ARRAY['InReview','Assigned','InProgress','Resolved']::text[]"; probeLimit = '3001'
         epsMeters = '5::double precision'; minPoints = '2'; bufferMeters = '25::double precision' }
     foreach ($key in $params.Keys) { $exactSql = $exactSql.Replace("@$key", $params[$key]) }
     $plan = Db "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) $exactSql;"

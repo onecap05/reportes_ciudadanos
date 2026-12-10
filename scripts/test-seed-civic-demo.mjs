@@ -152,6 +152,19 @@ test('la resolución pasa por revisión, asignación, avance, finalización y re
       order = { id: 'order-id', incidentId: 'incident-id', workerId: 'worker-id', status, revision: 1, progress: 0 }
       return { data: order }
     }
+    if (method === 'POST' && path.includes('/resolution-photo?')) {
+      assert.equal(token, 'worker')
+      assert.equal(path.split('?')[1], 'revision=' + order.revision)
+      assert.equal(order.status, 'InProgress')
+      assert.ok(body instanceof FormData)
+      const photo = body.get('file')
+      assert.equal(photo.name, 'DEMO-reparacion.png')
+      assert.equal(photo.type, 'image/png')
+      assert.deepEqual(new Uint8Array(await photo.arrayBuffer()).slice(0, 4), Uint8Array.of(137, 80, 78, 71))
+      order.resolutionPhotoRevision = order.revision
+      actions.push('resolution-photo')
+      return { data: { order } }
+    }
     if (method === 'POST') {
       const operation = path.split('/').at(-1)
       assert.equal(token, 'worker')
@@ -160,12 +173,15 @@ test('la resolución pasa por revisión, asignación, avance, finalización y re
       actions.push(operation)
       if (operation === 'start') order.status = status = 'InProgress'
       if (operation === 'progress') order.progress = body.progress
-      if (operation === 'complete') order.status = 'Completed'
+      if (operation === 'complete') {
+        assert.equal(order.resolutionPhotoRevision, body.revision)
+        order.status = 'Completed'
+      }
     }
     return { data: { order } }
   }
   await applyPlan([fixture], journal, { citizen: 'sesion', xalapaManager: 'municipal', xalapaWorker: 'worker' }, () => {}, call)
-  assert.deepEqual(actions, ['InReview', 'Assigned', 'start', 'progress', 'complete', 'Resolved'])
+  assert.deepEqual(actions, ['InReview', 'Assigned', 'start', 'progress', 'resolution-photo', 'complete', 'Resolved'])
   assert.equal(journal.reports.resuelto.status, 'Resolved')
   assert.equal(journal.reports.resuelto.orderId, 'order-id')
 })

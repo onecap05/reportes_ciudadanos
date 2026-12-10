@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 Push-Location (Join-Path $PSScriptRoot '../../../..')
 $suffix = [guid]::NewGuid().ToString('N')
 $api = "urbango-geo-dupes-$suffix"
@@ -154,14 +154,31 @@ RETURNING "IncidentId";
     Assert ((Search @{ categoryCode = 'street-lighting' }).candidates.Count -eq 0) 'Se aplicó un radio incorrecto al alumbrado.'
     Assert ((Search @{ categoryCode = 'power-outage' }).candidates[0].incidentId -eq $ids.outage) 'Se aplicó un radio incorrecto a fallas eléctricas.'
     Assert ((Search @{ categoryCode = "absent-$suffix" }).candidates.Count -eq 0) 'Un resultado vacío devolvió candidatos.'
-    $bounds = "http://api-gateway:8080/api/geo/incidents/in-bounds?south=19.2&west=-97.2&north=19.8&east=-96.6"
-    foreach ($status in 'Pending', 'InReview') {
+    # The current map includes Pending and InReview as well as Assigned/InProgress.
+    # Validate visibility by fixture ID, not the number of unrelated records in the database.
+    $bounds = "http://api-gateway:8080/api/geo/incidents/in-bounds?south=19.2&west=-97.2&north=19.8&east=-96.6&municipalityId=$($xalapa.id)&limit=100"
+    $visibleByStatus = @{
+        Pending = @($ids.first, $ids.belowThreshold, $ids.distant, $ids.old, $ids.future)
+        InReview = @($ids.tied, $ids.second)
+        Assigned = @($ids.medium)
+        InProgress = @($ids.low)
+    }
+    foreach ($status in $visibleByStatus.Keys) {
         $public = Request "$bounds&categoryCode=pothole&status=$status" $null '' 200
-        Assert ($public.items.Count -eq 0) "El mapa público expuso $status."
+        foreach ($visible in $visibleByStatus[$status]) {
+            Assert ($visible -in $public.items.incidentId) "El mapa publico omitio el incidente de prueba $visible ($status)."
+        }
+        foreach ($item in @($public.items)) {
+            Assert ($item.status -eq $status) "El mapa publico no respeto el filtro $status."
+        }
     }
     $public = Request "$bounds&categoryCode=pothole" $null '' 200
-    foreach ($private in @($ids.first, $ids.tied, $ids.second, $ids.conflict, $ids.rejected, $ids.cancelled)) {
-        Assert ($private -notin $public.items.incidentId) 'Una proyección privada apareció en el mapa público.'
+    foreach ($hidden in @($ids.conflict, $ids.rejected, $ids.cancelled, $ids.resolved)) {
+        Assert ($hidden -notin $public.items.incidentId) 'Una proyeccion cerrada o conflictiva aparecio en el mapa publico.'
+    }
+    foreach ($status in 'Resolved', 'Rejected', 'Cancelled') {
+        $closed = Request "$bounds&categoryCode=pothole&status=$status" $null '' 200
+        Assert ($closed.items.Count -eq 0) "El mapa publico incluyo el estado cerrado $status."
     }
     foreach ($patch in @(@{ latitude = 91 }, @{ longitude = -181 }, @{ longitude = '0' }, @{ latitude = $null },
         @{ limit = 26 }, @{ limit = 0 }, @{ referenceTime = '2001-01-10T18:00:00' }, @{ referenceTime = $null },
