@@ -513,6 +513,15 @@ button:disabled {
 .map-page {
   min-width: 0;
 }
+.map-page .map-title {
+  padding-bottom: .85rem;
+  border-bottom: 1px solid var(--border);
+}
+.map-page .result-list article.active {
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+}
+.map-page .legend { border-radius: var(--radius-control); box-shadow: var(--shadow-soft); }
 .map-page.has-incident-details {
   grid-template-columns: minmax(270px, 320px) minmax(300px, 1fr) minmax(340px, 390px);
 }
@@ -522,7 +531,7 @@ button:disabled {
   overflow: auto;
   padding: 16px;
   border-left: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--surface-raised);
   color: var(--text);
   z-index: 3;
 }
@@ -535,7 +544,7 @@ button:disabled {
   justify-content: space-between;
   gap: 12px;
   padding: 8px 0 12px;
-  background: var(--surface);
+  background: var(--surface-raised);
 }
 .incident-map-details-header h2 {
   margin: 0;

@@ -15,8 +15,9 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { paths } from '../../app/routes'
+import pothole from '../../assets/pothole-prototype.jpg'
 import { Button, Logo } from '../../components/ui'
 import { CivicMap } from '../geospatial/Map'
 
@@ -51,6 +52,11 @@ export function Landing() {
         </div>
         <div className="hero-visual">
           <CivicMap />
+          <Link className="hero-map-link card" to={paths.map + '?categoria=pothole'}>
+            <img src={pothole} alt="" width="64" height="58" />
+            <strong>Explorar baches</strong>
+            <ChevronRight size={18} aria-hidden="true" />
+          </Link>
         </div>
       </section>
       <section className="section" id="how">

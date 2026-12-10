@@ -385,6 +385,20 @@ button {
   position: relative;
   min-height: 500px;
 }
+.hero-map-link {
+  position: absolute;
+  inset-inline-start: clamp(.5rem, 2vw, 1.5rem);
+  inset-block-end: 1.25rem;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .45rem .75rem .45rem .45rem;
+  color: var(--text);
+  box-shadow: var(--shadow-soft);
+}
+.hero-map-link img { object-fit: cover; border-radius: var(--radius-control); }
+.hero-map-link:hover { color: var(--accent-text); border-color: var(--accent-border); }
 .hero-visual .mini-map {
   height: 480px;
   transform: rotate(1.5deg);
@@ -3967,7 +3981,14 @@ tbody tr:hover {
   color: var(--ink);
 }
 .app.dark .auth-side {
-  background: var(--navy-deep);
+  background: linear-gradient(150deg, var(--navy-deep), #35315f);
+}
+.auth-page .auth-card {
+  padding: var(--space-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
 }
 
 @keyframes toastin {
