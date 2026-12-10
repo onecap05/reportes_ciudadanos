@@ -137,9 +137,17 @@ await call('GET', scoped(xalapa) + '/access', 200, undefined, workerToken)
 await call('GET', work, 200, undefined, workerToken)
 console.log('OK Trabajador acotado, sin escalación, suspensión visible y protección del último encargado')
 
+let browserError
 if (process.argv.includes('--browser')) {
-  const { checkAdminBrowser } = await import('../frontend/tests/admin-browser.mjs')
-  await checkAdminBrowser({ gateway, adminEmail, managerEmail, workerEmail, password })
+  try {
+    const citizenEmail = await register('citizen')
+    const { checkAdminBrowser } = await import('../frontend/tests/admin-browser.mjs')
+    await checkAdminBrowser({ gateway, adminEmail, managerEmail, workerEmail, citizenEmail, password })
+  } catch (error) {
+    // Finish all independent administration API assertions, then report the browser failure.
+    browserError = error
+    console.error('FALLO navegador de administracion:', error.stack ?? error.message)
+  }
 }
 
 const retryAddress = testEmail('smtp-retry')
@@ -173,3 +181,4 @@ for (const expected of ['system-admin.bootstrap', 'worker.invitation-accept', 'm
 assert.equal(sql('SELECT count(*) FROM personnel_invitations WHERE length("TokenHash") = 64;'), '3')
 assert.equal(sql('SELECT count(*) FROM municipal_role_assignments WHERE "Role" = \'worker\';'), '0')
 console.log('OK Revocación, traslado atómico, hashes y auditoría')
+if (browserError) throw browserError

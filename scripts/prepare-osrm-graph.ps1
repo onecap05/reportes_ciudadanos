@@ -1,12 +1,15 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string] $Extract,
     [Parameter(Mandatory)][string] $Source,
-    [string] $OutputDirectory = (Join-Path (Split-Path -Parent $PSScriptRoot) '.local/osrm')
+    [string] $OutputDirectory
 )
 
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
+    $OutputDirectory = Join-Path (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)) '.local/osrm'
+}
 $image = 'ghcr.io/project-osrm/osrm-backend:v26.11.0-debian'
 $extractFile = Get-Item -LiteralPath $Extract
 if ($extractFile.PSIsContainer -or $extractFile.Length -eq 0 -or $extractFile.Name -notmatch '\.osm(\.pbf)?$') {

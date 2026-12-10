@@ -87,12 +87,13 @@ public sealed class WorkOrder
     public void AttachResolutionPhoto(Guid id, string key, string mime, int size, Guid actor, DateTimeOffset at)
     {
         if (Status != WorkOrderStatus.InProgress) throw WorkflowConflict.InvalidTransition();
+        var timestamp = IncidentData.RequiredUtc(at, nameof(at));
         ResolutionPhotoId = id;
         ResolutionPhotoKey = key;
         ResolutionPhotoMime = mime;
         ResolutionPhotoSize = size;
         ResolutionPhotoActor = actor;
-        ResolutionPhotoAt = at;
+        ResolutionPhotoAt = timestamp;
         ResolutionPhotoRevision = Revision;
     }
 
