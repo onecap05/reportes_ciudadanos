@@ -14,7 +14,7 @@ internal static class PublicIncidentEndpoints
         incidents.MapGet("", MapDetailsAsync);
         incidents.MapGet("/{id:guid}", DetailAsync);
         incidents.MapGet("/{id:guid}/evidence", PublicEvidenceAsync);
-        incidents.MapGet("/{id:guid}/evidence/{evidenceId:guid}", PublicImageAsync);
+        incidents.MapMethods("/{id:guid}/evidence/{evidenceId:guid}", ["GET", "HEAD"], PublicMediaAsync);
     }
 
     private static async Task<IResult> MapDetailsAsync(HttpRequest request, IReportRepository reports,
@@ -53,7 +53,7 @@ internal static class PublicIncidentEndpoints
         return Results.Ok(await evidence.ListPublicAsync(id, cancellationToken));
     }
 
-    private static async Task<IResult> PublicImageAsync(Guid id, Guid evidenceId, HttpContext context,
+    internal static async Task<IResult> PublicMediaAsync(Guid id, Guid evidenceId, HttpContext context,
         IReportEvidenceAccess evidence, EvidenceImageReader images, EvidenceLimits limits,
         [FromServices] ILogger<Program> logger, CancellationToken cancellationToken)
     {
@@ -62,7 +62,13 @@ internal static class PublicIncidentEndpoints
         response.Headers.XContentTypeOptions = "nosniff";
         response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
         var download = await evidence.DownloadPublicAsync(id, evidenceId, cancellationToken);
-        if (download is null || download.Metadata.Kind != "image" || download.Metadata.Size > limits.MaxBytes)
+        if (download is null)
+            return Results.NotFound();
+        if (download.Metadata is { Kind: "video", MimeType: "video/mp4" or "video/webm" } video &&
+            video.Size <= limits.MaxVideoBytes)
+            return await EvidenceEndpoints.DownloadResultAsync(context, () => Task.FromResult<EvidenceDownload?>(download),
+                $"video-{evidenceId:N}");
+        if (download.Metadata.Kind != "image" || download.Metadata.Size > limits.MaxBytes)
             return Results.NotFound();
 
         try

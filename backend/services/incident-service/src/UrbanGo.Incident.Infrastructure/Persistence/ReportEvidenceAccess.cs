@@ -36,7 +36,6 @@ public sealed class ReportEvidenceAccess(IncidentDbContext db, IEvidenceObjectSt
             item.Id == evidenceId && item.ReportId == reportId && item.Ready &&
             db.Reports.Any(report => report.Id == reportId && report.CitizenId == citizenId), cancellationToken);
         if (row is null) return EvidencePublicationOutcome.NotFound;
-        if (row.Kind != EvidenceKind.Image) return EvidencePublicationOutcome.UnsupportedKind;
         row.SetPubliclyVisible(publiclyVisible);
         await db.SaveChangesAsync(cancellationToken);
         return EvidencePublicationOutcome.Updated;
@@ -187,7 +186,7 @@ public sealed class ReportEvidenceAccess(IncidentDbContext db, IEvidenceObjectSt
             db.Reports.Any(report => report.Id == row.ReportId && report.CitizenId == citizenId));
 
     private IQueryable<ReportEvidence> PublicForIncident(Guid incidentId) =>
-        db.ReportEvidence.AsNoTracking().Where(row => row.Ready && row.PubliclyVisible && row.Kind == EvidenceKind.Image &&
+        db.ReportEvidence.AsNoTracking().Where(row => row.Ready && row.PubliclyVisible &&
             db.Reports.Any(report => report.Id == row.ReportId && report.IncidentId == incidentId) &&
             db.Incidents.Any(incident => incident.Id == incidentId &&
                 incident.Status != IncidentStatus.Rejected && incident.Status != IncidentStatus.Cancelled));

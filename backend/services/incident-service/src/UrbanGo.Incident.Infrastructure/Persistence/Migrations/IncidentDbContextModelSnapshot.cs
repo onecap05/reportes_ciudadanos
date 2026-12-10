@@ -293,7 +293,7 @@ namespace UrbanGo.Incident.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_report_evidence_mime", "(\"Kind\" = 'Image' AND \"MimeType\" IN ('image/jpeg','image/png','image/webp')) OR (\"Kind\" = 'Video' AND \"MimeType\" IN ('video/mp4','video/webm'))");
 
-                            t.HasCheckConstraint("CK_report_evidence_public_images", "NOT \"PubliclyVisible\" OR (\"Kind\" = 'Image' AND \"MimeType\" IN ('image/jpeg','image/png','image/webp'))");
+                            t.HasCheckConstraint("CK_report_evidence_public_media", "NOT \"PubliclyVisible\" OR (\"Ready\" AND ((\"Kind\" = 'Image' AND \"MimeType\" IN ('image/jpeg','image/png','image/webp')) OR (\"Kind\" = 'Video' AND \"MimeType\" IN ('video/mp4','video/webm'))))");
 
                             t.HasCheckConstraint("CK_report_evidence_size", " \"Size\" > 0 ");
                         });

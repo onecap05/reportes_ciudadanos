@@ -89,6 +89,15 @@ public sealed class VideoEvidenceTests
                     "Size", "ContentHash", "CreatedAt", "TouchedAt", "Ready")
                 VALUES ({id}, {report.Id}, {key}, 'original.png', 'image/png', 120, {hash}, {date}, {date}, TRUE)
                 """);
+            const string previous = "20261209090000_CrewOrdersAndResolutionPhotos";
+            await db.GetService<IMigrator>().MigrateAsync(previous);
+            var oldVideo = new ReportEvidence(Guid.NewGuid(), report.Id, "original.webm", "video/webm", 300,
+                new string('A', 64), date);
+            oldVideo.Complete(300);
+            db.ReportEvidence.Add(oldVideo);
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+
             await db.Database.MigrateAsync();
             var saved = await db.ReportEvidence.SingleAsync(row => row.Id == id);
             Assert.Equal(EvidenceKind.Image, saved.Kind);
@@ -97,6 +106,18 @@ public sealed class VideoEvidenceTests
             Assert.Equal(key, saved.ObjectKey);
             Assert.Equal(120, saved.Size);
             Assert.Equal(hash, saved.ContentHash);
+            var video = await db.ReportEvidence.SingleAsync(row => row.Id == oldVideo.Id);
+            Assert.False(video.PubliclyVisible);
+            Assert.Equal(oldVideo.ObjectKey, video.ObjectKey);
+            video.SetPubliclyVisible(true);
+            await db.SaveChangesAsync();
+
+            await db.GetService<IMigrator>().MigrateAsync(previous);
+            db.ChangeTracker.Clear();
+            var rolledBack = await db.ReportEvidence.SingleAsync(row => row.Id == oldVideo.Id);
+            Assert.False(rolledBack.PubliclyVisible);
+            Assert.True(rolledBack.Ready);
+            Assert.Equal(oldVideo.ObjectKey, rolledBack.ObjectKey);
         }
         finally
         {
