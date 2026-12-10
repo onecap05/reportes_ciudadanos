@@ -112,6 +112,7 @@ services:
       ObjectStorage__SecretKey: ${MINIO_ROOT_PASSWORD}
       Geospatial__InternalToken: ${GEOSPATIAL_INTERNAL_TOKEN:-}
       ReverseGeocoding__Endpoint: ${INCIDENT_REVERSE_GEOCODING_ENDPOINT:-http://nominatim:8080/reverse}
+      GEOAPIFY_API_KEY: ${GEOAPIFY_API_KEY:-}
       Routing__BaseUrl: ${INCIDENT_ROUTING_BASE_URL:-}
       Routing__MaxStops: ${INCIDENT_ROUTING_MAX_STOPS:-20}
       Routing__TimeoutSeconds: ${INCIDENT_ROUTING_TIMEOUT_SECONDS:-8}

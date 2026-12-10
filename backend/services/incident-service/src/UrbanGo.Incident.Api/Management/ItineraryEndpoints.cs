@@ -61,9 +61,11 @@ internal static class ItineraryEndpoints
         return rejection ?? Results.Ok(await store.OrdersAsync(actor.MunicipalityId, workerId, page, ct, crewId));
     }
 
-    private static async Task<IResult> AddressAsync(string? query, [FromServices] NominatimReverseGeocoder geocoder, CancellationToken ct)
+    private static async Task<IResult> AddressAsync(string? query, HttpContext http,
+        [FromServices] GeoapifyAutocomplete geocoder, CancellationToken ct)
     {
-        if (!geocoder.CanSearch) return Results.Ok(new { status = "not_configured" });
+        http.Response.Headers.CacheControl = "no-store";
+        if (!geocoder.IsConfigured) return Results.Ok(new { status = "not_configured" });
         if (query is null) return Results.Ok(new { status = "available" });
         var text = query.Trim();
         if (text.Length is < 3 or > 140) return Results.BadRequest(new { message = "Escribe de 3 a 140 caracteres de la dirección." });

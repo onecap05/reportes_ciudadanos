@@ -500,7 +500,7 @@ Las rutas municipales siguientes usan el prefijo `/api/incidents/municipalities/
 | Operación | Contrato |
 |---|---|
 | `GET /orders?workerId=…&offset=0&limit=20` | Órdenes activas del trabajador, ubicación, categoría, estado y prioridad si está disponible |
-| `GET /address?query=…` | Búsqueda explícita en la misma instancia privada de Nominatim. Sin `query` informa disponibilidad |
+| `GET /address?query=…` | Autocompletado explícito con Geoapify. Sin `query` informa si la clave está configurada |
 | `POST /` | Crea un borrador con `{ id, preview }`, donde `preview` es la respuesta firmada completa y `id` es un UUID generado una vez por borrador. Repite ambos al recuperar una respuesta perdida |
 | `GET /` y `GET /{id}` | Lista paginada y detalle del municipio |
 | `POST /{id}/publish` | Publica con `{ revision, acknowledgeExcluded, replacesId? }`. Con `replacesId` cancela el publicado anterior del mismo trabajador en la misma transacción |

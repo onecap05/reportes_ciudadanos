@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using UrbanGo.Incident.Api.Integrations;
 using UrbanGo.Incident.Api.Management;
 using UrbanGo.Incident.Application.Management;
+using UrbanGo.Incident.Application.Reports;
 using UrbanGo.Incident.Domain.Incidents;
 using UrbanGo.Incident.Infrastructure;
 using UrbanGo.Incident.Infrastructure.Persistence;
@@ -219,6 +220,7 @@ public sealed class WorkOrderRouteTests
         builder.Services.AddScoped<IncidentPriorities>();
         builder.Services.AddDataProtection();
         builder.Services.AddSingleton<RoutePreviewGrant>();
+        builder.Services.AddSingleton<ITerritoryValidator>(new RouteTerritory());
         builder.Services.AddSingleton(Planner(new StubRoads(CompleteMatrix(2)), new(), First));
         builder.Services.AddSingleton(new IdentitySessionClient(new HttpClient(new TestHandler(request =>
         {
@@ -286,6 +288,13 @@ public sealed class WorkOrderRouteTests
             .Select(to => (RoadCost?)new RoadCost(from == to ? 0 : 100, from == to ? 0 : 50)).ToArray()).ToArray();
         foreach (var (from, to, seconds) in overrides) rows[from][to] = new(100, seconds);
         return new(rows, Enumerable.Repeat(true, count).ToArray());
+    }
+
+    private sealed class RouteTerritory : ITerritoryValidator
+    {
+        public Task<TerritoryValidation> ValidateAsync(
+            double latitude, double longitude, CancellationToken cancellationToken) =>
+            Task.FromResult(new TerritoryValidation(TerritoryOutcome.Inside, Municipality));
     }
 
     private sealed class StubOrders(RouteOrder[] orders) : IRouteOrderReader

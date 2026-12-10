@@ -58,7 +58,6 @@ public sealed class ReportAddressTests
             throw new InvalidOperationException("No se esperaba una llamada sin proveedor.")), new FrozenClock(),
             new ConfigurationBuilder().AddInMemoryCollection().Build());
 
-        Assert.False(geocoder.CanSearch);
         Assert.Equal(new AddressSuggestion("not_configured"), await geocoder.FindAsync(19.53, -96.92, default));
     }
 
