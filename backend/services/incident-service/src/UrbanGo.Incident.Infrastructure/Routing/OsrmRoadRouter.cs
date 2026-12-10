@@ -14,7 +14,7 @@ public sealed class OsrmRoadRouter(HttpClient http, RoutePlanningOptions options
     public async Task<RoadMatrix> MatrixAsync(IReadOnlyList<RoutePoint> points, CancellationToken ct)
     {
         var table = await GetAsync<OsrmTable>(TablePath(points), ct);
-        if (table.Code != "NoSegment") return ParseTable(table, points.Count);
+        if (table.Code != "NoSegment") return await ParseTableAsync(table, points, ct);
 
         // OSRM rejects the whole Table if any point cannot snap. Check individual
         // points only in that case, then obtain one matrix for the remaining points.
@@ -35,7 +35,8 @@ public sealed class OsrmRoadRouter(HttpClient http, RoutePlanningOptions options
         var costs = Enumerable.Range(0, points.Count).Select(_ => new RoadCost?[points.Count]).ToArray();
         if (usable.Length >= 2)
         {
-            var subset = ParseTable(await GetAsync<OsrmTable>(TablePath(usable.Select(i => points[i]).ToArray()), ct), usable.Length);
+            var subsetPoints = usable.Select(i => points[i]).ToArray();
+            var subset = await ParseTableAsync(await GetAsync<OsrmTable>(TablePath(subsetPoints), ct), subsetPoints, ct);
             for (var i = 0; i < usable.Length; i++)
             {
                 snappable[usable[i]] = subset.Snappable[i];
@@ -50,28 +51,33 @@ public sealed class OsrmRoadRouter(HttpClient http, RoutePlanningOptions options
         var response = await GetAsync<OsrmRoute>(
             Path("route", points, "overview=full&geometries=geojson&steps=false&alternatives=false&continue_straight=false"), ct);
         if (response.Code is "NoRoute" or "NoSegment")
-            throw new RoutePlanningException("itinerary_unreachable", "OSRM no encontró un recorrido válido para el orden de visitas propuesto.");
+            throw UnreachableItinerary();
         if (response.Code != "Ok" || response.Routes is not [ { } route ] ||
             response.Waypoints?.Length != points.Count || route.Legs?.Length != points.Count - 1 ||
             route.Geometry is not { Type: "LineString", Coordinates.Length: >= 2 } geometry ||
-            !geometry.Coordinates.All(IsPosition) || !response.Waypoints.All(IsNearby))
+            !geometry.Coordinates.All(IsPosition))
             throw InvalidResponse();
 
-        return new(geometry, ReadCost(route.Distance, route.Duration),
-            route.Legs.Select(leg => leg is null ? throw InvalidResponse() : ReadCost(leg.Distance, leg.Duration)).ToArray(),
+        var total = ReadCost(route.Distance, route.Duration);
+        var legs = route.Legs.Select(leg => leg is null ? throw InvalidResponse() : ReadCost(leg.Distance, leg.Duration)).ToArray();
+        var nearby = response.Waypoints.Select(IsNearby).ToArray();
+        if (nearby.Contains(false)) throw UnreachableItinerary();
+        return new(geometry, total, legs,
             response.Waypoints.Select(point => new RoutePoint(point!.Location![1], point.Location[0])).ToArray());
     }
 
-    private RoadMatrix ParseTable(OsrmTable table, int count)
+    private async Task<RoadMatrix> ParseTableAsync(OsrmTable table, IReadOnlyList<RoutePoint> points, CancellationToken ct)
     {
+        var count = points.Count;
         if (table.Code == "NoTable")
             throw new RoutePlanningException("matrix_unreachable", "OSRM no encontró conexiones transitables entre los puntos enviados.");
         if (table.Code != "Ok" || table.Durations?.Length != count || table.Distances?.Length != count ||
             table.Sources?.Length != count || table.Destinations?.Length != count)
             throw InvalidResponse();
 
-        var snappable = table.Sources.Zip(table.Destinations, (source, destination) => IsNearby(source) && IsNearby(destination)).ToArray();
+        var snappable = table.Sources.Zip(table.Destinations, (source, destination) => IsNearby(source) & IsNearby(destination)).ToArray();
         var rows = new RoadCost?[count][];
+        var recheck = new List<(int Source, int Destination)>();
         for (var source = 0; source < count; source++)
         {
             var distances = table.Distances[source];
@@ -80,10 +86,32 @@ public sealed class OsrmRoadRouter(HttpClient http, RoutePlanningOptions options
             rows[source] = new RoadCost?[count];
             for (var destination = 0; destination < count; destination++)
             {
-                if (distances[destination] is null && durations[destination] is null) continue;
-                rows[source][destination] = ReadCost(distances[destination], durations[destination]);
+                var distance = distances[destination];
+                var duration = durations[destination];
+                if (distance is null && duration is null) continue;
+                // MLD can emit a negative distance for a zero-duration connection
+                // between nearby snaps. Obtain the directed cost from Route instead.
+                if (source != destination && duration == 0 && distance is < 0 && double.IsFinite(distance.Value))
+                {
+                    if (snappable[source] && snappable[destination]) recheck.Add((source, destination));
+                    continue;
+                }
+                rows[source][destination] = ReadCost(distance, duration);
             }
         }
+        await Parallel.ForEachAsync(recheck, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
+            async (cell, token) =>
+            {
+                try
+                {
+                    var path = await RouteAsync([points[cell.Source], points[cell.Destination]], token);
+                    rows[cell.Source][cell.Destination] = path.Total;
+                }
+                catch (RoutePlanningException exception) when (exception.Reason == "itinerary_unreachable")
+                {
+                    // Leave this directed cell disconnected.
+                }
+            });
         return new(rows, snappable);
     }
 
@@ -129,6 +157,8 @@ public sealed class OsrmRoadRouter(HttpClient http, RoutePlanningOptions options
 
     private static RoutePlanningException InvalidResponse() =>
         new("routing_invalid_response", "El proveedor devolvió datos de ruta incompletos o incompatibles.");
+    private static RoutePlanningException UnreachableItinerary() =>
+        new("itinerary_unreachable", "OSRM no encontró un recorrido válido para el orden de visitas propuesto.");
     private static RoutePlanningException Unavailable() =>
         new("routing_unavailable", "El servicio de cálculo de rutas no está disponible. Inténtalo nuevamente.");
 
