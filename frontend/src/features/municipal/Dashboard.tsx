@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Clock, Search, ClipboardList, Wrench, CheckCircle2 } from 'lucide-react'
+import { ArrowRight, Clock, Search, ClipboardList, Wrench, CheckCircle2, Route } from 'lucide-react'
 import { countOf, municipalIncidents, type CountByKey } from '../../services/incidents'
 import { categories, type Category } from "../../types/civic"
 import { QueryContent } from "../incidents/IncidentUi"
@@ -17,6 +17,55 @@ import './communityRanking.css'
 
 const stats = [['Pending', 'Pendientes', Clock], ['InReview', 'En revisión', Search], ['Assigned', 'Asignados', ClipboardList],
   ['InProgress', 'En proceso', Wrench], ['Resolved', 'Resueltos', CheckCircle2]] as const
+const quickActions = [
+  [Search, 'Revisar pendientes', paths.incidents + '?status=Pending'],
+  [Wrench, 'Supervisar reparaciones', paths.orders],
+  [ClipboardList, 'Organizar equipos', paths.staff],
+  [Route, 'Planificar recorridos', paths.municipalRoutes],
+] as const
+const chartColors = ['#756af6', '#e5a33d', '#178c77', '#526cca', '#dc4c64', '#758196']
+const shortDay = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+
+function IncidentTrend({ daily }: { daily: { day: string; count: number }[] }) {
+  const series = [...daily].sort((a, b) => a.day.localeCompare(b.day))
+  const max = Math.max(1, ...series.map(({ count }) => count))
+  const points = series.map(({ count }, index) => [index * 100 / Math.max(1, series.length - 1), 94 - count * 88 / max])
+  const line = points.map(point => point.join(',')).join(' ')
+  return <section className="card muni-chart muni-trend">
+    <h3>Incidentes registrados</h3><p>Últimos 30 días · UTC</p>
+    {series.some(({ count }) => count > 0) ? <>
+      <div className="muni-trend-plot" aria-hidden="true">
+        <span>{max}</span><span>0</span>
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+          <polygon points={`0,94 ${line} ${points.at(-1)?.[0] ?? 0},94`} />
+          <polyline points={line} vectorEffect="non-scaling-stroke" />
+          {points.length === 1 && <circle cx={points[0][0]} cy={points[0][1]} r="2" />}
+        </svg>
+      </div>
+      <div className="muni-chart-dates"><span>{shortDay.format(new Date(series[0].day))}</span><span>{shortDay.format(new Date(series[series.length - 1].day))}</span></div>
+      <details><summary>Ver registros diarios</summary><ul>{series.map(({ day, count }) =>
+        <li key={day}>{shortDay.format(new Date(day))} · {count}</li>)}</ul></details>
+    </> : <Empty>No hay registros en el periodo.</Empty>}
+  </section>
+}
+
+function CategoryChart({ items }: { items: CountByKey[] }) {
+  const total = items.reduce((sum, item) => sum + item.count, 0)
+  let position = 0
+  const slices = items.filter(item => item.count > 0).map((item, index) => {
+    const start = position
+    position += item.count
+    return { ...item, color: chartColors[index % chartColors.length], start: 100 * start / total, end: 100 * position / total }
+  })
+  return <section className="card muni-chart">
+    <h3>Por categoría</h3>
+    {total > 0 ? <>
+      <div className="muni-donut" aria-hidden="true" style={{ background: `conic-gradient(${slices.map(slice => `${slice.color} ${slice.start}% ${slice.end}%`).join(',')})` }}><strong>{total}</strong></div>
+      <ul className="muni-chart-legend">{slices.map(slice => <li key={slice.key}><i style={{ background: slice.color }} />
+        <span>{categories[slice.key as Category] ?? slice.key}</span><strong>{slice.count}</strong></li>)}</ul>
+    </> : <Empty>No hay incidentes por categoría.</Empty>}
+  </section>
+}
 
 function Counts({ items, label }: { items: CountByKey[]; label: (key: string) => string }) {
   const max = Math.max(1, ...items.map((item) => item.count))
@@ -32,30 +81,39 @@ export function Dashboard() {
   const staff = useApiQuery(id, signal => municipalIncidents.staff(id, signal))
   const ranking = useApiQuery(id, (signal) => community.ranking(id, signal))
   return <main className="admin-content municipal-dashboard">
-    <div className="guided-intro"><span className="guided-eyebrow">Panel municipal · {label}</span><h2>Organiza la atención de tu municipio</h2><p>Empieza por los problemas nuevos o prepara a tu personal si todavía no hay trabajadores.</p></div>
-    <section className="guided-task-grid" aria-label="Tareas principales">
-      <Link className="card guided-task" to={paths.incidents + '?status=Pending'}><Search aria-hidden="true"/><h3>Revisar problemas nuevos</h3><strong>{overview.state.status === 'success' ? countOf(overview.state.data.incidents,'Pending') + ' pendientes' : 'Consultar reportes'}</strong><p>Lee lo que sucedió y revisa fotos y ubicación.</p><span>Revisar reportes →</span></Link>
-      <Link className="card guided-task" to={paths.staff}><Wrench aria-hidden="true"/><h3>Preparar personal</h3><strong>{staff.state.status === 'success' ? staff.state.data.filter(member => member.role === 'worker' && !member.isSuspended).length + ' trabajadores habilitados' : 'Consultar personal'}</strong><p>Invita trabajadores y forma equipos de reparación.</p><span>Organizar personal →</span></Link>
-      <Link className="card guided-task" to={paths.orders}><ClipboardList aria-hidden="true"/><h3>Supervisar reparaciones</h3><strong>{overview.state.status === 'success' ? (countOf(overview.state.data.orders,'Assigned')+countOf(overview.state.data.orders,'InProgress')) + ' trabajos activos' : 'Consultar trabajos'}</strong><p>Consulta quién atiende cada problema y su avance.</p><span>Ver reparaciones →</span></Link>
+    <section className="muni-welcome">
+      <div><small>RESUMEN MUNICIPAL</small><h2>{label}</h2>
+        {overview.state.status === 'success' && <p>{countOf(overview.state.data.incidents, 'InReview')} incidentes en revisión</p>}</div>
+      <Link className="btn primary" to={paths.incidents}>Consultar incidentes <ArrowRight size={16} /></Link>
     </section>
-    <div className="button-row"><Link className="btn secondary" to={paths.municipalMap}>Encontrar problemas en el mapa</Link><Link className="btn secondary" to={paths.zones}>Decidir qué atender primero</Link><Link className="btn secondary" to={paths.municipalRoutes}>Organizar recorridos</Link></div>
     <QueryContent query={overview} loading="Cargando indicadores del municipio…">{(data) => <>
-      <div className="stat-grid civic-metrics">{stats.map(([status, label, Icon]) => <Link className="stat-card" data-state={status} key={status}
-        to={paths.incidents + '?status=' + status}><Icon aria-hidden="true"/><strong>{countOf(data.incidents, status)}</strong><span>{label}</span></Link>)}</div>
-      <section className="card civic-brief"><h2>Órdenes de trabajo</h2>
-        <p><strong>{countOf(data.orders, 'Assigned') + countOf(data.orders, 'InProgress')}</strong> activas · <strong>{countOf(data.orders, 'Completed')}</strong> finalizadas</p>
-      </section>
-      <div className="admin-grid">
-        <section className="card civic-brief"><h2>Incidentes por día</h2><p>Últimos 30 días · fechas del registro (UTC)</p>
-          <Counts items={data.daily.map(({ day, count }) => ({ key: day, count }))}
-            label={(day) => new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(day.endsWith('Z') ? day : day + 'Z'))} />
+      <div className="muni-stats">{stats.map(([status, label, Icon]) => <Link className="card" data-state={status} key={status}
+        to={paths.incidents + '?status=' + status}><span><Icon aria-hidden="true"/></span><div><small>{label}</small><strong>{countOf(data.incidents, status)}</strong></div></Link>)}
+        <Link className="card" data-state="Resolved" to={paths.orders}><span><ClipboardList aria-hidden="true" /></span>
+          <div><small>Órdenes activas</small><strong>{countOf(data.orders, 'Assigned') + countOf(data.orders, 'InProgress')}</strong></div></Link>
+      </div>
+      <div className="muni-dashboard-grid">
+        <IncidentTrend daily={data.daily} />
+        <CategoryChart items={data.categories} />
+        <section className="card muni-chart"><h3>Estado de reparaciones</h3>
+          <Counts items={data.orders} label={(key) => ({ Assigned: 'Asignadas', InProgress: 'En proceso', Completed: 'Finalizadas', Cancelled: 'Canceladas' }[key] ?? key)} />
         </section>
-        <section className="card civic-brief"><h2>Incidentes por categoría</h2>
-          <Counts items={data.categories} label={(key) => categories[key as Category] ?? key} /></section>
+        <CommunityMetrics municipalityId={id} />
       </div>
     </>}</QueryContent>
-    <details className="card civic-brief" onToggle={(event) => setCommunityOpen(event.currentTarget.open)}><summary>Participación comunitaria</summary>
-    {communityOpen && <><CommunityMetrics municipalityId={id} /><CommunityAlertsPanel municipalityId={id} /></>}
+    <section aria-labelledby="muni-quick-actions">
+      <h2 id="muni-quick-actions">Acciones rápidas</h2>
+      <div className="muni-quick-actions">
+        {quickActions.map(([Icon, title, to]) =>
+          <Link key={to} className="card" to={to}><Icon aria-hidden="true" />
+            <div><strong>{title}</strong>{to === paths.staff && staff.state.status === 'success' &&
+              <small>{staff.state.data.filter(member => member.role === 'worker' && !member.isSuspended).length} trabajadores habilitados</small>}</div>
+            <ArrowRight size={16} aria-hidden="true" /></Link>)}
+      </div>
+    </section>
+    <div className="muni-quick-links"><Link className="btn secondary" to={paths.municipalMap}>Mapa de problemas</Link><Link className="btn secondary" to={paths.zones}>Qué atender primero</Link></div>
+    <details className="card civic-brief" onToggle={(event) => setCommunityOpen(event.currentTarget.open)}><summary>Alertas y prioridad comunitaria</summary>
+    {communityOpen && <CommunityAlertsPanel municipalityId={id} />}
     <section className="card priority-table">
       <div className="card-head"><div><h3>Prioridad comunitaria</h3><p>Incidentes con seguimiento de la comunidad</p></div>
         <div className="button-row"><Button variant="secondary" onClick={ranking.retry}>Actualizar</Button><Link className="btn secondary" to={paths.incidents}>Ir a incidentes</Link></div>
