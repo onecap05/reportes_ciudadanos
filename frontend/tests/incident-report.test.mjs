@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { incidentDateBounds, incidentDateError, loadReportIncidents, localToday, reportPeriod } from '../src/features/municipal/incidentReportData.ts'
 
+//Fixed date: these tests must not depend on the date they run.
 // Fixed calendar day: these tests must not depend on the date they run.
 const today = '2026-12-10'
 const period = reportPeriod('2026-12-01', '2026-12-10', today)
